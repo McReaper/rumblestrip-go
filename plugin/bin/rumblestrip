@@ -4,10 +4,10 @@
 # agent's checks are the merge check's.
 #
 # The checks run in Rumblestrip's image of that commit, which holds every
-# tool at the version CI runs. One container a repository stays up for the
-# day, so a hook doesn't pay a container's start. app and init need the
-# host's credentials: they run on the host, from the binary rumblestrip setup
-# installs for the pin in ~/.cache/rumblestrip. Setup also installs gh stack,
+# tool at the version CI runs, each command in a container of its own,
+# gone once it ends. app and init need the host's credentials: they run on
+# the host, from the binary rumblestrip setup installs for the pin in
+# ~/.cache/rumblestrip. Setup also installs gh stack,
 # GitHub's extension of gh, which the agent stacks pull requests with. The
 # agent's gh and git act as the App the repository names, through app env on
 # the host. Until setup has pulled the pin's image, and while the agent can't
@@ -25,8 +25,14 @@ if [ -z "$pin" ]; then
 fi
 short=$(printf '%.12s' "$pin")
 image=ghcr.io/mcreaper/rumblestrip:sha-$pin
-container=rumblestrip-$(printf '%s' "$root" | cksum | cut -d ' ' -f 1)-$short
 cmd=${1-} sub=${2-}
+# A hook's input, which Claude Code gives on stdin, read once: refuse reads
+# it, and the hook in the image, through docker run, which may have read it
+# all when it can't start the container.
+input=
+if [ "$cmd" = hook ]; then
+  input=$(cat)
+fi
 # Git Bash rewrites an argument that looks like a POSIX path, the
 # container's /work included.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -77,12 +83,12 @@ refuse() {
       exit 0
       ;;
     "hook pre-tool")
-      if tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
+      if printf '%s' "$input" | tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
         exit 0
       fi
       ;;
     "hook stop")
-      if tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
+      if printf '%s' "$input" | tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
         exit 0
       fi
       ;;
@@ -91,22 +97,14 @@ refuse() {
   exit 2
 }
 
-state() {
-  docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null
-}
-
-running() {
-  [ "$(state)" = running ]
-}
-
 # A linked worktree's .git is a file naming its git directory, inside the
 # main checkout's: the container mounts that one at /git, and, in the
 # container only, a .git of its own names the worktree's place there. The
-# file lives in the cache, as long as the container.
+# file lives in the cache, one for each worktree.
 worktree() {
   gitdir=$(git rev-parse --path-format=absolute --git-dir)
   common=$(git rev-parse --path-format=absolute --git-common-dir)
-  gitfile=$cache/gitfiles/$container
+  gitfile=$cache/gitfiles/$(printf '%s' "$root" | cksum | cut -d ' ' -f 1)
   line="gitdir: /git${gitdir#"$common"}"
   if [ "$(cat "$gitfile" 2>/dev/null)" != "$line" ]; then
     mkdir -p "$cache/gitfiles"
@@ -114,32 +112,10 @@ worktree() {
   fi
 }
 
-# --rm removes a container once it stops, so one that is there but not
-# running is another hook's, starting; one that never runs is removed, for
-# the next call to start afresh.
-start() {
-  running && return 0
-  set -- --detach --rm --init --name "$container" --mount "type=bind,source=$root,target=/work" --volume rumblestrip-go:/go
-  if [ -f "$root/.git" ]; then
-    worktree
-    set -- "$@" --mount "type=bind,source=$common,target=/git" --mount "type=bind,source=$gitfile,target=/work/.git"
-  fi
-  case $(uname -s) in
-    MINGW* | MSYS* | CYGWIN*) ;;
-    *) set -- "$@" --user "$(id -u):$(id -g)" ;;
-  esac
-  if failed=$(docker run "$@" "$image" sleep 86400 2>&1 >/dev/null); then
-    return 0
-  fi
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    s=$(state) || return 1
-    [ "$s" = running ] && return 0
-    sleep 1
-  done
-  docker rm --force "$container" >/dev/null 2>&1
-  return 1
-}
-
+# Each command runs in a container of its own, which --rm removes as the
+# command ends: nothing of Rumblestrip runs once the agent's checks are
+# done, whichever way its session ends. docker run ends with the command's
+# code, or 125 to 127 when it can't run it, and then says why on stderr.
 in_image() {
   why=$(unfit)
   if [ -z "$why" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
@@ -155,15 +131,24 @@ in_image() {
   if [ -n "$why" ]; then
     refuse "$why"
   fi
-  start || refuse "Rumblestrip's container didn't start: ${failed:-docker gave no reason}"
+  set -- "$image" rumblestrip "$@"
+  case $(uname -s) in
+    MINGW* | MSYS* | CYGWIN*) ;;
+    *) set -- --user "$(id -u):$(id -g)" "$@" ;;
+  esac
+  if [ -f "$root/.git" ]; then
+    worktree
+    set -- --mount "type=bind,source=$common,target=/git" --mount "type=bind,source=$gitfile,target=/work/.git" "$@"
+  fi
   code=0
-  docker exec --interactive --workdir "/work/$(git rev-parse --show-prefix)" \
+  printf '%s' "$input" | docker run --rm --init --interactive --workdir "/work/$(git rev-parse --show-prefix)" \
+    --mount "type=bind,source=$root,target=/work" --volume rumblestrip-go:/go \
     --env RUMBLESTRIP_HOST_ROOT="$root" --env RUMBLESTRIP_ROOT=/work \
     --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.autocrlf --env GIT_CONFIG_VALUE_0="$(git config core.autocrlf || echo false)" \
-    "$container" rumblestrip "$@" || code=$?
-  if [ "$code" != 0 ] && ! running; then
-    refuse "Rumblestrip's container stopped during the check: run it again."
-  fi
+    "$@" || code=$?
+  case $code in
+    125 | 126 | 127) refuse "Rumblestrip's container didn't start, for the reason Docker gave: ask the user to look into it." ;;
+  esac
   exit "$code"
 }
 
