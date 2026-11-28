@@ -1,5 +1,5 @@
 {
-  "description": "Rumblestrip's rules in every session, and the docs to reread; a gesture past Rumblestrip refused before it runs; each edit's package checked; the full check before the agent stops.",
+  "description": "Rumblestrip's rules in every session, and the docs to reread; a gesture past Rumblestrip refused before it runs; each edit's package checked; the full check before the agent stops; the checks' container stopped as the session ends.",
   "hooks": {
     "SessionStart": [
       {
@@ -25,6 +25,12 @@
     "Stop": [
       {
         "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip\" hook stop --base origin/main" }]
+      }
+    ],
+    "SessionEnd": [
+      {
+        "matcher": "logout|prompt_input_exit|other",
+        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip\" hook session-end" }]
       }
     ]
   }

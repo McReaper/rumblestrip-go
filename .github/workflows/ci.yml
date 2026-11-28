@@ -127,6 +127,15 @@ jobs:
           git worktree add -q -b worktree "$RUNNER_TEMP/worktree"
           cd "$RUNNER_TEMP/worktree"
           "$launcher" guard --base "$base"
+          # A session's start in the main checkout stops the worktree's
+          # container, which no check runs in, and its end stops the main
+          # checkout's: no container of Rumblestrip's is left.
+          cd "$app"
+          test "$(docker ps --format '{{.Names}}' | grep -c '^rumblestrip-')" = 2
+          printf '{"cwd":"%s"}' "$app" | "$launcher" hook session-start > /dev/null
+          test "$(docker ps --format '{{.Names}}' | grep -c '^rumblestrip-')" = 1
+          printf '{"reason":"prompt_input_exit"}' | "$launcher" hook session-end
+          test -z "$(docker ps --format '{{.Names}}' | grep '^rumblestrip-')"
 
       # The gates block on a finding with a fixed version: an Ubuntu package,
       # which the daily apt layer picks up, and anything critical. The rest

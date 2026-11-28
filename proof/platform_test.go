@@ -278,7 +278,9 @@ func initFiles(t *testing.T) map[string]string {
 // WHY: deny rules a plugin can't carry; the repository's settings, written
 // by rumblestrip init, hold them and turn Rumblestrip's plugin on, managed settings do
 // both where the agent can't undo them, and the plugin's hooks refuse what
-// a deny rule's text misses (git -C . push).
+// a deny rule's text misses (git -C . push). The session's end hook runs
+// when Claude Code exits, not on /clear or /resume, which go on in the same
+// process.
 func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testing.T) {
 	var project, managed, plugin claudeSettings
 	if err := json.Unmarshal([]byte(initFiles(t)[".claude/settings.json"]), &project); err != nil {
@@ -299,10 +301,18 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 	if !slices.Equal(project.Permissions.Deny, managed.Permissions.Deny) || !project.EnabledPlugins["rumblestrip@rumblestrip-go"] || !managed.EnabledPlugins["rumblestrip@rumblestrip-go"] {
 		t.Errorf("the repository's and the managed settings differ: %+v, %+v", project, managed)
 	}
-	for event, command := range map[string]string{"PreToolUse": "hook pre-tool", "PostToolUse": "hook post-edit", "Stop": "hook stop"} {
+	for event, command := range map[string]string{"PreToolUse": "hook pre-tool", "PostToolUse": "hook post-edit", "Stop": "hook stop", "SessionEnd": "hook session-end"} {
 		groups := plugin.Hooks[event]
 		if len(groups) == 0 || len(groups[0].Hooks) == 0 || !strings.Contains(groups[0].Hooks[0].Command, `"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip" `+command) {
 			t.Errorf("the plugin's %s hook does not run rumblestrip %s: %+v", event, command, groups)
+		}
+	}
+	if end := plugin.Hooks["SessionEnd"]; len(end) > 0 {
+		matcher := regexp.MustCompile("^(" + end[0].Matcher + ")$")
+		for reason, runs := range map[string]bool{"prompt_input_exit": true, "logout": true, "other": true, "clear": false, "resume": false} {
+			if matcher.MatchString(reason) != runs {
+				t.Errorf("the session's end hook, matching %q, runs on %s: %t", end[0].Matcher, reason, !runs)
+			}
 		}
 	}
 }
@@ -332,9 +342,11 @@ func TestTheSettingsNameRumblestripInTheAgentsCommitsAndPullRequests(t *testing.
 // WHY: plugin/bin/rumblestrip runs in a repository rumblestrip init set
 // up, with a go, a docker and a uname on the PATH that say how they were
 // called; docker keeps each container's state and whether the image was
-// pulled in files, and go install writes a rumblestrip that says how it was
-// called and ends with FAKE_HOST_EXIT, but app env, which prints the App's
-// environment, or fails without its key.
+// pulled in files, and its exec reads all its stdin, as docker exec
+// --interactive may, and says what it read, or tells whether a check runs
+// in a container: one FAKE_BUSY names. go install writes a rumblestrip that
+// says how it was called and ends with FAKE_HOST_EXIT, but app env, which
+// prints the App's environment, or fails without its key.
 type launcher struct{ dir, fakes, tmp, log, golog, ghlog, commit, input string }
 
 const fakeGo = `#!/bin/sh
@@ -364,6 +376,10 @@ case $1 in
   image) [ -e "$FAKE_DOCKER_LOG.image" ] ;;
   pull) touch "$FAKE_DOCKER_LOG.image" ;;
   inspect) cat "$FAKE_DOCKER_LOG.$last" 2>/dev/null ;;
+  ps)
+    for f in "$FAKE_DOCKER_LOG".rumblestrip-*; do
+      [ ! -e "$f" ] || echo "${f#"$FAKE_DOCKER_LOG".}"
+    done ;;
   run)
     if [ "${FAKE_RUN-}" = fail ]; then
       echo "no space left on device" >&2
@@ -371,13 +387,21 @@ case $1 in
     fi
     while [ "$1" != --name ]; do shift; done
     echo running > "$FAKE_DOCKER_LOG.$2" ;;
-  rm) rm -f "$FAKE_DOCKER_LOG.$last" ;;
+  rm | stop) rm -f "$FAKE_DOCKER_LOG.$last" ;;
   exec)
-    case ${FAKE_EXEC-} in
-      gone) rm -f "$FAKE_DOCKER_LOG".rumblestrip-*; exit 1 ;;
-      refuse) echo "docker $*"; exit 2 ;;
-      *) echo "docker $*" ;;
-    esac ;;
+    if [ "$2" != --interactive ]; then
+      [ -e "$FAKE_DOCKER_LOG.$2" ] || exit 1
+      case " ${FAKE_BUSY-} " in *" $2 "*) exit 1 ;; esac
+      exit 0
+    fi
+    in=$(cat)
+    if [ "${FAKE_EXEC-}" = gone ]; then
+      rm -f "$FAKE_DOCKER_LOG".rumblestrip-*
+      exit 1
+    fi
+    echo "docker $*"
+    [ -z "$in" ] || echo "stdin: $in"
+    [ "${FAKE_EXEC-}" != refuse ] || exit 2 ;;
 esac
 `
 
@@ -427,8 +451,9 @@ func newLauncher(t *testing.T) launcher {
 
 // WHY: env sets the fakes: FAKE_DOCKER=down has Docker not running,
 // FAKE_RUN=fail its container fail to start, FAKE_EXEC says how docker exec
-// ends, FAKE_HOST_EXIT how the host's rumblestrip ends, FAKE_OS and
-// FAKE_ARCH what uname says, FAKE_GH_VERSION which gh is installed.
+// ends, FAKE_BUSY which containers a check runs in, FAKE_HOST_EXIT how the
+// host's rumblestrip ends, FAKE_OS and FAKE_ARCH what uname says,
+// FAKE_GH_VERSION which gh is installed.
 func (l launcher) run(t *testing.T, env string, args ...string) (string, int) {
 	t.Helper()
 	path, err := filepath.Abs("../plugin/bin/rumblestrip")
@@ -647,26 +672,31 @@ func launcherRefusesUntilSetup(t *testing.T, l launcher) {
 }
 
 // WHY: the first check starts the repository's container, as the user but
-// on Windows; the next ones reuse it. A refusal comes back with its code;
-// a check whose container stopped under it, or never started, is refused,
-// and says why.
+// on Windows; the next ones go on with it, paying one docker inspect and no
+// look at the image. A hook gets its input, and a refusal comes back with
+// its code; a check whose container stopped under it, or never started, is
+// refused, and says why, and the agent still stops on its second try,
+// though docker read the hook's input.
 //
 // A linked worktree's container mounts the main checkout's git directory,
 // and its own .git names the worktree's place in it, while the host's stays
 // as git wrote it.
 func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 	t.Helper()
-	out, _ := l.run(t, "", "hook", "stop")
-	container := regexp.MustCompile(` (rumblestrip-\d+-` + l.commit[:12] + `) rumblestrip hook stop\n$`).FindStringSubmatch(out)
+	l.given(`{"reason":"other"}`).run(t, "", "hook", "session-end")
+	l.calls(t)
+	stop := `{"stop_hook_active":false}`
+	out, _ := l.given(stop).run(t, "", "hook", "stop")
+	container := regexp.MustCompile(` (rumblestrip-\d+-` + l.commit[:12] + `) rumblestrip hook stop\nstdin: ` + regexp.QuoteMeta(stop) + `\n$`).FindStringSubmatch(out)
 	if !strings.HasPrefix(out, "docker exec --interactive --workdir /work/ ") || !strings.Contains(out, " --env RUMBLESTRIP_ROOT=/work ") || container == nil {
 		t.Fatalf("a hook with the image pulled ran %q", out)
 	}
-	started := regexp.MustCompile(`docker run --detach --rm --init --name ` + container[1] + ` --mount type=bind,source=\S+,target=/work --volume rumblestrip-go:/go --user \d+:\d+ ` + regexp.QuoteMeta(image) + ` sleep 86400\n`)
+	started := regexp.MustCompile(`docker run --detach --rm --init --name ` + container[1] + ` --mount type=bind,source=\S+,target=/work --volume rumblestrip-go:/go --user \d+:\d+ ` + regexp.QuoteMeta(image) + ` sleep infinity\n`)
 	if calls := l.calls(t); !started.MatchString(calls) {
 		t.Errorf("the first hook started no container as the user:\n%s", calls)
 	}
 	out, _ = l.run(t, "", "check")
-	if calls := l.calls(t); !strings.HasPrefix(out, "docker exec ") || strings.Contains(calls, "docker run ") {
+	if calls := l.calls(t); !strings.HasPrefix(out, "docker exec ") || calls != "docker inspect --format {{.State.Status}} "+container[1]+"\n"+out {
 		t.Errorf("a check with the container up ran %q, and docker:\n%s", out, calls)
 	}
 	if out, code := l.run(t, "FAKE_EXEC=refuse", "hook", "pre-tool"); code != 2 || !strings.HasPrefix(out, "docker exec ") {
@@ -676,8 +706,11 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 		{"FAKE_EXEC=gone", "rumblestrip: Rumblestrip's container stopped during the check: run it again.\n"},
 		{"FAKE_RUN=fail", "rumblestrip: Rumblestrip's container didn't start: no space left on device\n"},
 	} {
-		if out, code := l.given("{}").run(t, c.env, "hook", "stop"); code != 2 || !strings.HasSuffix(out, c.want) {
+		if out, code := l.given(stop).run(t, c.env, "hook", "stop"); code != 2 || !strings.HasSuffix(out, c.want) {
 			t.Errorf("with %s, the stop hook ended %d: %q, want %q", c.env, code, out, c.want)
+		}
+		if out, code := l.given(`{"stop_hook_active": true}`).run(t, c.env, "hook", "stop"); code != 0 {
+			t.Errorf("with %s, the agent's second try to stop ended %d: %q", c.env, code, out)
 		}
 	}
 	l.calls(t)
@@ -685,7 +718,51 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 	if calls := l.calls(t); !strings.HasPrefix(out, "docker exec ") || !strings.Contains(calls, "docker run --detach ") || strings.Contains(calls, "--user") {
 		t.Errorf("on Windows, a check ran %q, and docker:\n%s", out, calls)
 	}
+	launcherStopsContainersWithTheirSession(t, l, container[1])
 	launcherMountsAWorktreesGitDirectory(t, l)
+}
+
+// WHY: a session's end stops the repository's container, but while another
+// session's check runs in it, and says nothing, Docker running or not. A
+// session's start stops the containers sessions left when they ended
+// without their end hook, but its repository's, which it goes on with,
+// those a check runs in, and any container not Rumblestrip's.
+func launcherStopsContainersWithTheirSession(t *testing.T, l launcher, own string) {
+	t.Helper()
+	up := func(name string) bool {
+		_, err := os.Stat(l.log + "." + name)
+		return err == nil
+	}
+	left, busy, other := "rumblestrip-1-0123456789ab", "rumblestrip-2-0123456789ab", "rumblestrip-notes"
+	for _, name := range []string{left, busy, other} {
+		if err := os.WriteFile(l.log+"."+name, []byte("running\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	l.calls(t)
+	l.given("{}").run(t, "FAKE_BUSY="+busy, "hook", "session-start")
+	if calls := l.calls(t); strings.Contains(calls, "docker run ") {
+		t.Errorf("a session's start started the repository's container again:\n%s", calls)
+	}
+	for name, want := range map[string]bool{own: true, left: false, busy: true, other: true} {
+		if up(name) != want {
+			t.Errorf("after a session's start, %s is up: %t, want %t", name, !want, want)
+		}
+	}
+	end := l.given(`{"reason":"prompt_input_exit"}`)
+	for _, c := range []struct {
+		env string
+		up  bool
+	}{{"FAKE_BUSY=" + own, true}, {"FAKE_DOCKER=down", true}, {"", false}} {
+		if out, code := end.run(t, c.env, "hook", "session-end"); code != 0 || out != "" || up(own) != c.up {
+			t.Errorf("with %q, a session's end ended %d: %q, and the repository's container is up: %t, want %t", c.env, code, out, up(own), c.up)
+		}
+	}
+	for _, name := range []string{busy, other} {
+		if err := os.Remove(l.log + "." + name); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func launcherMountsAWorktreesGitDirectory(t *testing.T, l launcher) {

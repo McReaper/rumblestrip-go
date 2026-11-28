@@ -4,15 +4,16 @@
 # agent's checks are the merge check's.
 #
 # The checks run in Rumblestrip's image of that commit, which holds every
-# tool at the version CI runs. One container a repository stays up for the
-# day, so a hook doesn't pay a container's start. app and init need the
-# host's credentials: they run on the host, from the binary rumblestrip setup
-# installs for the pin in ~/.cache/rumblestrip. Setup also installs gh stack,
-# GitHub's extension of gh, which the agent stacks pull requests with. The
-# agent's gh and git act as the App the repository names, through app env on
-# the host. Until setup has pulled the pin's image, and while the agent can't
-# act as the App, the hooks refuse every command and edit but rumblestrip
-# setup: the agent never works unchecked, nor as the owner.
+# tool at the version CI runs. A repository's container stays up for the
+# session, so a hook doesn't pay a container's start, and stops at its end.
+# app and init need the host's credentials: they run on the host, from the
+# binary rumblestrip setup installs for the pin in ~/.cache/rumblestrip.
+# Setup also installs gh stack, GitHub's extension of gh, which the agent
+# stacks pull requests with. The agent's gh and git act as the App the
+# repository names, through app env on the host. Until setup has pulled the
+# pin's image, and while the agent can't act as the App, the hooks refuse
+# every command and edit but rumblestrip setup: the agent never works
+# unchecked, nor as the owner.
 set -eu
 root=$(git rev-parse --show-toplevel 2>/dev/null) || {
   echo "rumblestrip: not in a git repository" >&2
@@ -27,6 +28,13 @@ short=$(printf '%.12s' "$pin")
 image=ghcr.io/mcreaper/rumblestrip:sha-$pin
 container=rumblestrip-$(printf '%s' "$root" | cksum | cut -d ' ' -f 1)-$short
 cmd=${1-} sub=${2-}
+# A hook's input, which Claude Code gives on stdin, read once: refuse reads
+# it, and the hook in the image, through docker exec, which may have read it
+# all when its container stopped under it.
+input=
+if [ "$cmd" = hook ]; then
+  input=$(cat)
+fi
 # Git Bash rewrites an argument that looks like a POSIX path, the
 # container's /work included.
 export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
@@ -77,26 +85,18 @@ refuse() {
       exit 0
       ;;
     "hook pre-tool")
-      if tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
+      if printf '%s' "$input" | tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
         exit 0
       fi
       ;;
     "hook stop")
-      if tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
+      if printf '%s' "$input" | tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
         exit 0
       fi
       ;;
   esac
   echo "rumblestrip: $1" >&2
   exit 2
-}
-
-state() {
-  docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null
-}
-
-running() {
-  [ "$(state)" = running ]
 }
 
 # A linked worktree's .git is a file naming its git directory, inside the
@@ -114,11 +114,22 @@ worktree() {
   fi
 }
 
-# --rm removes a container once it stops, so one that is there but not
-# running is another hook's, starting; one that never runs is removed, for
-# the next call to start afresh.
+state() {
+  docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null
+}
+
+running() {
+  [ "$(state)" = running ]
+}
+
+# The repository's container runs until its session ends: Claude Code runs
+# the session's end hook on /exit, and the hook stops the container. Claude
+# Code doesn't say it runs that hook when the terminal closes or it crashes:
+# a container left that way stops at the next session's start. --rm
+# removes a container once it stops, so one that is there but not running
+# is another hook's, starting; one that never runs is removed, for the next
+# call to start afresh.
 start() {
-  running && return 0
   set -- --detach --rm --init --name "$container" --mount "type=bind,source=$root,target=/work" --volume rumblestrip-go:/go
   if [ -f "$root/.git" ]; then
     worktree
@@ -128,7 +139,7 @@ start() {
     MINGW* | MSYS* | CYGWIN*) ;;
     *) set -- "$@" --user "$(id -u):$(id -g)" ;;
   esac
-  if failed=$(docker run "$@" "$image" sleep 86400 2>&1 >/dev/null); then
+  if failed=$(docker run "$@" "$image" sleep infinity 2>&1 >/dev/null); then
     return 0
   fi
   for _ in 1 2 3 4 5 6 7 8 9 10; do
@@ -140,13 +151,46 @@ start() {
   return 1
 }
 
+# A container no check runs in, which its session no longer needs, or
+# which another session starts again on its next check.
+idle() {
+  docker exec "$1" sh -c '! grep -qsx rumblestrip /proc/[0-9]*/comm' 2>/dev/null
+}
+
+# Stops each of Rumblestrip's containers no check runs in, but the
+# repository's, which this session goes on with.
+stop_leftovers() {
+  for c in $(docker ps --format '{{.Names}}' 2>/dev/null | grep '^rumblestrip-[0-9]*-[0-9a-f]\{12\}$'); do
+    if [ "$c" != "$container" ] && idle "$c"; then
+      docker stop --time 0 "$c" >/dev/null 2>&1 || true
+    fi
+  done
+}
+
+# A session's end stops the repository's container, unless another
+# session's check runs in it. The hook doesn't run on /clear and /resume,
+# which start the next session in the same process, with the container.
+session_end() {
+  if idle "$container"; then
+    docker stop --time 0 "$container" >/dev/null 2>&1 || true
+  fi
+  exit 0
+}
+
+# With the container up, the image is there and the machine fits it: the
+# hook pays one docker inspect, and docker exec.
 in_image() {
-  why=$(unfit)
-  if [ -z "$why" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
-    if docker version >/dev/null 2>&1; then
-      why="Rumblestrip's image for the version this repository pins, $short, isn't on this machine: run rumblestrip setup, which pulls it."
-    else
-      why="Docker isn't running: ask the user to start it."
+  why='' up=''
+  if running; then
+    up=yes
+  else
+    why=$(unfit)
+    if [ -z "$why" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
+      if docker version >/dev/null 2>&1; then
+        why="Rumblestrip's image for the version this repository pins, $short, isn't on this machine: run rumblestrip setup, which pulls it."
+      else
+        why="Docker isn't running: ask the user to start it."
+      fi
     fi
   fi
   if [ -z "$why" ] && [ "$cmd" = hook ]; then
@@ -155,9 +199,11 @@ in_image() {
   if [ -n "$why" ]; then
     refuse "$why"
   fi
-  start || refuse "Rumblestrip's container didn't start: ${failed:-docker gave no reason}"
+  if [ -z "$up" ]; then
+    start || refuse "Rumblestrip's container didn't start: ${failed:-docker gave no reason}"
+  fi
   code=0
-  docker exec --interactive --workdir "/work/$(git rev-parse --show-prefix)" \
+  printf '%s' "$input" | docker exec --interactive --workdir "/work/$(git rev-parse --show-prefix)" \
     --env RUMBLESTRIP_HOST_ROOT="$root" --env RUMBLESTRIP_ROOT=/work \
     --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.autocrlf --env GIT_CONFIG_VALUE_0="$(git config core.autocrlf || echo false)" \
     "$container" rumblestrip "$@" || code=$?
@@ -262,9 +308,13 @@ EOF
 
 case $cmd in
   check | docs | guard | hook | mutate | review | spec | sweep)
-    if [ "$cmd $sub" = "hook session-start" ]; then
-      app_env
-    fi
+    case "$cmd $sub" in
+      "hook session-start")
+        app_env
+        stop_leftovers
+        ;;
+      "hook session-end") session_end ;;
+    esac
     in_image "$@"
     ;;
   setup)
