@@ -49,7 +49,7 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 		"gh stack submit --auto":                     true,
 		"gh stack sync":                              true,
 		"gh pr create --base spec/export --fill":     false,
-		"gh stack link spec/export feat/export":      false,
+		"gh stack link spec/export feat/export":      true,
 		"gh stack view":                              false,
 		"git commit -m 'feat: export'":               false,
 		"echo git push":                              false,
