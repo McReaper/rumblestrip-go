@@ -61,6 +61,28 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 	}
 }
 
+func TestOnlyRumblestripSetupRunsBeforeSetup(t *testing.T) {
+	for line, only := range map[string]bool{
+		"rumblestrip setup":                       true,
+		"rumblestrip setup 2>&1 | tail -50":       true,
+		"rumblestrip setup | grep -v Pulling":     true,
+		"/c/Users/dev/bin/rumblestrip setup":      true,
+		"rumblestrip setup; git push origin main": false,
+		"rumblestrip setup && go test ./...":      false,
+		"rumblestrip setup & git push":            false,
+		"rumblestrip setup | xargs git push":      false,
+		"rumblestrip setup $(git push)":           false,
+		"rumblestrip setup `git push`":            false,
+		"rumblestrip setup || git push":           false,
+		"git push; rumblestrip setup":             false,
+		"rumblestrip check":                       false,
+	} {
+		if got := pretool.SetupOnly(line); got != only {
+			t.Errorf("SetupOnly(%q) = %v, want %v", line, got, only)
+		}
+	}
+}
+
 func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *testing.T) {
 	dir := t.TempDir()
 	for file, refused := range map[string]bool{
