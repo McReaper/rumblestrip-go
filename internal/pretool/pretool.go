@@ -136,14 +136,15 @@ func Commits(line string) bool {
 // Pushes reports whether line pushes the agent's work, by git or gh stack:
 // the moment it leaves the machine, to be checked whole.
 //
-// WHY: gh pr create pushes only through a prompt, which the agent's shell
-// can't answer, so a pull request holds what a push already sent.
+// WHY: gh stack link pushes the branches it links before it stacks them.
+// gh pr create pushes only through a prompt, which the agent's shell can't
+// answer, so a pull request holds what a push already sent.
 func Pushes(line string) bool {
 	for _, w := range commands(line) {
 		switch {
 		case len(w) >= 2 && w[0] == "git" && w[1] == "push":
 			return true
-		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync"}, w[2]):
+		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync", "link"}, w[2]):
 			return true
 		}
 	}
