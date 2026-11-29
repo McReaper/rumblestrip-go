@@ -2,7 +2,7 @@ This repository is built on Rumblestrip (github.com/McReaper/rumblestrip-go): it
 
 Commands (`rumblestrip` runs the version the repository pins):
 - `rumblestrip setup`: pulls the image the checks run in, for the version the repository pins; until it has, the hooks refuse every command and edit.
-- `rumblestrip check`: every gate the merge check runs, the same as CI. Run it before you stop.
+- `rumblestrip check`: every gate the merge check runs, the same as CI. It runs before every push too, and a gate that fails refuses the push.
 - `rumblestrip spec`: each built scenario of `features/` passes alone, and fails once a value its `Then` steps expect is altered.
 - `rumblestrip mutate`: the tests must kill the mutants of the lines you changed.
 - `rumblestrip review`: the sheet the owner reads: the spec's changes and what else is theirs to approve.

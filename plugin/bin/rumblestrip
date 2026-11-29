@@ -74,10 +74,9 @@ identity() {
   fi
 }
 
-# Claude Code refuses a tool call, or keeps the agent going, on exit code 2,
-# and shows it what the hook wrote to stderr; at a session's start, it shows
-# the agent what the hook printed. rumblestrip setup is the way out, and the
-# agent stops on its second try, as rumblestrip's own stop hook lets it.
+# Claude Code refuses a tool call on exit code 2, and shows the agent what
+# the hook wrote to stderr; at a session's start, it shows the agent what
+# the hook printed. rumblestrip setup is the way out.
 refuse() {
   case "$cmd $sub" in
     "hook session-start")
@@ -86,11 +85,6 @@ refuse() {
       ;;
     "hook pre-tool")
       if printf '%s' "$input" | tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
-        exit 0
-      fi
-      ;;
-    "hook stop")
-      if printf '%s' "$input" | tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
         exit 0
       fi
       ;;

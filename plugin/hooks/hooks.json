@@ -1,5 +1,5 @@
 {
-  "description": "Rumblestrip's rules in every session, and the docs to reread; a gesture past Rumblestrip refused before it runs; each edit's package checked; the full check before the agent stops; the checks' container stopped as the session ends.",
+  "description": "Rumblestrip's rules in every session, and the docs to reread; a gesture past Rumblestrip refused before it runs; each edit's package checked; the full check before the work is pushed; the checks' container stopped as the session ends.",
   "hooks": {
     "SessionStart": [
       {
@@ -20,11 +20,6 @@
       {
         "matcher": "Edit|Write|MultiEdit",
         "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip\" hook post-edit" }]
-      }
-    ],
-    "Stop": [
-      {
-        "hooks": [{ "type": "command", "command": "\"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip\" hook stop --base origin/main" }]
       }
     ],
     "SessionEnd": [

@@ -22,4 +22,4 @@ gremlins has `--diff` and thresholds, but it only swaps operators, and on Window
 
 - A mutant counts on the line where it starts. Removing a block whose first line the change left alone isn't counted.
 - An error's return goes untested by mutation. A refusal, such as `errors.Is(err, fs.ErrExist)` or a sentinel error, is behaviour, so it stays counted.
-- Each mutant means a recompile plus the package's tests. That's why the gate runs in the merge check, not in the agent's stop hook.
+- Each mutant means a recompile plus the package's tests. That's why the gate runs in the merge check, not in the check before the agent's push.

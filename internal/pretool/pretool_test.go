@@ -41,6 +41,26 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 	}
 }
 
+func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
+	for line, pushes := range map[string]bool{
+		"git push -u origin feat/export":             true,
+		"go test ./... && git -C . push":             true,
+		"gh stack push":                              true,
+		"gh stack submit --auto":                     true,
+		"gh stack sync":                              true,
+		"gh pr create --base spec/export --fill":     false,
+		"gh stack link spec/export feat/export":      false,
+		"gh stack view":                              false,
+		"git commit -m 'feat: export'":               false,
+		"echo git push":                              false,
+		"git log --oneline origin/main..feat/export": false,
+	} {
+		if got := pretool.Pushes(line); got != pushes {
+			t.Errorf("Pushes(%q) = %v, want %v", line, got, pushes)
+		}
+	}
+}
+
 func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *testing.T) {
 	dir := t.TempDir()
 	for file, refused := range map[string]bool{
