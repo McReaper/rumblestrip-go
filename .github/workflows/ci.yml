@@ -77,65 +77,98 @@ jobs:
         with:
           path: ${{ runner.temp }}/go
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
-      # The plugin's launcher, with the real Docker, on an app made from the
-      # template: the image it starts is the one just built, tagged as the
-      # commit the app pins.
+      # The plugin's relay, with the real Docker, on an app made from the
+      # template: the rumblestrip it runs is this commit's, and the image it
+      # starts the one just built, tagged as the commit the app pins. A
+      # check that fails says what it saw.
       - name: Run the plugin's hooks in the image, as on the agent's machine
         run: |
           set -eu
+          relay="$GITHUB_WORKSPACE/plugin/bin/rumblestrip"
+          said="$RUNNER_TEMP/said"
+          fail() {
+            echo "::error::$1"
+            cat "$said"
+            exit 1
+          }
+          # hook <kind> <input>: one of the plugin's hooks, as Claude Code
+          # runs it. Its code goes to $code, all it printed to $said.
+          hook() {
+            printf '%s' "$2" > "$RUNNER_TEMP/input"
+            code=0
+            "$relay" hook "$1" < "$RUNNER_TEMP/input" > "$said" 2>&1 || code=$?
+          }
+          # guard <dir>: guard, which the agent runs itself, in dir.
+          guard() {
+            code=0
+            (cd "$1" && "$relay" guard --base "$base") > "$said" 2>&1 || code=$?
+          }
+          # expect <code> <words> <what>: the last call ended with code, and
+          # printed words.
+          expect() {
+            if [ "$code" != "$1" ] || { [ -n "$2" ] && ! grep -qF "$2" "$said"; }; then
+              fail "$3 ended with code $code, want $1${2:+ and \"$2\"}. What it printed follows."
+            fi
+          }
+          containers() {
+            docker ps --format '{{.Names}}' | grep -c '^rumblestrip-' || true
+          }
           app="$RUNNER_TEMP/app"
           cp -R template "$app"
-          launcher="$GITHUB_WORKSPACE/plugin/bin/rumblestrip"
           cd "$app"
           git init -q
           mkdir -p .github/workflows
           echo "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@$GITHUB_SHA" > .github/workflows/rumblestrip.yml
-          # Until the pin's image is on the machine, a hook refuses and says
-          # how to set it up.
-          code=0
-          printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"go test ./..."}}' "$app" |
-            "$launcher" hook pre-tool 2> "$RUNNER_TEMP/refusal" || code=$?
-          test "$code" = 2
-          grep -q "run rumblestrip setup" "$RUNNER_TEMP/refusal"
-          docker tag rumblestrip:ci "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA"
-          # Until rumblestrip is installed for the pin, a hook refuses: the
-          # agent acts as the App through it. Here, a stand-in says it can.
-          code=0
-          printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"go test ./..."}}' "$app" |
-            "$launcher" hook pre-tool 2> "$RUNNER_TEMP/refusal" || code=$?
-          test "$code" = 2
-          grep -q "isn't installed on this machine: run rumblestrip setup" "$RUNNER_TEMP/refusal"
-          bin="${XDG_CACHE_HOME:-$HOME/.cache}/rumblestrip/$GITHUB_SHA"
-          mkdir -p "$bin"
-          printf '#!/bin/sh\n' > "$bin/rumblestrip"
-          chmod +x "$bin/rumblestrip"
-          # A refusal comes back through docker exec: its exit code and its words.
-          code=0
-          printf '{"tool_name":"Bash","cwd":"%s","tool_input":{"command":"git push origin main"}}' "$app" |
-            "$launcher" hook pre-tool 2> "$RUNNER_TEMP/refusal" || code=$?
-          test "$code" = 2
-          grep -q "through a pull request only" "$RUNNER_TEMP/refusal"
-          # An edit named by its host path is linted in the image.
-          printf '{"tool_name":"Edit","cwd":"%s","tool_input":{"file_path":"%s/internal/notes/internal/add/add.go"}}' "$app" "$app" |
-            "$launcher" hook post-edit
-          docker ps --filter name=rumblestrip- --format '{{.Image}}' | grep -qx "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA"
-          # In a linked worktree, git in the container reads the main
-          # checkout's git directory.
           git add -A
           git -c user.name=ci -c user.email=ci@localhost commit -q -m app
           base=$(git rev-parse HEAD)
+          # The relay installs the pin's rumblestrip with go install, which
+          # can't fetch a pull request's merge commit: this commit's, built
+          # in the image, takes its place.
+          bin="${XDG_CACHE_HOME:-$HOME/.cache}/rumblestrip/$GITHUB_SHA"
+          mkdir -p "$bin"
+          docker exec --env CGO_ENABLED=0 ci go build -o /tmp/rumblestrip ./cmd/rumblestrip
+          docker cp ci:/tmp/rumblestrip "$bin/rumblestrip"
+          # Until the pin's image is on the machine, a hook refuses and says
+          # how to set it up.
+          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}'
+          expect 2 "run rumblestrip setup, which pulls it" "Before setup, a hook"
+          docker tag rumblestrip:ci "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA"
+          # No App acts here: the hooks refuse, saying why, but on
+          # rumblestrip setup.
+          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}'
+          expect 2 "The agent acts on GitHub as the App this repository names, and can't now" "With no App, a hook"
+          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"rumblestrip setup"}}'
+          expect 0 "" "With no App, the hook before rumblestrip setup"
+          # guard needs no App: it starts the checkout's container on the
+          # pin's image, and a finding comes back through docker exec with
+          # its code and its words.
+          guard "$app"
+          expect 0 "" "guard on the app as committed"
+          docker ps --filter name=rumblestrip- --format '{{.Image}}' | grep -qx "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA" ||
+            fail "guard's container doesn't run the image of the pin."
+          echo '//nolint:all' >> internal/notes/internal/add/add.go
+          guard "$app"
+          expect 1 "bypass-suppression" "guard on a //nolint"
+          git checkout -q -- .
+          # In a linked worktree, git in the container reads the main
+          # checkout's git directory, and the worktree's own .git stays as
+          # git wrote it.
           git worktree add -q -b worktree "$RUNNER_TEMP/worktree"
-          cd "$RUNNER_TEMP/worktree"
-          "$launcher" guard --base "$base"
-          # A session's start in the main checkout stops the worktree's
-          # container, which no check runs in, and its end stops the main
-          # checkout's: no container of Rumblestrip's is left.
-          cd "$app"
-          test "$(docker ps --format '{{.Names}}' | grep -c '^rumblestrip-')" = 2
-          printf '{"cwd":"%s"}' "$app" | "$launcher" hook session-start > /dev/null
-          test "$(docker ps --format '{{.Names}}' | grep -c '^rumblestrip-')" = 1
-          printf '{"reason":"prompt_input_exit"}' | "$launcher" hook session-end
-          test -z "$(docker ps --format '{{.Names}}' | grep '^rumblestrip-')"
+          host=$(cat "$RUNNER_TEMP/worktree/.git")
+          guard "$RUNNER_TEMP/worktree"
+          expect 0 "" "guard in a linked worktree"
+          [ "$(cat "$RUNNER_TEMP/worktree/.git")" = "$host" ] || fail "guard in a linked worktree changed the worktree's .git."
+          # A session's start in the checkout stops the worktree's container,
+          # which no check runs in, and its end stops the checkout's: no
+          # container of Rumblestrip's is left.
+          [ "$(containers)" = 2 ] || fail "After guard in the checkout and its worktree, $(containers) containers run, want 2."
+          hook session-start '{}'
+          expect 0 "can't now" "With no App, a session's start"
+          [ "$(containers)" = 1 ] || fail "After a session's start, $(containers) containers run, want 1: the checkout's."
+          hook session-end '{"reason":"prompt_input_exit"}'
+          expect 0 "" "A session's end"
+          [ "$(containers)" = 0 ] || fail "After a session's end, $(containers) containers run, want none."
 
       # The gates block on a finding with a fixed version: an Ubuntu package,
       # which the daily apt layer picks up, and anything critical. The rest

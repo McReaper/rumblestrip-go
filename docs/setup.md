@@ -27,7 +27,9 @@ Once Rumblestrip's workflow is on the default branch:
 
 ## The agent's machine
 
-The plugin runs the agent's checks in Rumblestrip's image, through Docker: every tool they need, at the versions CI runs. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image, installs `rumblestrip` for `app` and `init`, which run on the machine with your credentials, through Go, and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
+The plugin runs the agent's checks in Rumblestrip's image, through Docker: every tool they need, at the versions CI runs. On its first call for a pin, it installs `rumblestrip` at that version, through Go. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
+
+When the plugin and the version the repository pins can't work together, the hooks refuse and say who acts: you update the plugin (`claude plugin update rumblestrip@rumblestrip-go`, then `/reload-plugins`), or you move the pin.
 
 ## Harder to undo: managed settings
 

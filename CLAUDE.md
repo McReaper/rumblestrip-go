@@ -12,7 +12,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `internal/initrepo/files/`: the files `rumblestrip init` writes into an app.
 - `internal/platform/`: git, GitHub and the tools, each started in one place.
 - `.github/workflows/rumblestrip-*.yml`: the checks an app's CI calls. Their header comments say how they run.
-- `plugin/`: the Claude Code plugin, with its skills, rules and hooks. `plugin/bin/rumblestrip` runs the checks in the image the app pins, and `pr`, `app` and `init` on the host. Its header says how.
+- `plugin/`: the Claude Code plugin, with its skills, rules and hooks. `plugin/bin/rumblestrip` installs the `rumblestrip` the app pins and hands it each call: `rumblestrip plugin` (`internal/launch`) runs the hooks and the checks in the pin's image, and `app` and `init` on the host. The relay's header says how they agree.
 - `template/`: the app template, its own module. Every proof starts from it, and it passes every gate.
 - `proof/`: runs every tool on the template and on each case. It also checks `docs/rules.md` against the cases and `tools.txt`.
 - `proof/cases/<case>/`: one violation, and the findings it must produce, in `want.txt` (`proof/doc.go` gives the format).
