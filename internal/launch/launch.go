@@ -28,7 +28,7 @@ type Launcher struct {
 	EnvFile string // the file Claude Code reads before each of the agent's commands
 	Pause   func(time.Duration)
 
-	failed error // the first write that failed
+	failed error
 }
 
 // Run runs args and returns its exit code, or false when the command isn't
@@ -54,14 +54,14 @@ func (l *Launcher) dispatch(ctx context.Context, args []string) (int, bool) {
 	return 0, false
 }
 
-// say writes a line to w, and keeps the first write that fails for Run.
+// WHY: a message the launcher can't write is lost to the agent: Run
+// returns the first write that failed.
 func (l *Launcher) say(w io.Writer, line string) {
 	if _, err := io.WriteString(w, line+"\n"); err != nil && l.failed == nil {
 		l.failed = fmt.Errorf("write: %w", err)
 	}
 }
 
-// hookCall is a Claude Code hook: which, and what Claude Code gave it.
 type hookCall struct {
 	kind  string
 	input []byte
@@ -116,7 +116,6 @@ func (l *Launcher) inImage(ctx context.Context, args []string, h *hookCall) int 
 	return code
 }
 
-// blocked says why the command can't run in the image, or "".
 func (l *Launcher) blocked(ctx context.Context, up, hook bool) string {
 	if !up {
 		if why := l.unfit(); why != "" {
@@ -135,21 +134,16 @@ func (l *Launcher) blocked(ctx context.Context, up, hook bool) string {
 	return ""
 }
 
-// refuse tells why and returns the exit code that refuses: Claude Code
-// refuses a tool call on 2 and shows the agent the hook's stderr; at a
-// session's start, it shows the agent what the hook printed. rumblestrip
-// setup is the way out, so it goes through.
+// WHY: Claude Code refuses a tool call on exit code 2 and shows the agent
+// the hook's stderr; at a session's start, it shows the agent what the hook
+// printed. rumblestrip setup is the way out, so it goes through.
 func (l *Launcher) refuse(h *hookCall, why string) int {
-	if h != nil {
-		switch h.kind {
-		case "session-start":
-			l.say(l.IO.Out, why+" Until then, Rumblestrip refuses every command and edit but rumblestrip setup.")
-			return 0
-		case "pre-tool":
-			if h.setupOnly() {
-				return 0
-			}
-		}
+	switch {
+	case h != nil && h.kind == "session-start":
+		l.say(l.IO.Out, why+" Until then, Rumblestrip refuses every command and edit but rumblestrip setup.")
+		return 0
+	case h != nil && h.kind == "pre-tool" && h.setupOnly():
+		return 0
 	}
 	l.say(l.IO.Err, "rumblestrip: "+why)
 	return 2
@@ -168,9 +162,8 @@ func (h *hookCall) setupOnly() bool {
 	return in.Tool == "Bash" && pretool.SetupOnly(in.Input.Command)
 }
 
-// unfit says why the image can't run here, or "": it is amd64's, and git
-// takes a submodule's working tree from its git directory, which names it
-// by its path on the host.
+// WHY: the image is amd64's, and git takes a submodule's working tree from
+// its git directory, which names it by its path on the host.
 func (l *Launcher) unfit() string {
 	switch {
 	case l.Arch != "amd64":

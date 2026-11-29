@@ -92,7 +92,6 @@ func (r *Repo) readWorktree(ctx context.Context) error {
 	return nil
 }
 
-// workflow is the checkout's rumblestrip.yml, or nothing when it can't be read.
 func workflow(root string) []byte {
 	dir, err := os.OpenRoot(root)
 	if err != nil {
@@ -105,7 +104,6 @@ func workflow(root string) []byte {
 	return data
 }
 
-// config is git's value for key, or "" when it has none.
 func config(ctx context.Context, dir, key string) string {
 	v, err := git.Run(ctx, dir, "config", key)
 	if err != nil {

@@ -11,13 +11,12 @@ import (
 	"strings"
 )
 
-// The version of gh stack Rumblestrip was tried with. One already there,
+// WHY: Rumblestrip was tried with this gh stack; one already there,
 // whatever its version, is the user's own and stays.
 const ghStack = "v0.3.0"
 
-// setup sets the machine up for the pin: the plugin installed this binary
-// already; setup pulls the image, installs gh stack, and checks that the
-// agent can act as the App.
+// WHY: the plugin installed this binary already, so setup pulls the image,
+// installs gh stack, and checks that the agent can act as the App.
 func (l *Launcher) setup(ctx context.Context) int {
 	why := l.unfit()
 	if why == "" && !l.dockerUp(ctx) {
@@ -80,14 +79,12 @@ func (l *Launcher) installGHStack(ctx context.Context) string {
 	return "gh couldn't install gh stack: " + strings.TrimSpace(string(out.Stderr))
 }
 
-// writeEnvLine has Claude Code ask this binary for the App's environment
-// before each of the agent's commands, once however often the session
-// resumes.
-//
-// WHY: the agent's gh and git act as the App whichever gh it runs: app env
+// WHY: the agent's gh and git act as the App whichever gh it runs: Claude
+// Code reads the env file before each of the agent's commands, and app env
 // prints the App's token, for this repository alone, and its bot. With none
 // to be had, GH_TOKEN holds a token that works nowhere, never the owner's
-// account, and the hooks refuse, saying why.
+// account, and the hooks refuse, saying why. The line goes in once, however
+// often the session resumes.
 func (l *Launcher) writeEnvLine() error {
 	if l.EnvFile == "" {
 		return nil

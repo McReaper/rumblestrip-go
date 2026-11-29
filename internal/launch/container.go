@@ -9,7 +9,6 @@ import (
 	"time"
 )
 
-// state is the checkout's container's state, or "" when there is none.
 func (l *Launcher) state(ctx context.Context) string {
 	out := l.Docker.Output(ctx, "inspect", "--format", "{{.State.Status}}", l.Repo.Container())
 	if out.Code != 0 {
@@ -22,13 +21,11 @@ func (l *Launcher) running(ctx context.Context) bool {
 	return l.state(ctx) == "running"
 }
 
-// start starts the checkout's container, which runs until its session ends:
-// the end hook stops it, and a session's start stops one that a session
-// left without that hook.
-//
-// WHY: --rm removes a container once it stops, so one that is there but
-// not running is another hook's, starting; one that never runs is removed,
-// for the next call to start afresh.
+// WHY: the checkout's container runs until its session ends: the end hook
+// stops it, and a session's start stops one a session left without it.
+// --rm removes a container once it stops, so one that is there but not
+// running is another hook's, starting; one that never runs is removed, for
+// the next call to start afresh.
 func (l *Launcher) start(ctx context.Context) error {
 	out := l.Docker.Output(ctx, l.runArgs()...)
 	if out.Code == 0 {
@@ -67,9 +64,6 @@ func (l *Launcher) runArgs() []string {
 	return append(args, r.Image(), "sleep", "infinity")
 }
 
-// exec runs rumblestrip args in the container, where the command runs in
-// the checkout, given in as its input.
-//
 // WHY: Claude Code gives a hook the host's paths, which the hook in the
 // image reads against RUMBLESTRIP_HOST_ROOT; git there takes the checkout's
 // line endings as git here does.
@@ -90,10 +84,9 @@ func (l *Launcher) stop(ctx context.Context, container string) {
 
 var ours = regexp.MustCompile(`^rumblestrip-[0-9]+-[0-9a-f]{12}$`)
 
-// stopLeftovers stops each of Rumblestrip's containers no check runs in,
-// but the checkout's, which this session goes on with: what sessions left
-// that ended without their end hook, when the terminal closed or Claude
-// Code crashed.
+// WHY: a session that ended without its end hook, when the terminal closed
+// or Claude Code crashed, left its container up. This session goes on with
+// the checkout's, and a check running elsewhere is another session's.
 func (l *Launcher) stopLeftovers(ctx context.Context) {
 	out := l.Docker.Output(ctx, "ps", "--format", "{{.Names}}")
 	if out.Code != 0 {
@@ -106,8 +99,7 @@ func (l *Launcher) stopLeftovers(ctx context.Context) {
 	}
 }
 
-// idle reports whether no check runs in container c: Docker lists its
-// processes, and a check's is rumblestrip.
+// WHY: Docker lists a container's processes, and a check's is rumblestrip.
 func (l *Launcher) idle(ctx context.Context, c string) bool {
 	out := l.Docker.Output(ctx, "top", c, "-o", "pid,comm")
 	if out.Code != 0 {
