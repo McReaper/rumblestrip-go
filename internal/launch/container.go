@@ -3,7 +3,10 @@ package launch
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
@@ -27,7 +30,11 @@ func (l *Launcher) running(ctx context.Context) bool {
 // running is another hook's, starting; one that never runs is removed, for
 // the next call to start afresh.
 func (l *Launcher) start(ctx context.Context) error {
-	out := l.Docker.Output(ctx, l.runArgs()...)
+	gitFile, err := l.gitFile()
+	if err != nil {
+		return err
+	}
+	out := l.Docker.Output(ctx, l.runArgs(gitFile)...)
 	if out.Code == 0 {
 		return nil
 	}
@@ -45,18 +52,34 @@ func (l *Launcher) start(ctx context.Context) error {
 	return failed
 }
 
-// WHY: a linked worktree's git directory lies in the main checkout's, which
-// the container mounts at /git; GIT_DIR and GIT_WORK_TREE tell git there
-// where the worktree's is, as git reads them before any .git.
-func (l *Launcher) runArgs() []string {
+// WHY: a linked worktree's .git names its git directory, inside the main
+// checkout's, by the host's path. The container mounts the main checkout's
+// at /git and, over the worktree's .git, a file naming the worktree's place
+// there. GIT_DIR would say it as well, but would reach the repositories the
+// checkout's own tests make too.
+func (l *Launcher) gitFile() (string, error) {
+	if l.Repo.Worktree == "" {
+		return "", nil
+	}
+	if err := os.MkdirAll(l.GitFiles, 0o700); err != nil {
+		return "", fmt.Errorf("create %s: %w", l.GitFiles, err)
+	}
+	path := filepath.Join(l.GitFiles, l.Repo.Container())
+	if err := os.WriteFile(path, []byte("gitdir: /git/"+l.Repo.Worktree+"\n"), 0o600); err != nil {
+		return "", fmt.Errorf("write %s: %w", path, err)
+	}
+	return path, nil
+}
+
+func (l *Launcher) runArgs(gitFile string) []string {
 	r := l.Repo
 	args := []string{
 		"run", "--detach", "--rm", "--init", "--name", r.Container(),
 		"--mount", "type=bind,source=" + r.Root + ",target=/work", "--volume", "rumblestrip-go:/go",
 	}
-	if r.Worktree != "" {
+	if gitFile != "" {
 		args = append(args, "--mount", "type=bind,source="+r.Common+",target=/git",
-			"--env", "GIT_DIR=/git/"+r.Worktree, "--env", "GIT_WORK_TREE=/work")
+			"--mount", "type=bind,source="+gitFile+",target=/work/.git")
 	}
 	if l.User != "" {
 		args = append(args, "--user", l.User)

@@ -26,7 +26,10 @@ type Launcher struct {
 	GH      func(ctx context.Context, args ...string) (run.Output, error)
 	Self    string // this binary, which the agent's commands ask for the App's environment
 	EnvFile string // the file Claude Code reads before each of the agent's commands
-	Pause   func(time.Duration)
+	// GitFiles holds, for a linked worktree's container, the .git it reads
+	// in place of the worktree's.
+	GitFiles string
+	Pause    func(time.Duration)
 
 	failed error
 }

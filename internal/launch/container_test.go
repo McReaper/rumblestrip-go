@@ -2,6 +2,7 @@ package launch_test
 
 import (
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -39,22 +40,41 @@ func TestTheFirstCheckStartsTheContainerAndTheNextOnesGoOnWithIt(t *testing.T) {
 }
 
 // WHY: a linked worktree's container mounts the main checkout's git
-// directory, and git there finds the worktree's through GIT_DIR, whatever
-// the worktree's own .git says of the host.
+// directory, and, over the worktree's .git, which names the host's path, a
+// .git naming the worktree's place there. No GIT_DIR reaches the
+// repositories the checkout's own tests make. Without that .git, the
+// container doesn't start.
 func TestAWorktreesContainerReadsTheMainCheckoutsGitDirectory(t *testing.T) {
 	r := newRig(t).pulled()
 	r.repo.Worktree, r.repo.Common = "worktrees/tags", "/home/dev/app/.git"
 	r.repo.Root, r.repo.Prefix = "/home/dev/tags", "internal/"
 	r.run(t, "", "guard")
 	calls := strings.Join(r.calls(), "\n")
+	gitFile := filepath.Join(r.gitFiles, r.repo.Container())
 	for _, want := range []string{
 		" --mount type=bind,source=/home/dev/tags,target=/work ",
-		" --mount type=bind,source=/home/dev/app/.git,target=/git --env GIT_DIR=/git/worktrees/tags --env GIT_WORK_TREE=/work ",
+		" --mount type=bind,source=/home/dev/app/.git,target=/git --mount type=bind,source=" + gitFile + ",target=/work/.git ",
 		"exec --interactive --workdir /work/internal/ ",
 	} {
 		if !strings.Contains(calls, want) {
 			t.Errorf("the worktree's container lacks %q:\n%s", want, calls)
 		}
+	}
+	if strings.Contains(calls, "GIT_DIR") {
+		t.Errorf("the worktree's container sets GIT_DIR:\n%s", calls)
+	}
+	if data, err := os.ReadFile(gitFile); err != nil || string(data) != "gitdir: /git/worktrees/tags\n" {
+		t.Errorf("the container's .git reads %q (%v)", data, err)
+	}
+	blocked := newRig(t).pulled()
+	blocked.repo.Worktree, blocked.repo.Common = "worktrees/tags", "/home/dev/app/.git"
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	blocked.gitFiles = filepath.Join(file, "gitfiles")
+	if got := blocked.run(t, "", "guard"); got.code != 2 || !strings.HasPrefix(got.err, "rumblestrip: Rumblestrip's container didn't start: create ") {
+		t.Errorf("with no place for the container's .git, guard ended %d: %q", got.code, got.err)
 	}
 }
 
