@@ -720,6 +720,62 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 	}
 	launcherStopsContainersWithTheirSession(t, l, container[1])
 	launcherMountsAWorktreesGitDirectory(t, l)
+	launcherStopsCheckingWhatPassed(t, l)
+}
+
+// WHY: the stop hook checks the agent's work once. None, the branch and its
+// files as on the base, owes no check; nor does a state a check passed in,
+// the stop hook's or rumblestrip check's with its defaults alone. A change,
+// a file added, or a check that failed, owes one again, and the agent's
+// second try to stop goes through without one.
+func launcherStopsCheckingWhatPassed(t *testing.T, l launcher) {
+	t.Helper()
+	gitIn(t, l.dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(l.dir, name), []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stop := l.given(`{"stop_hook_active":false}`)
+	for _, c := range []struct {
+		step   string
+		file   string
+		env    string
+		checks bool
+	}{
+		{"nothing done since the base", "", "", false},
+		{"a file added", "notes.txt", "", true},
+		{"the same state again", "", "", false},
+		{"a change that fails", "notes.txt", "FAKE_EXEC=refuse", true},
+		{"the same state, since it failed", "", "", true},
+		{"the same state, now that it passed", "", "", false},
+	} {
+		if c.file != "" {
+			write(c.file, c.step+"\n")
+		}
+		l.calls(t)
+		stop.run(t, c.env, "hook", "stop", "--base", "origin/main")
+		if checks := strings.Contains(l.calls(t), " rumblestrip hook stop "); checks != c.checks {
+			t.Errorf("after %s, the stop hook checked: %t, want %t", c.step, checks, c.checks)
+		}
+	}
+	for _, c := range []struct {
+		args   []string
+		checks bool
+	}{{[]string{"check"}, false}, {[]string{"check", "--only", "gitleaks"}, true}} {
+		write("notes.txt", strings.Join(c.args, " ")+"\n")
+		l.run(t, "", c.args...)
+		l.calls(t)
+		stop.run(t, "", "hook", "stop", "--base", "origin/main")
+		if checks := strings.Contains(l.calls(t), " rumblestrip hook stop "); checks != c.checks {
+			t.Errorf("after rumblestrip %s passed, the stop hook checked: %t, want %t", strings.Join(c.args, " "), checks, c.checks)
+		}
+	}
+	write("notes.txt", "a last change\n")
+	l.calls(t)
+	if out, code := l.given(`{"stop_hook_active": true}`).run(t, "", "hook", "stop", "--base", "origin/main"); code != 0 || out != "" || l.calls(t) != "" {
+		t.Errorf("the agent's second try to stop ended %d: %q", code, out)
+	}
 }
 
 // WHY: a session's end stops the repository's container, even with a check

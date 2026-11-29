@@ -45,6 +45,9 @@ if command -v cygpath >/dev/null 2>&1; then
   cache=$(cygpath -m "$cache")
 fi
 bin=$cache/$pin
+# The last state a check passed in, for the stop hook.
+passed=$cache/passed/$container
+judged="" unchanged=""
 
 # Why the image can't run here, or nothing: it is x86-64's, and git takes a
 # submodule's working tree from its git directory, which names it by its
@@ -177,6 +180,54 @@ session_end() {
   exit 0
 }
 
+# What a check judges, in judged: the commit, the base it compares with,
+# and the working tree, what isn't committed and untracked files included,
+# as a tree of git's, from a copy of the index so git hashes only what
+# changed. unchanged is set when the branch and the tree are the base's.
+# Both stay empty when git can't say.
+judge() {
+  idx=$cache/index-$$
+  mkdir -p "$cache"
+  cp "$(git rev-parse --path-format=absolute --git-path index)" "$idx" 2>/dev/null || true
+  tree=$(GIT_INDEX_FILE=$idx git add -A 2>/dev/null && GIT_INDEX_FILE=$idx git write-tree 2>/dev/null) || tree=''
+  rm -f "$idx"
+  head=$(git rev-parse -q --verify 'HEAD^{commit}' 2>/dev/null) || return 0
+  onto=$(git rev-parse -q --verify "$1^{commit}" 2>/dev/null) || return 0
+  if [ -n "$tree" ]; then
+    judged="$head $onto $tree"
+    if [ "$head" = "$onto" ] && [ "$tree" = "$(git rev-parse "$head^{tree}")" ]; then
+      unchanged=yes
+    fi
+  fi
+}
+
+stop_base() {
+  b=origin/main
+  while [ $# -gt 0 ]; do
+    case $1 in
+      --base) if [ $# -gt 1 ]; then b=$2 && shift; fi ;;
+      --base=*) b=${1#--base=} ;;
+    esac
+    shift
+  done
+  echo "$b"
+}
+
+# The stop hook owes no check for work that is none, the branch and the
+# working tree as on the base, or that a check passed as it now stands:
+# the stop hook's, or rumblestrip check's with nothing but its defaults,
+# which judges more, the race detector included. The agent's second try
+# to stop goes through, as rumblestrip's own stop hook lets it.
+stop_owes() {
+  if printf '%s' "$input" | tr -d '\n' | grep -q '"stop_hook_active" *: *true'; then
+    exit 0
+  fi
+  judge "$(stop_base "$@")"
+  if [ -n "$unchanged" ] || { [ -n "$judged" ] && [ "$(cat "$passed" 2>/dev/null)" = "$judged" ]; }; then
+    exit 0
+  fi
+}
+
 # With the container up, the image is there and the machine fits it: the
 # hook pays one docker inspect, and docker exec.
 in_image() {
@@ -209,6 +260,10 @@ in_image() {
     "$container" rumblestrip "$@" || code=$?
   if [ "$code" != 0 ] && ! running; then
     refuse "Rumblestrip's container stopped during the check: run it again."
+  fi
+  if [ "$code" = 0 ] && [ -n "$judged" ]; then
+    mkdir -p "$cache/passed"
+    echo "$judged" >"$passed"
   fi
   exit "$code"
 }
@@ -314,6 +369,12 @@ case $cmd in
         stop_leftovers
         ;;
       "hook session-end") session_end ;;
+      "hook stop") stop_owes "$@" ;;
+      "check ")
+        if [ -z "$(git rev-parse --show-prefix)" ]; then
+          judge origin/main
+        fi
+        ;;
     esac
     in_image "$@"
     ;;
