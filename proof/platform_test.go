@@ -301,11 +301,14 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 	if !slices.Equal(project.Permissions.Deny, managed.Permissions.Deny) || !project.EnabledPlugins["rumblestrip@rumblestrip-go"] || !managed.EnabledPlugins["rumblestrip@rumblestrip-go"] {
 		t.Errorf("the repository's and the managed settings differ: %+v, %+v", project, managed)
 	}
-	for event, command := range map[string]string{"PreToolUse": "hook pre-tool", "PostToolUse": "hook post-edit", "Stop": "hook stop", "SessionEnd": "hook session-end"} {
+	for event, command := range map[string]string{"PreToolUse": "hook pre-tool", "PostToolUse": "hook post-edit", "SessionEnd": "hook session-end"} {
 		groups := plugin.Hooks[event]
 		if len(groups) == 0 || len(groups[0].Hooks) == 0 || !strings.Contains(groups[0].Hooks[0].Command, `"${CLAUDE_PLUGIN_ROOT}/bin/rumblestrip" `+command) {
 			t.Errorf("the plugin's %s hook does not run rumblestrip %s: %+v", event, command, groups)
 		}
+	}
+	if stop, ok := plugin.Hooks["Stop"]; ok {
+		t.Errorf("the plugin has a Stop hook, which runs at each of the agent's replies; the work is checked before a push: %+v", stop)
 	}
 	if end := plugin.Hooks["SessionEnd"]; len(end) > 0 {
 		matcher := regexp.MustCompile("^(" + end[0].Matcher + ")$")
@@ -605,7 +608,7 @@ func launcherHasTheAgentActAsTheApp(t *testing.T, l launcher) {
 	if err := os.Rename(bin, bin+".away"); err != nil {
 		t.Fatal(err)
 	}
-	if out, code := l.given(`{}`).run(t, "", "hook", "stop"); code != 2 || !strings.Contains(out, "isn't installed on this machine: run rumblestrip setup, which installs it.") {
+	if out, code := l.given(`{}`).run(t, "", "hook", "post-edit"); code != 2 || !strings.Contains(out, "isn't installed on this machine: run rumblestrip setup, which installs it.") {
 		t.Errorf("with no rumblestrip for the pin on the machine, a hook ended %d: %q", code, out)
 	}
 	if err := os.Rename(bin+".away", bin); err != nil {
@@ -615,8 +618,8 @@ func launcherHasTheAgentActAsTheApp(t *testing.T, l launcher) {
 
 // WHY: until rumblestrip setup has pulled the pin's image, the agent never
 // works unchecked: every hook refuses with exit code 2, the one Claude Code
-// blocks on, but on setup itself, the agent's second try to stop, and a
-// session's start, which tells the agent why; setup refuses where the image
+// blocks on, but on setup itself, and a session's start, which tells the
+// agent why; setup refuses where the image
 // can't run, on arm64 and in a submodule, whose git directory names its
 // working tree by its host path, and with a gh that would show the agent's
 // token. Nothing is pulled or installed behind the user's back.
@@ -645,8 +648,6 @@ func launcherRefusesUntilSetup(t *testing.T, l launcher) {
 		{"rumblestrip setup", l, "", bash("rumblestrip setup"), []string{"hook", "pre-tool"}, 0, ""},
 		{"rumblestrip setup and a push", l, "", bash("rumblestrip setup; git push origin main"), []string{"hook", "pre-tool"}, 2, pull},
 		{"an edit", l, "", editOf(t, filepath.Join(l.dir, "main.go")), []string{"hook", "post-edit"}, 2, pull},
-		{"the agent's first try to stop", l, "", `{"stop_hook_active":false}`, []string{"hook", "stop"}, 2, pull},
-		{"its second try", l, "", `{"stop_hook_active": true}`, []string{"hook", "stop"}, 0, ""},
 		{"a session's start", l, "", "{}", []string{"hook", "session-start"}, 0, "Until then, Rumblestrip refuses every command and edit but rumblestrip setup."},
 		{"app", l, "", "", []string{"app", "installations"}, 1, "isn't installed on this machine: run rumblestrip setup"},
 		{"a command, Docker not running,", l, "FAKE_DOCKER=down", push, []string{"hook", "pre-tool"}, 2, "Docker isn't running"},
@@ -675,8 +676,8 @@ func launcherRefusesUntilSetup(t *testing.T, l launcher) {
 // on Windows; the next ones go on with it, paying one docker inspect and no
 // look at the image. A hook gets its input, and a refusal comes back with
 // its code; a check whose container stopped under it, or never started, is
-// refused, and says why, and the agent still stops on its second try,
-// though docker read the hook's input.
+// refused, and says why, and rumblestrip setup still goes through, though
+// docker read the hook's input.
 //
 // A linked worktree's container mounts the main checkout's git directory,
 // and its own .git names the worktree's place in it, while the host's stays
@@ -685,9 +686,9 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 	t.Helper()
 	l.given(`{"reason":"other"}`).run(t, "", "hook", "session-end")
 	l.calls(t)
-	stop := `{"stop_hook_active":false}`
-	out, _ := l.given(stop).run(t, "", "hook", "stop")
-	container := regexp.MustCompile(` (rumblestrip-\d+-` + l.commit[:12] + `) rumblestrip hook stop\nstdin: ` + regexp.QuoteMeta(stop) + `\n$`).FindStringSubmatch(out)
+	ls := `{"tool_name":"Bash","tool_input":{"command":"ls"}}`
+	out, _ := l.given(ls).run(t, "", "hook", "pre-tool")
+	container := regexp.MustCompile(` (rumblestrip-\d+-` + l.commit[:12] + `) rumblestrip hook pre-tool\nstdin: ` + regexp.QuoteMeta(ls) + `\n$`).FindStringSubmatch(out)
 	if !strings.HasPrefix(out, "docker exec --interactive --workdir /work/ ") || !strings.Contains(out, " --env RUMBLESTRIP_ROOT=/work ") || container == nil {
 		t.Fatalf("a hook with the image pulled ran %q", out)
 	}
@@ -706,11 +707,11 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 		{"FAKE_EXEC=gone", "rumblestrip: Rumblestrip's container stopped during the check: run it again.\n"},
 		{"FAKE_RUN=fail", "rumblestrip: Rumblestrip's container didn't start: no space left on device\n"},
 	} {
-		if out, code := l.given(stop).run(t, c.env, "hook", "stop"); code != 2 || !strings.HasSuffix(out, c.want) {
-			t.Errorf("with %s, the stop hook ended %d: %q, want %q", c.env, code, out, c.want)
+		if out, code := l.given(ls).run(t, c.env, "hook", "pre-tool"); code != 2 || !strings.HasSuffix(out, c.want) {
+			t.Errorf("with %s, a hook ended %d: %q, want %q", c.env, code, out, c.want)
 		}
-		if out, code := l.given(`{"stop_hook_active": true}`).run(t, c.env, "hook", "stop"); code != 0 {
-			t.Errorf("with %s, the agent's second try to stop ended %d: %q", c.env, code, out)
+		if out, code := l.given(`{"tool_name":"Bash","tool_input":{"command":"rumblestrip setup"}}`).run(t, c.env, "hook", "pre-tool"); code != 0 {
+			t.Errorf("with %s, rumblestrip setup ended %d: %q", c.env, code, out)
 		}
 	}
 	l.calls(t)
@@ -932,12 +933,6 @@ func TestTheHooksReadTheHostsPathsInTheImage(t *testing.T) {
 	t.Setenv("RUMBLESTRIP_HOST_ROOT", "/home/dev/app")
 	if out, _ := hookRun(t, editOf(t, "/home/dev/application/x.go"), "post-edit"); !strings.Contains(out, filepath.FromSlash("/home/dev/application")) {
 		t.Errorf("a file outside the repository is read elsewhere: %s", out)
-	}
-}
-
-func TestTheStopHookLetsTheAgentStopOnItsSecondTry(t *testing.T) {
-	if out, code := hookRun(t, `{"cwd":".","stop_hook_active":true}`, "stop"); code != 0 {
-		t.Errorf("stop_hook_active: exit %d\n%s", code, out)
 	}
 }
 

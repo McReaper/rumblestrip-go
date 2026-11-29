@@ -12,7 +12,7 @@ import (
 )
 
 func checkCommand(out io.Writer) *cobra.Command {
-	r := checkRun{o: check.Options{Base: "origin/main", GOOS: []string{"linux", "windows"}, Race: runtime.GOOS == "linux"}}
+	r := checkRun{o: checkDefaults()}
 	o := &r.o
 	cmd := &cobra.Command{
 		Use:   "check",
@@ -30,6 +30,12 @@ func checkCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&r.github, "github", false, "also annotate the findings' lines (GitHub Actions)")
 	cmd.Flags().StringVar(&r.summary, "summary", "", "with --github, leave each gate's row of the run's summary in this directory, and its section when it fails")
 	return cmd
+}
+
+// WHY: the hook before a push judges as rumblestrip check does with no
+// flag, so a push the agent's own check passed goes through.
+func checkDefaults() check.Options {
+	return check.Options{Base: "origin/main", GOOS: []string{"linux", "windows"}, Race: runtime.GOOS == "linux"}
 }
 
 // WHY: --github changes how the results are written, not what is checked.

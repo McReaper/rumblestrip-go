@@ -35,7 +35,7 @@ A team gives something up: review is how people learn the code, and some teams n
 ## ✨ What you get
 
 - **About twenty checks the agent can't switch off** — tests, the spec, lint, architecture, dead code, nil safety, known vulnerabilities, secrets, the workflows. They live in Rumblestrip, pinned by version, out of the agent's reach.
-- **A rumble before CI** — in Claude Code, Rumblestrip checks each package the agent edits, refuses a gesture past the rules (a force push, editing CI, skipping hooks), and runs every check before the agent stops.
+- **A rumble before CI** — in Claude Code, Rumblestrip checks each package the agent edits, refuses a gesture past the rules (a force push, editing CI, skipping hooks), and runs every check before the agent pushes.
 - **One line that says where things stand** — on each pull request: the checks running, the ones that fail, waiting for you, merged.
 - **Merges by itself** — once every check passes and you've approved what's yours, Rumblestrip merges the spec, then the build, and credits you as co-author.
 

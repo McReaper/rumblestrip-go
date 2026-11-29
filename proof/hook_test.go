@@ -17,6 +17,30 @@ func bash(t *testing.T, dir, command string) string {
 	return string(data)
 }
 
+// WHY: the work leaves the machine checked, as the merge check will judge
+// it: before a push, by git or gh stack, the hook runs rumblestrip check,
+// and refuses the push with what fails; a change that passes goes through,
+// and the hook says nothing.
+func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
+	withZizmor(t)
+	for _, c := range []struct {
+		change trialCase
+		line   string
+		code   int
+		want   string
+	}{
+		{caseNamed(t, "m5-only-tests"), "git push -u origin feat/x", 2, "Oldest is reached by tests only"},
+		{trialCase{name: "no change"}, "gh stack submit --auto", 0, ""},
+	} {
+		dir := changeOf(t, c.change)
+		gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "base")
+		out, code := hookRun(t, bash(t, dir, c.line), "pre-tool")
+		if code != c.code || !strings.Contains(out, c.want) || c.code == 2 && !strings.Contains(out, "before you push") || c.code == 0 && out != "" {
+			t.Errorf("%s on %s: exit %d\n%s", c.line, c.change.name, code, out)
+		}
+	}
+}
+
 // WHY: the plugin asks rumblestrip before each command the agent runs. A gesture
 // past Rumblestrip is refused before it reaches the platform, and a commit
 // waits until it holds no secret: one committed stays in the history,

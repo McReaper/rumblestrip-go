@@ -19,16 +19,15 @@ import (
 )
 
 // WHY: the process exits with this code, not 1: Claude Code reads a
-// hook's code 2 as "show my stderr to Claude", or for Stop "don't stop".
+// hook's code 2 as "refuse the tool call, and show my stderr to Claude".
 type exitCode int
 
 func (c exitCode) Error() string { return fmt.Sprintf("exit %d", int(c)) }
 
 type hookInput struct {
-	Cwd            string `json:"cwd"`
-	StopHookActive bool   `json:"stop_hook_active"`
-	ToolName       string `json:"tool_name"`
-	ToolInput      struct {
+	Cwd       string `json:"cwd"`
+	ToolName  string `json:"tool_name"`
+	ToolInput struct {
 		FilePath string `json:"file_path"`
 		Command  string `json:"command"`
 	} `json:"tool_input"`
@@ -73,10 +72,7 @@ func (m hostPaths) inImage(p string) string {
 }
 
 func hookCommand() *cobra.Command {
-	hook := &cobra.Command{Use: "hook", Short: "Claude Code hooks: a gesture refused before it runs, feedback after each edit, the full check before stopping"}
-	var base string
-	stop := leaf("stop", "Run rumblestrip check before the agent stops; a failing gate keeps it working, once", func(cmd *cobra.Command) error { return stopHook(cmd, base) })
-	stop.Flags().StringVar(&base, "base", "origin/main", "the branch the change goes into")
+	hook := &cobra.Command{Use: "hook", Short: "Claude Code hooks: a gesture refused before it runs, feedback after each edit, the full check before a push"}
 	hook.AddCommand(&cobra.Command{
 		Use:   "session-start",
 		Short: "Tell the agent which docs its change must reread; quiet when none",
@@ -87,9 +83,9 @@ func hookCommand() *cobra.Command {
 		Short: "Lint the package of the Go file just edited; findings go back to the agent",
 		Args:  cobra.NoArgs,
 		RunE:  postEditHook,
-	}, stop, &cobra.Command{
+	}, &cobra.Command{
 		Use:   "pre-tool",
-		Short: "Refuse a command or an edit that reaches past Rumblestrip: merging, pushing to main, a force push, skipping hooks, editing CI or settings",
+		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to main, a force push, skipping hooks, editing CI or settings), and a push the check fails",
 		Args:  cobra.NoArgs,
 		RunE:  preToolHook,
 	})
@@ -119,7 +115,7 @@ func sessionStartHook(cmd *cobra.Command, _ []string) error {
 }
 
 // WHY: a session must start whatever git says, so a failure owes nothing
-// here: the Docs gate tells the agent again before it stops. At the start
+// here: the Docs gate tells the agent again before it pushes. At the start
 // nothing has changed yet, so the docs come as what a change to the code
 // will owe.
 func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
@@ -141,6 +137,9 @@ func preToolHook(cmd *cobra.Command, _ []string) error {
 	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, Dir: h.Cwd}))
 	if r == "" && h.ToolName == "Bash" && pretool.Commits(h.ToolInput.Command) {
 		r = beforeCommit(cmd.Context(), h.Cwd)
+	}
+	if r == "" && h.ToolName == "Bash" && pretool.Pushes(h.ToolInput.Command) {
+		return beforePush(cmd, h.Cwd)
 	}
 	if r == "" {
 		return nil
@@ -168,7 +167,7 @@ func postEditHook(cmd *cobra.Command, _ []string) error {
 	// WHY: an edit in a series can leave the package mid-change, a test
 	// ahead of the code it tests or an import ahead of its use. A failure
 	// there is the next edit's to fix, so the hook stays quiet, and the
-	// stop hook judges the package once the agent is done.
+	// check before the push judges the package once the agent is done.
 	if !check.Compiles(cmd.Context(), root, pattern) {
 		return nil
 	}
@@ -176,18 +175,21 @@ func postEditHook(cmd *cobra.Command, _ []string) error {
 	return feedback(cmd.ErrOrStderr(), check.Package(cmd.Context(), o, pattern))
 }
 
-func stopHook(cmd *cobra.Command, base string) error {
-	h, err := readHookInput(cmd.InOrStdin())
-	if err != nil || h.StopHookActive {
-		return err
-	}
-	o := check.Options{Dir: h.Cwd, Base: base, GOOS: []string{"linux", "windows"}}
-	if root, err := moduleRoot(h.Cwd); err == nil {
+// WHY: the work leaves the machine as the merge check will judge it:
+// rumblestrip check runs, with its defaults, before each push, and what
+// fails refuses the push. A check that can't run refuses it too.
+func beforePush(cmd *cobra.Command, dir string) error {
+	o := checkDefaults()
+	o.Dir = dir
+	if root, err := moduleRoot(dir); err == nil {
 		o.Dir = root
 	}
 	results, err := check.Run(cmd.Context(), o)
 	if err != nil {
-		return err
+		if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: the check before the push couldn't run: "+err.Error()); werr != nil {
+			return fmt.Errorf("write the hook's refusal: %w", werr)
+		}
+		return exitCode(2)
 	}
 	return feedback(cmd.ErrOrStderr(), results)
 }
@@ -206,7 +208,7 @@ func feedback(stderr io.Writer, results []check.Result) error {
 	if failing == 0 {
 		return nil
 	}
-	fmt.Fprintf(&b, "rumblestrip: %s before you finish. Each line says the rule and how to fix it.\n", gatesFail(failing))
+	fmt.Fprintf(&b, "rumblestrip: %s before you push. Each line says the rule and how to fix it.\n", gatesFail(failing))
 	if _, err := io.WriteString(stderr, b.String()); err != nil {
 		return fmt.Errorf("write the hook's feedback: %w", err)
 	}

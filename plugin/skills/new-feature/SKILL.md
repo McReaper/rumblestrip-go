@@ -41,7 +41,7 @@ In a new slice, `internal/<module>/internal/<feature>/`, follow `internal/notes/
 
 Then wire it in the module's contract, `internal/<module>/<module>.go`: `Register` and `Commands`. Run `go test ./internal/<module>/ -update` to record the tools MCP clients see in `testdata/tools.golden.json`.
 
-## 4. Check before you stop
+## 4. Check before you push
 
 - `rumblestrip check`: every gate. It runs `rumblestrip spec`, which runs each built scenario alone, then once per value its `Then` steps expect, that value altered: it must pass as written and fail altered. A step that passes whatever it is told checks nothing. Every line you add to a slice or the domain must run in a scenario as written: one that none runs is behaviour the owner hasn't approved, a refusal, a limit or a default they never read. Give it a scenario, a spec change they approve, or remove it.
 - `rumblestrip mutate`: the new lines' mutants must die. A mutant that lives is a behaviour no test pins: add the test, or delete the code if nothing needs it.

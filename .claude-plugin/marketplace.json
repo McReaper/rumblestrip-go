@@ -5,7 +5,7 @@
     {
       "name": "rumblestrip",
       "source": "./plugin",
-      "description": "Rumblestrip for a Go repository built on it: its skills, Rumblestrip's rules in every session, a gesture past Rumblestrip refused before it runs, feedback after each edit and the full check before the agent stops."
+      "description": "Rumblestrip for a Go repository built on it: its skills, Rumblestrip's rules in every session, a gesture past Rumblestrip refused before it runs, feedback after each edit and the full check before the agent pushes."
     }
   ]
 }
