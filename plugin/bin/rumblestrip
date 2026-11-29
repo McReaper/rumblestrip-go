@@ -1,43 +1,33 @@
 #!/bin/sh
 # rumblestrip, at the version the repository pins: the commit its
 # .github/workflows/rumblestrip.yml calls rumblestrip-check.yml at, so the
-# agent's checks are the merge check's.
-#
-# The checks run in Rumblestrip's image of that commit, which holds every
-# tool at the version CI runs. A repository's container stays up for the
-# session, so a hook doesn't pay a container's start, and stops at its end.
-# app and init need the host's credentials: they run on the host, from the
-# binary rumblestrip setup installs for the pin in ~/.cache/rumblestrip.
-# Setup also installs gh stack, GitHub's extension of gh, which the agent
-# stacks pull requests with. The agent's gh and git act as the App the
-# repository names, through app env on the host. Until setup has pulled the
-# pin's image, and while the agent can't act as the App, the hooks refuse
-# every command and edit but rumblestrip setup: the agent never works
-# unchecked, nor as the owner.
+# agent's checks are the merge check's. That binary runs the hooks and the
+# checks. This relay installs it once per pin, with Go, and hands it each
+# call, once both agree on how: their protocol, a number that changes only
+# when the way this relay calls the binary does.
 set -eu
-root=$(git rev-parse --show-toplevel 2>/dev/null) || {
-  echo "rumblestrip: not in a git repository" >&2
+protocol=1
+call="${1-} ${2-}"
+
+# Claude Code refuses a tool call on exit code 2 and shows the agent the
+# hook's stderr; at a session's start, it shows the agent what the hook
+# printed. At a session's end, no one reads.
+refuse() {
+  case $call in
+    "hook session-start")
+      echo "$1 Until then, Rumblestrip refuses every command and edit."
+      exit 0
+      ;;
+    "hook session-end") exit 0 ;;
+  esac
+  echo "rumblestrip: $1" >&2
   exit 2
 }
+
+root=$(git rev-parse --show-toplevel 2>/dev/null) || refuse "not in a git repository"
 pin=$(sed -n 's|.*rumblestrip-go/\.github/workflows/rumblestrip-check\.yml@\([0-9a-f]\{40\}\).*|\1|p' "$root/.github/workflows/rumblestrip.yml" 2>/dev/null | head -n 1)
-if [ -z "$pin" ]; then
-  echo "rumblestrip: $root/.github/workflows/rumblestrip.yml pins no Rumblestrip version: the owner runs rumblestrip init" >&2
-  exit 2
-fi
+[ -n "$pin" ] || refuse "$root/.github/workflows/rumblestrip.yml pins no Rumblestrip version: the owner runs rumblestrip init."
 short=$(printf '%.12s' "$pin")
-image=ghcr.io/mcreaper/rumblestrip:sha-$pin
-container=rumblestrip-$(printf '%s' "$root" | cksum | cut -d ' ' -f 1)-$short
-cmd=${1-} sub=${2-}
-# A hook's input, which Claude Code gives on stdin, read once: refuse reads
-# it, and the hook in the image, through docker exec, which may have read it
-# all when its container stopped under it.
-input=
-if [ "$cmd" = hook ]; then
-  input=$(cat)
-fi
-# Git Bash rewrites an argument that looks like a POSIX path, the
-# container's /work included.
-export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL='*'
 
 # On Windows, go takes the cache's path in Windows' form.
 cache=${XDG_CACHE_HOME:-$HOME/.cache}/rumblestrip
@@ -46,278 +36,29 @@ if command -v cygpath >/dev/null 2>&1; then
 fi
 bin=$cache/$pin
 
-# Why the image can't run here, or nothing: it is x86-64's, and git takes a
-# submodule's working tree from its git directory, which names it by its
-# path on the host.
-unfit() {
-  case $(uname -m) in
-    x86_64 | amd64) ;;
-    *)
-      echo "Rumblestrip's checks run in its image, built for x86-64 only, and this machine is $(uname -m)."
-      return
-      ;;
-  esac
-  if [ -f "$root/.git" ] && git config core.worktree >/dev/null; then
-    echo "Rumblestrip's checks run in its image, which can't use a submodule's git directory: work in a clone of the submodule's repository."
-  elif ! command -v docker >/dev/null 2>&1; then
-    echo "Rumblestrip's checks run in its image, through Docker, which isn't installed: ask the user to install it, then run rumblestrip setup."
-  fi
-}
-
-# Why the agent can't act as the App the repository names, or nothing: no
-# pinned rumblestrip to ask, no key on this machine, the App not installed.
-identity() {
-  if [ ! -d "$bin" ]; then
-    echo "Rumblestrip $short isn't installed on this machine: run rumblestrip setup, which installs it."
-  elif ! failed=$("$bin/rumblestrip" app env 2>&1 >/dev/null); then
-    echo "The agent acts on GitHub as the App this repository names, and can't now: ${failed#rumblestrip: }."
-  fi
-}
-
-# Claude Code refuses a tool call on exit code 2, and shows the agent what
-# the hook wrote to stderr; at a session's start, it shows the agent what
-# the hook printed. rumblestrip setup is the way out.
-refuse() {
-  case "$cmd $sub" in
-    "hook session-start")
-      echo "$1 Until then, Rumblestrip refuses every command and edit but rumblestrip setup."
-      exit 0
-      ;;
-    "hook pre-tool")
-      if printf '%s' "$input" | tr -d '\n' | grep -q '"command" *: *"rumblestrip setup"'; then
-        exit 0
-      fi
-      ;;
-  esac
-  echo "rumblestrip: $1" >&2
-  exit 2
-}
-
-# A linked worktree's .git is a file naming its git directory, inside the
-# main checkout's: the container mounts that one at /git, and, in the
-# container only, a .git of its own names the worktree's place there. The
-# file lives in the cache, as long as the container.
-worktree() {
-  gitdir=$(git rev-parse --path-format=absolute --git-dir)
-  common=$(git rev-parse --path-format=absolute --git-common-dir)
-  gitfile=$cache/gitfiles/$container
-  line="gitdir: /git${gitdir#"$common"}"
-  if [ "$(cat "$gitfile" 2>/dev/null)" != "$line" ]; then
-    mkdir -p "$cache/gitfiles"
-    echo "$line" >"$gitfile"
-  fi
-}
-
-state() {
-  docker inspect --format '{{.State.Status}}' "$container" 2>/dev/null
-}
-
-running() {
-  [ "$(state)" = running ]
-}
-
-# The repository's container runs until its session ends: Claude Code runs
-# the session's end hook on /exit, and the hook stops the container. Claude
-# Code doesn't say it runs that hook when the terminal closes or it crashes:
-# a container left that way stops at the next session's start. --rm
-# removes a container once it stops, so one that is there but not running
-# is another hook's, starting; one that never runs is removed, for the next
-# call to start afresh.
-start() {
-  set -- --detach --rm --init --name "$container" --mount "type=bind,source=$root,target=/work" --volume rumblestrip-go:/go
-  if [ -f "$root/.git" ]; then
-    worktree
-    set -- "$@" --mount "type=bind,source=$common,target=/git" --mount "type=bind,source=$gitfile,target=/work/.git"
-  fi
-  case $(uname -s) in
-    MINGW* | MSYS* | CYGWIN*) ;;
-    *) set -- "$@" --user "$(id -u):$(id -g)" ;;
-  esac
-  if failed=$(docker run "$@" "$image" sleep infinity 2>&1 >/dev/null); then
-    return 0
-  fi
-  for _ in 1 2 3 4 5 6 7 8 9 10; do
-    s=$(state) || return 1
-    [ "$s" = running ] && return 0
-    sleep 1
-  done
-  docker rm --force "$container" >/dev/null 2>&1
-  return 1
-}
-
-# A container no check runs in, which its session no longer needs, or
-# which another session starts again on its next check.
-idle() {
-  docker exec "$1" sh -c '! grep -qsx rumblestrip /proc/[0-9]*/comm' 2>/dev/null
-}
-
-# Stops each of Rumblestrip's containers no check runs in, but the
-# repository's, which this session goes on with.
-stop_leftovers() {
-  for c in $(docker ps --format '{{.Names}}' 2>/dev/null | grep '^rumblestrip-[0-9]*-[0-9a-f]\{12\}$'); do
-    if [ "$c" != "$container" ] && idle "$c"; then
-      docker stop --time 0 "$c" >/dev/null 2>&1 || true
-    fi
-  done
-}
-
-# A session's end stops the repository's container, even with a check
-# running in it: the session's own stop hook leaves one as the user exits,
-# and a container is another session's only if both work in this checkout.
-# The hook doesn't run on /clear and /resume, which start the next session
-# in the same process, with the container.
-session_end() {
-  docker stop --time 0 "$container" >/dev/null 2>&1 || true
-  exit 0
-}
-
-# With the container up, the image is there and the machine fits it: the
-# hook pays one docker inspect, and docker exec.
-in_image() {
-  why='' up=''
-  if running; then
-    up=yes
-  else
-    why=$(unfit)
-    if [ -z "$why" ] && ! docker image inspect "$image" >/dev/null 2>&1; then
-      if docker version >/dev/null 2>&1; then
-        why="Rumblestrip's image for the version this repository pins, $short, isn't on this machine: run rumblestrip setup, which pulls it."
-      else
-        why="Docker isn't running: ask the user to start it."
-      fi
-    fi
-  fi
-  if [ -z "$why" ] && [ "$cmd" = hook ]; then
-    why=$(identity)
-  fi
-  if [ -n "$why" ]; then
-    refuse "$why"
-  fi
-  if [ -z "$up" ]; then
-    start || refuse "Rumblestrip's container didn't start: ${failed:-docker gave no reason}"
-  fi
-  code=0
-  printf '%s' "$input" | docker exec --interactive --workdir "/work/$(git rev-parse --show-prefix)" \
-    --env RUMBLESTRIP_HOST_ROOT="$root" --env RUMBLESTRIP_ROOT=/work \
-    --env GIT_CONFIG_COUNT=1 --env GIT_CONFIG_KEY_0=core.autocrlf --env GIT_CONFIG_VALUE_0="$(git config core.autocrlf || echo false)" \
-    "$container" rumblestrip "$@" || code=$?
-  if [ "$code" != 0 ] && ! running; then
-    refuse "Rumblestrip's container stopped during the check: run it again."
-  fi
-  exit "$code"
-}
-
 # The pin's binary goes into a directory of its own, moved in place once
-# whole, so a hook racing the first install keeps the first copy.
-install_pin() {
-  if [ -d "$bin" ]; then
-    return 0
-  fi
-  if ! command -v go >/dev/null 2>&1; then
-    echo "rumblestrip: app and init run on the host, through Go, which isn't installed: ask the user to install it, then run rumblestrip setup." >&2
-    exit 1
-  fi
+# whole, so a call racing the first install keeps the first copy. The
+# binary's protocol is asked once: a version older than this relay has
+# none.
+if [ ! -d "$bin" ]; then
+  [ "$call" != "hook session-end" ] || exit 0
+  command -v go >/dev/null 2>&1 || refuse "Rumblestrip installs the version this repository pins with Go, which isn't installed: ask the user to install it."
   mkdir -p "$cache"
   tmp=$(mktemp -d "$cache/install.XXXXXX")
-  GOBIN=$tmp go install "github.com/McReaper/rumblestrip-go/cmd/rumblestrip@$pin" >&2 || {
+  if ! GOBIN=$tmp go install "github.com/McReaper/rumblestrip-go/cmd/rumblestrip@$pin" >&2; then
     rm -rf "$tmp"
-    exit 1
-  }
-  if [ -d "$bin" ]; then
-    rm -rf "$tmp"
-  else
-    mv "$tmp" "$bin"
+    refuse "Rumblestrip $short didn't install: go install says why above."
   fi
-}
-
-setup() {
-  why=$(unfit)
-  if [ -z "$why" ] && ! docker version >/dev/null 2>&1; then
-    why="Docker isn't running: ask the user to start it, then run rumblestrip setup again."
-  fi
-  if [ -n "$why" ]; then
-    echo "rumblestrip: $why" >&2
-    exit 1
-  fi
-  check_gh
-  docker pull "$image"
-  install_pin
-  install_gh_stack
-  why=$(identity)
-  if [ -n "$why" ]; then
-    echo "rumblestrip: $why" >&2
-    exit 1
-  fi
-  echo "Rumblestrip $short is set up: its checks run in $image, and gh stack is installed."
-}
-
-# Before 2.97, gh auth status hides a token only after its last _, and an
-# App's token holds _ inside: the agent's gh holds the App's, and would show
-# most of it.
-check_gh() {
-  if ! command -v gh >/dev/null 2>&1; then
-    echo "rumblestrip: the agent opens pull requests with gh, the GitHub CLI, which isn't installed: ask the user to install it, then run rumblestrip setup." >&2
-    exit 1
-  fi
-  v=$(as_user --version | sed -n 's/^gh version \([0-9][0-9]*\.[0-9][0-9]*\).*/\1/p')
-  major=${v%%.*} minor=${v#*.}
-  if [ -z "$v" ] || [ "$major" -lt 2 ] || { [ "$major" = 2 ] && [ "$minor" -lt 97 ]; }; then
-    echo "rumblestrip: gh ${v:-of an unknown version} shows most of the agent's token in gh auth status: ask the user to update gh to 2.97 or later, then run rumblestrip setup." >&2
-    exit 1
-  fi
-}
-
-# The version of gh stack Rumblestrip was tried with. One already there,
-# whatever its version, is the user's own and stays.
-gh_stack=v0.3.0
-
-install_gh_stack() {
-  if ! as_user extension list 2>/dev/null | grep -q 'github/gh-stack'; then
-    as_user extension install github/gh-stack --pin "$gh_stack" >&2
-  fi
-}
-
-# Installing gh's extensions touches no repository: as the user, whatever
-# token the agent's commands hold.
-as_user() {
-  (
-    unset GH_TOKEN
-    gh "$@"
-  )
-}
-
-# The agent's gh and git act as the App the repository names, whichever gh
-# it runs: Claude Code reads CLAUDE_ENV_FILE before each of the agent's
-# commands, app env prints the App's token and its bot, and gh takes
-# GH_TOKEN over the account logged in. With none to be had, GH_TOKEN holds a
-# token that works nowhere, and the hooks refuse, saying why.
-app_env() {
-  if [ -z "${CLAUDE_ENV_FILE-}" ] || grep -q ' app env ' "$CLAUDE_ENV_FILE" 2>/dev/null; then
-    return 0
-  fi
-  cat >>"$CLAUDE_ENV_FILE" <<EOF
-eval "\$("$bin/rumblestrip" app env 2>/dev/null || echo export GH_TOKEN=rumblestrip-no-app-token GITHUB_TOKEN=rumblestrip-no-app-token)"
-EOF
-}
-
-case $cmd in
-  check | docs | guard | hook | mutate | review | spec | sweep)
-    case "$cmd $sub" in
-      "hook session-start")
-        app_env
-        stop_leftovers
-        ;;
-      "hook session-end") session_end ;;
-    esac
-    in_image "$@"
-    ;;
-  setup)
-    setup
-    exit 0
-    ;;
-esac
-if [ ! -d "$bin" ]; then
-  echo "rumblestrip: $short isn't installed on this machine: run rumblestrip setup" >&2
-  exit 1
+  mv "$tmp" "$bin" 2>/dev/null || rm -rf "$tmp"
 fi
-exec "$bin/rumblestrip" "$@"
+if [ ! -f "$bin/protocol" ]; then
+  "$bin/rumblestrip" plugin protocol >"$bin/protocol.$$" 2>/dev/null || echo 0 >"$bin/protocol.$$"
+  mv "$bin/protocol.$$" "$bin/protocol"
+fi
+read -r theirs <"$bin/protocol"
+if [ "$theirs" -gt "$protocol" ]; then
+  refuse "Rumblestrip $short, which this repository pins, is newer than its Claude Code plugin: ask the user to update the plugin, with claude plugin update rumblestrip@rumblestrip-go, then /reload-plugins."
+elif [ "$theirs" -lt "$protocol" ]; then
+  refuse "Rumblestrip $short, which this repository pins, is older than its Claude Code plugin: the owner moves the pin to Rumblestrip's latest release."
+fi
+exec "$bin/rumblestrip" plugin "$@"

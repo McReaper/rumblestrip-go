@@ -150,3 +150,29 @@ func Pushes(line string) bool {
 	}
 	return false
 }
+
+var redirection = regexp.MustCompile(`[0-9]*[<>]&[0-9-]+`)
+
+// SetupOnly reports whether line runs rumblestrip setup and nothing else,
+// its output perhaps read by a filter: tail, head, grep or cat. Until setup
+// has run, it is the one command the hooks let through.
+//
+// WHY: a second command, a substitution or a pipe into anything else would
+// run unchecked beside it.
+func SetupOnly(line string) bool {
+	l := redirection.ReplaceAllString(line, "")
+	if strings.ContainsAny(l, ";&\n`") || strings.Contains(l, "$(") || strings.Contains(l, "||") {
+		return false
+	}
+	parts := strings.Split(l, "|")
+	first := strings.Fields(parts[0])
+	if len(first) < 2 || path.Base(first[0]) != "rumblestrip" || first[1] != "setup" {
+		return false
+	}
+	for _, p := range parts[1:] {
+		if w := strings.Fields(p); len(w) == 0 || !slices.Contains([]string{"tail", "head", "grep", "cat"}, w[0]) {
+			return false
+		}
+	}
+	return true
+}

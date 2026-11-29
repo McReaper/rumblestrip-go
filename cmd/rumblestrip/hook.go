@@ -33,7 +33,7 @@ type hookInput struct {
 	} `json:"tool_input"`
 }
 
-// WHY: in Rumblestrip's image, plugin/bin/rumblestrip mounts the repository
+// WHY: in Rumblestrip's image, the plugin's launcher mounts the repository
 // at RUMBLESTRIP_ROOT, while Claude Code still gives the hook the host's
 // paths, under RUMBLESTRIP_HOST_ROOT.
 func readHookInput(in io.Reader) (hookInput, error) {

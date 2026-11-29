@@ -1,6 +1,7 @@
 package proof_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"os"
@@ -343,454 +344,177 @@ func TestTheSettingsNameRumblestripInTheAgentsCommitsAndPullRequests(t *testing.
 }
 
 // WHY: plugin/bin/rumblestrip runs in a repository rumblestrip init set
-// up, with a go, a docker and a uname on the PATH that say how they were
-// called; docker keeps each container's state and whether the image was
-// pulled in files, and its exec reads all its stdin, as docker exec
-// --interactive may, and says what it read, or tells whether a check runs
-// in a container: one FAKE_BUSY names. go install writes a rumblestrip that
-// says how it was called and ends with FAKE_HOST_EXIT, but app env, which
-// prints the App's environment, or fails without its key.
-type launcher struct{ dir, fakes, tmp, log, golog, ghlog, commit, input string }
+// up, with a go on the PATH whose install writes a rumblestrip that says
+// how it was called and what it read, and ends with FAKE_EXIT. Asked its
+// protocol, that rumblestrip says FAKE_PROTOCOL, or fails, as a version
+// from before the relay does, with FAKE_PROTOCOL=none; go fails with
+// FAKE_GO_EXIT. Both log their calls.
+type relay struct{ dir, fakes, cache, log, commit, input string }
 
 const fakeGo = `#!/bin/sh
-echo "go $*" >> "$FAKE_GO_LOG"
+echo "go $*" >> "$FAKE_LOG"
+[ "${FAKE_GO_EXIT:-0}" = 0 ] || exit "$FAKE_GO_EXIT"
 cat > "$GOBIN/rumblestrip" <<'EOF'
 #!/bin/sh
-case "$1 $2" in
-  "app env")
-    if [ "${FAKE_HOST_EXIT:-0}" != 0 ]; then
-      echo "rumblestrip: the key of the App isn't on this machine" >&2
-      exit "$FAKE_HOST_EXIT"
-    fi
-    echo "export GH_TOKEN=ghs_app GIT_AUTHOR_NAME='app[bot]'" ;;
-  *)
-    echo "host rumblestrip $*"
-    exit "${FAKE_HOST_EXIT:-0}" ;;
-esac
+echo "rumblestrip $*" >> "$FAKE_LOG"
+if [ "$1 $2" = "plugin protocol" ]; then
+  [ "${FAKE_PROTOCOL:-1}" != none ] || exit 1
+  echo "${FAKE_PROTOCOL:-1}"
+  exit 0
+fi
+echo "rumblestrip $*"
+in=$(cat)
+[ -z "$in" ] || echo "stdin: $in"
+exit "${FAKE_EXIT:-0}"
 EOF
 chmod +x "$GOBIN/rumblestrip"
 `
 
-const fakeDocker = `#!/bin/sh
-echo "docker $*" >> "$FAKE_DOCKER_LOG"
-[ "${FAKE_DOCKER-}" != down ] || exit 1
-for last; do :; done
-case $1 in
-  image) [ -e "$FAKE_DOCKER_LOG.image" ] ;;
-  pull) touch "$FAKE_DOCKER_LOG.image" ;;
-  inspect) cat "$FAKE_DOCKER_LOG.$last" 2>/dev/null ;;
-  ps)
-    for f in "$FAKE_DOCKER_LOG".rumblestrip-*; do
-      [ ! -e "$f" ] || echo "${f#"$FAKE_DOCKER_LOG".}"
-    done ;;
-  run)
-    if [ "${FAKE_RUN-}" = fail ]; then
-      echo "no space left on device" >&2
-      exit 125
-    fi
-    while [ "$1" != --name ]; do shift; done
-    echo running > "$FAKE_DOCKER_LOG.$2" ;;
-  rm | stop) rm -f "$FAKE_DOCKER_LOG.$last" ;;
-  exec)
-    if [ "$2" != --interactive ]; then
-      [ -e "$FAKE_DOCKER_LOG.$2" ] || exit 1
-      case " ${FAKE_BUSY-} " in *" $2 "*) exit 1 ;; esac
-      exit 0
-    fi
-    in=$(cat)
-    if [ "${FAKE_EXEC-}" = gone ]; then
-      rm -f "$FAKE_DOCKER_LOG".rumblestrip-*
-      exit 1
-    fi
-    echo "docker $*"
-    [ -z "$in" ] || echo "stdin: $in"
-    [ "${FAKE_EXEC-}" != refuse ] || exit 2 ;;
-esac
-`
-
-const fakeGh = `#!/bin/sh
-echo "gh $*" >> "$FAKE_GH_LOG"
-[ -z "${GH_TOKEN-}" ] || echo "gh with GH_TOKEN $*" >> "$FAKE_GH_LOG"
-case "$1 $2" in
-  "--version ") echo "gh version ${FAKE_GH_VERSION:-2.106.0} (2026-11-25)" ;;
-  "extension list") if [ -e "$FAKE_GH_LOG.stack" ]; then echo "gh stack	github/gh-stack	v0.3.0"; fi ;;
-  "extension install") touch "$FAKE_GH_LOG.stack" ;;
-esac
-`
-
-const fakeUname = `#!/bin/sh
-case $1 in
-  -m) echo "${FAKE_ARCH:-x86_64}" ;;
-  -s) echo "${FAKE_OS:-Linux}" ;;
-esac
-`
-
-func newLauncher(t *testing.T) launcher {
+func newRelay(t *testing.T) relay {
 	t.Helper()
-	l := launcher{dir: t.TempDir(), fakes: t.TempDir(), tmp: t.TempDir(), commit: strings.Repeat("ab", 20)}
-	l.log = filepath.Join(l.tmp, "docker.log")
-	l.golog = filepath.Join(l.tmp, "go.log")
-	l.ghlog = filepath.Join(l.tmp, "gh.log")
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.3.0", Commit: l.commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+	tmp := t.TempDir()
+	r := relay{dir: t.TempDir(), fakes: t.TempDir(), cache: filepath.Join(tmp, "cache"), log: filepath.Join(tmp, "calls.log"), commit: strings.Repeat("ab", 20)}
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.3.0", Commit: r.commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := initrepo.Write(l.dir, fs); err != nil {
+	if _, err := initrepo.Write(r.dir, fs); err != nil {
 		t.Fatal(err)
 	}
-	gitIn(t, l.dir, "init", "-q")
-	gitIn(t, l.dir, "add", "-A")
-	gitIn(t, l.dir, "commit", "-q", "-m", "init")
-	fakes := map[string]string{"go": fakeGo, "docker": fakeDocker, "uname": fakeUname, "gh": fakeGh}
-	for name, script := range fakes {
-		if err := os.WriteFile(filepath.Join(l.fakes, name), []byte(script), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		runIn(t, place{dir: l.fakes}, "chmod", "+x", name)
+	gitIn(t, r.dir, "init", "-q")
+	gitIn(t, r.dir, "add", "-A")
+	gitIn(t, r.dir, "commit", "-q", "-m", "init")
+	if err := os.WriteFile(filepath.Join(r.fakes, "go"), []byte(fakeGo), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	l.calls(t)
-	return l
+	runIn(t, place{dir: r.fakes}, "chmod", "+x", "go")
+	return r
 }
 
-// WHY: env sets the fakes: FAKE_DOCKER=down has Docker not running,
-// FAKE_RUN=fail its container fail to start, FAKE_EXEC says how docker exec
-// ends, FAKE_BUSY which containers a check runs in, FAKE_HOST_EXIT how the
-// host's rumblestrip ends, FAKE_OS and FAKE_ARCH what uname says,
-// FAKE_GH_VERSION which gh is installed.
-func (l launcher) run(t *testing.T, env string, args ...string) (string, int) {
+type relayRun struct {
+	code     int
+	out, err string
+}
+
+// WHY: env sets the fakes: FAKE_EXIT, FAKE_PROTOCOL, FAKE_GO_EXIT.
+func (r relay) run(t *testing.T, env string, args ...string) relayRun {
 	t.Helper()
 	path, err := filepath.Abs("../plugin/bin/rumblestrip")
 	if err != nil {
 		t.Fatal(err)
 	}
 	script := `PATH="$(cd "$1" && pwd):$PATH"; l=$2; shift 2; exec "$l" "$@"`
-	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-c", script, "sh", filepath.ToSlash(l.fakes), filepath.ToSlash(path)}, args...)...)
-	cmd.Dir = l.dir
-	cmd.Stdin = strings.NewReader(l.input)
-	cmd.Env = append(os.Environ(), "FAKE_DOCKER_LOG="+filepath.ToSlash(l.log), "FAKE_GO_LOG="+filepath.ToSlash(l.golog), "FAKE_GH_LOG="+filepath.ToSlash(l.ghlog), "XDG_CACHE_HOME="+filepath.ToSlash(filepath.Join(l.tmp, "cache")))
+	cmd := exec.CommandContext(t.Context(), "sh", append([]string{"-c", script, "sh", filepath.ToSlash(r.fakes), filepath.ToSlash(path)}, args...)...)
+	cmd.Dir = r.dir
+	cmd.Stdin = strings.NewReader(r.input)
+	cmd.Env = append(os.Environ(), "FAKE_LOG="+filepath.ToSlash(r.log), "XDG_CACHE_HOME="+filepath.ToSlash(r.cache))
 	cmd.Env = append(cmd.Env, strings.Fields(env)...)
-	out, err := cmd.CombinedOutput()
+	var out, errOut bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &errOut
+	err = cmd.Run()
+	got := relayRun{out: out.String(), err: errOut.String()}
 	if err == nil {
-		return string(out), 0
+		return got
 	}
-	if code := exitCode(err); code > 0 {
-		return string(out), code
+	if got.code = exitCode(err); got.code <= 0 {
+		t.Fatalf("the relay: %v\n%s", err, errOut.String())
 	}
-	t.Fatalf("the launcher: %v\n%s", err, out)
-	return "", 0
+	return got
 }
 
 // WHY: a hook reads what Claude Code gives it on stdin.
-func (l launcher) given(input string) launcher {
-	l.input = input
-	return l
+func (r relay) given(input string) relay {
+	r.input = input
+	return r
 }
 
-// WHY: what docker was called with since the last look.
-func (l launcher) calls(t *testing.T) string {
+// WHY: what go and the pin's rumblestrip were called with since the last
+// look.
+func (r relay) calls(t *testing.T) string {
 	t.Helper()
-	data, err := os.ReadFile(l.log)
+	data, err := os.ReadFile(r.log)
 	if err != nil && !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(l.log, nil, 0o600); err != nil {
+	if err := os.WriteFile(r.log, nil, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	return string(data)
-}
-
-// WHY: what gh was called with: setup installs gh stack through it.
-func (l launcher) ghCalls(t *testing.T) string {
-	t.Helper()
-	data, err := os.ReadFile(l.ghlog)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// WHY: how many times go installed the pinned rumblestrip.
-func (l launcher) installs(t *testing.T) int {
-	t.Helper()
-	data, err := os.ReadFile(l.golog)
-	if err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
-	return strings.Count(string(data), "go install github.com/McReaper/rumblestrip-go/cmd/rumblestrip@"+l.commit+"\n")
 }
 
 // WHY: the plugin's hooks run rumblestrip at the commit the repository's
-// workflow pins, so the agent's checks are the merge check's; a launcher
-// that misreads the pin runs nothing, and every hook fails. The checks run
-// in the image of that commit, which holds every tool at CI's versions, and
-// pr on the host, which holds the credentials; rumblestrip setup pulls the
-// one and installs the other, once for the pin. The host's exit code is the
-// command's.
-func launcherRunsThePinnedVersion(t *testing.T) {
-	t.Helper()
-	l := newLauncher(t)
-	image := "ghcr.io/mcreaper/rumblestrip:sha-" + l.commit
-	launcherRefusesUntilSetup(t, l)
-	for _, env := range []string{"GH_TOKEN=rumblestrip-no-app-token", ""} {
-		if out, code := l.run(t, env, "setup"); code != 0 || !strings.HasSuffix(out, " is set up: its checks run in "+image+", and gh stack is installed.\n") {
-			t.Errorf("setup ended %d: %q", code, out)
-		}
+// workflow pins, so the agent's checks are the merge check's. The relay
+// installs that binary once, asks its protocol once, and hands it each
+// call, with the hook's input, and its exit code. A session's end with
+// nothing installed says nothing and installs nothing.
+func TestThePluginRunsThePinnedRumblestrip(t *testing.T) {
+	r := newRelay(t)
+	if got := r.given(`{"reason":"other"}`).run(t, "", "hook", "session-end"); got.code != 0 || got.out+got.err != "" {
+		t.Errorf("a session's end, nothing installed, ended %d: %q %q", got.code, got.out, got.err)
 	}
-	if calls := l.calls(t); !strings.Contains(calls, "docker pull "+image+"\n") {
-		t.Errorf("setup pulled no image:\n%s", calls)
+	if calls := r.calls(t); calls != "" {
+		t.Errorf("a session's end, nothing installed, called:\n%s", calls)
 	}
-	if n := l.installs(t); n != 1 {
-		t.Errorf("go installed rumblestrip %d times for one pin, want once", n)
+	got := r.given(`{"tool_name":"Bash"}`).run(t, "FAKE_EXIT=2", "hook", "pre-tool")
+	if got.code != 2 || got.out != "rumblestrip plugin hook pre-tool\nstdin: {\"tool_name\":\"Bash\"}\n" {
+		t.Errorf("the first hook ended %d: %q %q", got.code, got.out, got.err)
 	}
-	if out, code := l.run(t, "FAKE_HOST_EXIT=3", "app", "installations"); code != 3 || out != "host rumblestrip app installations\n" {
-		t.Errorf("app, which needs the host's credentials, ran %q and ended %d", out, code)
+	if got := r.run(t, "FAKE_EXIT=3", "app", "installations"); got.code != 3 || got.out != "rumblestrip plugin app installations\n" {
+		t.Errorf("app ended %d: %q %q", got.code, got.out, got.err)
 	}
-	if n := strings.Count(l.ghCalls(t), "gh extension install github/gh-stack --pin v0.3.0\n"); n != 1 {
-		t.Errorf("setup installed gh stack %d times, want once, at the pinned version", n)
+	want := "go install github.com/McReaper/rumblestrip-go/cmd/rumblestrip@" + r.commit + "\nrumblestrip plugin protocol\nrumblestrip plugin hook pre-tool\nrumblestrip plugin app installations\n"
+	if calls := r.calls(t); calls != want {
+		t.Errorf("the relay called:\n%s\nwant:\n%s", calls, want)
 	}
-	if calls := l.ghCalls(t); strings.Contains(calls, "gh with GH_TOKEN") {
-		t.Errorf("setup called gh with the agent's GH_TOKEN, not as the user:\n%s", calls)
-	}
-	launcherHasTheAgentActAsTheApp(t, l)
-	launcherRunsChecksInTheImage(t, l, image)
 }
 
-// WHY: the agent's gh and git act as the App whichever gh it runs: at a
-// session's start, the launcher has Claude Code read app env on the host
-// before each of the agent's commands, once however often the session
-// resumes, and says nothing. While the App can't act, the agent's gh gets a
-// token that works nowhere, never the owner's account, and the hooks refuse
-// every command and edit but setup, saying why, as setup does.
-func launcherHasTheAgentActAsTheApp(t *testing.T, l launcher) {
-	t.Helper()
-	envFile := filepath.ToSlash(filepath.Join(t.TempDir(), "env.sh"))
-	for range 2 {
-		if out, code := l.given("{}").run(t, "CLAUDE_ENV_FILE="+envFile, "hook", "session-start"); code != 0 || strings.Contains(out, "acts on GitHub") {
-			t.Errorf("a session's start with the App at hand ended %d: %q", code, out)
-		}
-	}
-	data, err := os.ReadFile(envFile)
-	if err != nil || strings.Count(string(data), " app env ") != 1 {
-		t.Fatalf("after a session's start and its resume, the env file reads %q: %v, want app env once", data, err)
-	}
-	agent := func(env string) string {
-		cmd := exec.CommandContext(t.Context(), "sh", "-c", `. "$1"; printf '%s %s' "$GH_TOKEN" "${GIT_AUTHOR_NAME-}"`, "sh", envFile)
-		cmd.Env = append(os.Environ(), env)
-		out, err := cmd.Output()
-		if err != nil {
-			t.Fatalf("an agent's command: %v", err)
-		}
-		return string(out)
-	}
-	if got := agent("FAKE_HOST_EXIT=0"); got != "ghs_app app[bot]" {
-		t.Errorf("an agent's command has GH_TOKEN and its author %q, want what app env printed", got)
-	}
-	if got := agent("FAKE_HOST_EXIT=1"); got != "rumblestrip-no-app-token " {
-		t.Errorf("with no App to act as, an agent's command has GH_TOKEN and its author %q, want a token that works nowhere", got)
-	}
-	why := "The agent acts on GitHub as the App this repository names, and can't now: the key of the App isn't on this machine."
-	for _, c := range []struct {
-		who, input string
-		args       []string
-		code       int
-		want       string
-	}{
-		{"a session's start", "{}", []string{"hook", "session-start"}, 0, why + " Until then, Rumblestrip refuses every command and edit but rumblestrip setup.\n"},
-		{"a command", `{"tool_name":"Bash","tool_input":{"command":"gh pr create"}}`, []string{"hook", "pre-tool"}, 2, "rumblestrip: " + why + "\n"},
-		{"rumblestrip setup", `{"tool_name":"Bash","tool_input":{"command":"rumblestrip setup"}}`, []string{"hook", "pre-tool"}, 0, ""},
-		{"setup", "", []string{"setup"}, 1, "rumblestrip: " + why + "\n"},
+// WHY: a relay and a binary that call each other differently refuse every
+// command and edit, and say who acts: the user updates the plugin when the
+// pin is newer, the owner moves the pin when it is older, or from before
+// the relay. A session's start tells the agent; its end says nothing. A
+// pin that doesn't install leaves nothing behind.
+func TestThePluginRefusesAPinItCantRun(t *testing.T) {
+	for _, c := range []struct{ who, env, want string }{
+		{"a newer pin", "FAKE_PROTOCOL=2", "Rumblestrip abababababab, which this repository pins, is newer than its Claude Code plugin: ask the user to update the plugin, with claude plugin update rumblestrip@rumblestrip-go, then /reload-plugins."},
+		{"an older pin", "FAKE_PROTOCOL=0", "Rumblestrip abababababab, which this repository pins, is older than its Claude Code plugin: the owner moves the pin to Rumblestrip's latest release."},
+		{"a pin from before the relay", "FAKE_PROTOCOL=none", "Rumblestrip abababababab, which this repository pins, is older than its Claude Code plugin: the owner moves the pin to Rumblestrip's latest release."},
+		{"a pin that doesn't install", "FAKE_GO_EXIT=1", "Rumblestrip abababababab didn't install: go install says why above."},
 	} {
-		if out, code := l.given(c.input).run(t, "FAKE_HOST_EXIT=1", c.args...); code != c.code || !strings.HasSuffix(out, c.want) {
-			t.Errorf("with no App to act as, %s ended %d, want %d: %q, want %q", c.who, code, c.code, out, c.want)
+		r := newRelay(t)
+		if got := r.given("{}").run(t, c.env, "hook", "pre-tool"); got.code != 2 || got.err != "rumblestrip: "+c.want+"\n" {
+			t.Errorf("with %s, a command ended %d: %q, want %q", c.who, got.code, got.err, c.want)
+		}
+		if got := r.given("{}").run(t, c.env, "hook", "session-start"); got.code != 0 || got.out != c.want+" Until then, Rumblestrip refuses every command and edit.\n" {
+			t.Errorf("with %s, a session's start ended %d: %q", c.who, got.code, got.out)
+		}
+		if got := r.given("{}").run(t, c.env, "hook", "session-end"); got.code != 0 || got.out+got.err != "" {
+			t.Errorf("with %s, a session's end ended %d: %q %q", c.who, got.code, got.out, got.err)
+		}
+		if strings.Contains(r.calls(t), "rumblestrip plugin hook") {
+			t.Errorf("with %s, the relay ran the pin's rumblestrip", c.who)
 		}
 	}
-	bin := filepath.Join(l.tmp, "cache", "rumblestrip", l.commit)
-	if err := os.Rename(bin, bin+".away"); err != nil {
-		t.Fatal(err)
-	}
-	if out, code := l.given(`{}`).run(t, "", "hook", "post-edit"); code != 2 || !strings.Contains(out, "isn't installed on this machine: run rumblestrip setup, which installs it.") {
-		t.Errorf("with no rumblestrip for the pin on the machine, a hook ended %d: %q", code, out)
-	}
-	if err := os.Rename(bin+".away", bin); err != nil {
-		t.Fatal(err)
+	failed := newRelay(t)
+	failed.given("{}").run(t, "FAKE_GO_EXIT=1", "hook", "pre-tool")
+	if left, err := os.ReadDir(filepath.Join(failed.cache, "rumblestrip")); err != nil || len(left) != 0 {
+		t.Errorf("a failed install left %v in the cache: %v", left, err)
 	}
 }
 
-// WHY: until rumblestrip setup has pulled the pin's image, the agent never
-// works unchecked: every hook refuses with exit code 2, the one Claude Code
-// blocks on, but on setup itself, and a session's start, which tells the
-// agent why; setup refuses where the image
-// can't run, on arm64 and in a submodule, whose git directory names its
-// working tree by its host path, and with a gh that would show the agent's
-// token. Nothing is pulled or installed behind the user's back.
-func launcherRefusesUntilSetup(t *testing.T, l launcher) {
-	t.Helper()
-	bash := func(command string) string {
-		return `{"tool_name":"Bash","tool_input":{"command":"` + command + `"}}`
+// WHY: outside a repository rumblestrip init set up, there is no version
+// to run, and the relay says why.
+func TestThePluginNeedsAPinnedRepository(t *testing.T) {
+	r := newRelay(t)
+	r.dir = t.TempDir()
+	if got := r.run(t, "", "check"); got.code != 2 || got.err != "rumblestrip: not in a git repository\n" {
+		t.Errorf("outside a repository, check ended %d: %q", got.code, got.err)
 	}
-	push := bash("git push origin main")
-	pull := "run rumblestrip setup, which pulls it"
-	super := t.TempDir()
-	gitIn(t, super, "init", "-q")
-	gitIn(t, super, "-c", "protocol.file.allow=always", "submodule", "add", "-q", filepath.ToSlash(l.dir), "app")
-	submodule := l
-	submodule.dir = filepath.Join(super, "app")
-	for _, c := range []struct {
-		who   string
-		l     launcher
-		env   string
-		input string
-		args  []string
-		code  int
-		want  string
-	}{
-		{"a command", l, "", push, []string{"hook", "pre-tool"}, 2, pull},
-		{"rumblestrip setup", l, "", bash("rumblestrip setup"), []string{"hook", "pre-tool"}, 0, ""},
-		{"rumblestrip setup and a push", l, "", bash("rumblestrip setup; git push origin main"), []string{"hook", "pre-tool"}, 2, pull},
-		{"an edit", l, "", editOf(t, filepath.Join(l.dir, "main.go")), []string{"hook", "post-edit"}, 2, pull},
-		{"a session's start", l, "", "{}", []string{"hook", "session-start"}, 0, "Until then, Rumblestrip refuses every command and edit but rumblestrip setup."},
-		{"app", l, "", "", []string{"app", "installations"}, 1, "isn't installed on this machine: run rumblestrip setup"},
-		{"a command, Docker not running,", l, "FAKE_DOCKER=down", push, []string{"hook", "pre-tool"}, 2, "Docker isn't running"},
-		{"setup, Docker not running,", l, "FAKE_DOCKER=down", "", []string{"setup"}, 1, "Docker isn't running"},
-		{"a command on an arm64 machine", l, "FAKE_ARCH=arm64", push, []string{"hook", "pre-tool"}, 2, "built for x86-64 only, and this machine is arm64"},
-		{"setup on an arm64 machine", l, "FAKE_ARCH=arm64", "", []string{"setup"}, 1, "built for x86-64 only"},
-		{"a command in a submodule", submodule, "", push, []string{"hook", "pre-tool"}, 2, "can't use a submodule's git directory"},
-		{"setup in a submodule", submodule, "", "", []string{"setup"}, 1, "can't use a submodule's git directory"},
-		{"setup with gh 2.89", l, "FAKE_GH_VERSION=2.89.0", "", []string{"setup"}, 1, "rumblestrip: gh 2.89 shows most of the agent's token in gh auth status: ask the user to update gh to 2.97 or later, then run rumblestrip setup."},
-		{"setup with gh 1.99", l, "FAKE_GH_VERSION=1.99.0", "", []string{"setup"}, 1, "rumblestrip: gh 1.99 shows"},
-	} {
-		out, code := c.l.given(c.input).run(t, c.env, c.args...)
-		if code != c.code || (c.want == "") != (out == "") || !strings.Contains(out, c.want) {
-			t.Errorf("before setup, %s ended %d, want %d: %q", c.who, code, c.code, out)
-		}
+	gitIn(t, r.dir, "init", "-q")
+	if got := r.run(t, "", "check"); got.code != 2 || !strings.HasSuffix(got.err, "/.github/workflows/rumblestrip.yml pins no Rumblestrip version: the owner runs rumblestrip init.\n") {
+		t.Errorf("in a repository with no pin, check ended %d: %q", got.code, got.err)
 	}
-	if calls := l.calls(t); strings.Contains(calls, "docker pull") || strings.Contains(calls, "docker run") {
-		t.Errorf("before setup, the hooks called:\n%s", calls)
-	}
-	if n := l.installs(t); n != 0 {
-		t.Errorf("before setup, go installed rumblestrip %d times", n)
-	}
-}
-
-// WHY: the first check starts the repository's container, as the user but
-// on Windows; the next ones go on with it, paying one docker inspect and no
-// look at the image. A hook gets its input, and a refusal comes back with
-// its code; a check whose container stopped under it, or never started, is
-// refused, and says why, and rumblestrip setup still goes through, though
-// docker read the hook's input.
-//
-// A linked worktree's container mounts the main checkout's git directory,
-// and its own .git names the worktree's place in it, while the host's stays
-// as git wrote it.
-func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
-	t.Helper()
-	l.given(`{"reason":"other"}`).run(t, "", "hook", "session-end")
-	l.calls(t)
-	ls := `{"tool_name":"Bash","tool_input":{"command":"ls"}}`
-	out, _ := l.given(ls).run(t, "", "hook", "pre-tool")
-	container := regexp.MustCompile(` (rumblestrip-\d+-` + l.commit[:12] + `) rumblestrip hook pre-tool\nstdin: ` + regexp.QuoteMeta(ls) + `\n$`).FindStringSubmatch(out)
-	if !strings.HasPrefix(out, "docker exec --interactive --workdir /work/ ") || !strings.Contains(out, " --env RUMBLESTRIP_ROOT=/work ") || container == nil {
-		t.Fatalf("a hook with the image pulled ran %q", out)
-	}
-	started := regexp.MustCompile(`docker run --detach --rm --init --name ` + container[1] + ` --mount type=bind,source=\S+,target=/work --volume rumblestrip-go:/go --user \d+:\d+ ` + regexp.QuoteMeta(image) + ` sleep infinity\n`)
-	if calls := l.calls(t); !started.MatchString(calls) {
-		t.Errorf("the first hook started no container as the user:\n%s", calls)
-	}
-	out, _ = l.run(t, "", "check")
-	if calls := l.calls(t); !strings.HasPrefix(out, "docker exec ") || calls != "docker inspect --format {{.State.Status}} "+container[1]+"\n"+out {
-		t.Errorf("a check with the container up ran %q, and docker:\n%s", out, calls)
-	}
-	if out, code := l.run(t, "FAKE_EXEC=refuse", "hook", "pre-tool"); code != 2 || !strings.HasPrefix(out, "docker exec ") {
-		t.Errorf("a refusal in the image ended %d: %q", code, out)
-	}
-	for _, c := range []struct{ env, want string }{
-		{"FAKE_EXEC=gone", "rumblestrip: Rumblestrip's container stopped during the check: run it again.\n"},
-		{"FAKE_RUN=fail", "rumblestrip: Rumblestrip's container didn't start: no space left on device\n"},
-	} {
-		if out, code := l.given(ls).run(t, c.env, "hook", "pre-tool"); code != 2 || !strings.HasSuffix(out, c.want) {
-			t.Errorf("with %s, a hook ended %d: %q, want %q", c.env, code, out, c.want)
-		}
-		if out, code := l.given(`{"tool_name":"Bash","tool_input":{"command":"rumblestrip setup"}}`).run(t, c.env, "hook", "pre-tool"); code != 0 {
-			t.Errorf("with %s, rumblestrip setup ended %d: %q", c.env, code, out)
-		}
-	}
-	l.calls(t)
-	out, _ = l.run(t, "FAKE_OS=MINGW64_NT-10.0-26200", "check")
-	if calls := l.calls(t); !strings.HasPrefix(out, "docker exec ") || !strings.Contains(calls, "docker run --detach ") || strings.Contains(calls, "--user") {
-		t.Errorf("on Windows, a check ran %q, and docker:\n%s", out, calls)
-	}
-	launcherStopsContainersWithTheirSession(t, l, container[1])
-	launcherMountsAWorktreesGitDirectory(t, l)
-}
-
-// WHY: a session's end stops the repository's container, even with a check
-// running in it, as its own stop hook leaves one when the user exits, and
-// says nothing, Docker running or not. A
-// session's start stops the containers sessions left when they ended
-// without their end hook, but its repository's, which it goes on with,
-// those a check runs in, and any container not Rumblestrip's.
-func launcherStopsContainersWithTheirSession(t *testing.T, l launcher, own string) {
-	t.Helper()
-	up := func(name string) bool {
-		_, err := os.Stat(l.log + "." + name)
-		return err == nil
-	}
-	left, busy, other := "rumblestrip-1-0123456789ab", "rumblestrip-2-0123456789ab", "rumblestrip-notes"
-	for _, name := range []string{left, busy, other} {
-		if err := os.WriteFile(l.log+"."+name, []byte("running\n"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	l.calls(t)
-	l.given("{}").run(t, "FAKE_BUSY="+busy, "hook", "session-start")
-	if calls := l.calls(t); strings.Contains(calls, "docker run ") {
-		t.Errorf("a session's start started the repository's container again:\n%s", calls)
-	}
-	for name, want := range map[string]bool{own: true, left: false, busy: true, other: true} {
-		if up(name) != want {
-			t.Errorf("after a session's start, %s is up: %t, want %t", name, !want, want)
-		}
-	}
-	end := l.given(`{"reason":"prompt_input_exit"}`)
-	for _, c := range []struct {
-		env string
-		up  bool
-	}{{"FAKE_DOCKER=down", true}, {"FAKE_BUSY=" + own, false}, {"", false}} {
-		if out, code := end.run(t, c.env, "hook", "session-end"); code != 0 || out != "" || up(own) != c.up {
-			t.Errorf("with %q, a session's end ended %d: %q, and the repository's container is up: %t, want %t", c.env, code, out, up(own), c.up)
-		}
-	}
-	for _, name := range []string{busy, other} {
-		if err := os.Remove(l.log + "." + name); err != nil {
-			t.Fatal(err)
-		}
-	}
-}
-
-func launcherMountsAWorktreesGitDirectory(t *testing.T, l launcher) {
-	t.Helper()
-	worktree := l
-	worktree.dir = filepath.Join(t.TempDir(), "worktree")
-	gitIn(t, l.dir, "worktree", "add", "-q", worktree.dir)
-	host, err := os.ReadFile(filepath.Join(worktree.dir, ".git"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	out, _ := worktree.run(t, "", "guard")
-	calls := l.calls(t)
-	mounts := regexp.MustCompile(` --mount type=bind,source=(\S+),target=/git --mount type=bind,source=(\S+),target=/work/\.git `).FindStringSubmatch(calls)
-	if !strings.HasPrefix(out, "docker exec ") || mounts == nil {
-		t.Fatalf("in a linked worktree, guard ran %q, and docker:\n%s", out, calls)
-	}
-	common, err := os.Stat(mounts[1])
-	if main, err2 := os.Stat(filepath.Join(l.dir, ".git")); err != nil || err2 != nil || !os.SameFile(common, main) {
-		t.Errorf("the worktree's container mounts %s at /git, not the main checkout's git directory: %v, %v", mounts[1], err, err2)
-	}
-	if data, err := os.ReadFile(mounts[2]); err != nil || string(data) != "gitdir: /git/worktrees/worktree\n" {
-		t.Errorf("the container's .git reads %q: %v", data, err)
-	}
-	if after, err := os.ReadFile(filepath.Join(worktree.dir, ".git")); err != nil || string(after) != string(host) {
-		t.Errorf("the host's .git went from %q to %q: %v", host, after, err)
+	if got := r.given("{}").run(t, "", "hook", "session-start"); got.code != 0 || !strings.HasSuffix(got.out, "pins no Rumblestrip version: the owner runs rumblestrip init. Until then, Rumblestrip refuses every command and edit.\n") {
+		t.Errorf("in a repository with no pin, a session's start ended %d: %q", got.code, got.out)
 	}
 }
 
@@ -856,7 +580,6 @@ func TestThePluginShipsWhatItsManifestsAndHooksName(t *testing.T) {
 		}
 		runIn(t, place{dir: ".."}, "shellcheck", script)
 	}
-	launcherRunsThePinnedVersion(t)
 	rules, err := os.ReadFile("../plugin/rules.md")
 	if err != nil {
 		t.Fatal(err)
