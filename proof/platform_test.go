@@ -722,8 +722,9 @@ func launcherRunsChecksInTheImage(t *testing.T, l launcher, image string) {
 	launcherMountsAWorktreesGitDirectory(t, l)
 }
 
-// WHY: a session's end stops the repository's container, but while another
-// session's check runs in it, and says nothing, Docker running or not. A
+// WHY: a session's end stops the repository's container, even with a check
+// running in it, as its own stop hook leaves one when the user exits, and
+// says nothing, Docker running or not. A
 // session's start stops the containers sessions left when they ended
 // without their end hook, but its repository's, which it goes on with,
 // those a check runs in, and any container not Rumblestrip's.
@@ -753,7 +754,7 @@ func launcherStopsContainersWithTheirSession(t *testing.T, l launcher, own strin
 	for _, c := range []struct {
 		env string
 		up  bool
-	}{{"FAKE_BUSY=" + own, true}, {"FAKE_DOCKER=down", true}, {"", false}} {
+	}{{"FAKE_DOCKER=down", true}, {"FAKE_BUSY=" + own, false}, {"", false}} {
 		if out, code := end.run(t, c.env, "hook", "session-end"); code != 0 || out != "" || up(own) != c.up {
 			t.Errorf("with %q, a session's end ended %d: %q, and the repository's container is up: %t, want %t", c.env, code, out, up(own), c.up)
 		}

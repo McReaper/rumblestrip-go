@@ -167,13 +167,13 @@ stop_leftovers() {
   done
 }
 
-# A session's end stops the repository's container, unless another
-# session's check runs in it. The hook doesn't run on /clear and /resume,
-# which start the next session in the same process, with the container.
+# A session's end stops the repository's container, even with a check
+# running in it: the session's own stop hook leaves one as the user exits,
+# and a container is another session's only if both work in this checkout.
+# The hook doesn't run on /clear and /resume, which start the next session
+# in the same process, with the container.
 session_end() {
-  if idle "$container"; then
-    docker stop --time 0 "$container" >/dev/null 2>&1 || true
-  fi
+  docker stop --time 0 "$container" >/dev/null 2>&1 || true
   exit 0
 }
 
