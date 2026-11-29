@@ -24,11 +24,16 @@ type appOptions struct {
 	installation int64
 }
 
-func appCommand(out io.Writer) *cobra.Command {
+func envAppOptions() *appOptions {
 	o := &appOptions{clientID: os.Getenv("RUMBLESTRIP_APP_CLIENT_ID"), key: os.Getenv("RUMBLESTRIP_APP_KEY")}
 	if id, err := strconv.ParseInt(os.Getenv("RUMBLESTRIP_APP_INSTALLATION"), 10, 64); err == nil {
 		o.installation = id
 	}
+	return o
+}
+
+func appCommand(out io.Writer) *cobra.Command {
+	o := envAppOptions()
 	app := &cobra.Command{Use: "app", Short: "Act as the agent's GitHub App"}
 	app.PersistentFlags().StringVar(&o.clientID, "client-id", o.clientID, "the app's Client ID (RUMBLESTRIP_APP_CLIENT_ID)")
 	app.PersistentFlags().StringVar(&o.key, "key", o.key, "the app's private key file (RUMBLESTRIP_APP_KEY)")
