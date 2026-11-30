@@ -7,7 +7,7 @@ description: How to add or change a feature of this app, spec first. The spec is
 
 The owner reads the spec and nothing else: the scenarios in `features/*.feature`. They approve what the app does there. The code, its unit tests and the steps that run the scenarios are judged by the machines: `rumblestrip check`, `rumblestrip mutate`.
 
-## 1. Write the spec, open its pull request
+## 1. Write the spec
 
 On a branch from the default branch, `spec/<feature>`, add or change scenarios in `features/<module>.feature`:
 
@@ -16,17 +16,15 @@ On a branch from the default branch, `spec/<feature>`, add or change scenarios i
 - every `Then` says what it expects with a value, a quoted text or a number: `Then it is refused with "the limit is 80"`. Rumblestrip alters each value and checks the scenario then fails; a `Then` with no value is refused;
 - a new scenario is tagged `@wip`: approved, not built yet. The spec's test leaves it out.
 
-Push the branch, then open the pull request with the spec alone: `gh pr create --title "spec(<module>): <the behaviour, in the user's words>" --body-file <file>`. The title is a conventional commit of 72 characters at most, or the check refuses it. The description says in one line what the feature is for. If the request leaves something open, a limit or what is refused, write the scenario you would choose and say so there: the owner decides. Write `@wip` in backticks there, as any `@name`: GitHub notifies the account a bare one names. Once they approve it, the pull request merges by itself.
+Commit it. It goes to GitHub with the build, in one push (section 4).
 
 ## 2. Build it on top
 
-Branch from the spec branch, `feat/<feature>`, push it, and open its pull request on the spec branch while the spec waits: `gh pr create --base spec/<feature> --title "feat(<module>): …" --body-file <file>`. Then stack it on the spec's: `gh stack link spec/<feature> feat/<feature>`. The check fails a pull request on another branch that is in no stack. When the spec's pull request is in a stack already, name every pull request of it first, bottom to top: `gh stack link` says which. Once the spec merges, GitHub rebases the build onto the default branch, and its check runs again.
+Branch from the spec branch: `feat/<feature>`.
 
 - Remove the `@wip` tag of each scenario you build: that is free. Any other change to the spec is a spec change the owner approves again.
 - Write the steps in `features/*_test.go`, like the ones there: one method per step, bound by a pattern that takes any value (`"([^"]*)"`, `(\d+)`), driving the built program from the command line or over MCP.
 - Write the slice, its unit tests first (section 3). Each test fails on something it checks, not only on an error.
-
-The pull request merges by itself once its checks pass.
 
 ## 3. The slice
 
@@ -41,11 +39,16 @@ In a new slice, `internal/<module>/internal/<feature>/`, follow `internal/notes/
 
 Then wire it in the module's contract, `internal/<module>/<module>.go`: `Register` and `Commands`. Run `go test ./internal/<module>/ -update` to record the tools MCP clients see in `testdata/tools.golden.json`.
 
-## 4. Before you push
+## 4. Push, then open the pull requests
 
 - `rumblestrip mutate`: the new lines' mutants must die. A mutant that lives is a behaviour no test pins: add the test, or delete the code if nothing needs it.
 - `rumblestrip review`: the sheet the owner reads. On the build's pull request it says there is nothing for them.
-- Then push. The push runs `rumblestrip check` first, every gate, and a gate that fails refuses it with what to fix: running the check yourself before only doubles its time. It runs `rumblestrip spec`, which runs each built scenario alone, then once per value its `Then` steps expect, that value altered: it must pass as written and fail altered. A step that passes whatever it is told checks nothing. Every line you add to a slice or the domain must run in a scenario as written: one that none runs is behaviour the owner hasn't approved, a refusal, a limit or a default they never read. Give it a scenario, a spec change they approve, or remove it.
+- Push both branches at once, from the build branch: `git push -u origin spec/<feature> feat/<feature>`. The push runs `rumblestrip check` first on the branch you are on, which holds the spec too: every gate, and a gate that fails refuses it with what to fix. Running the check yourself before only doubles its time. It runs `rumblestrip spec`, which runs each built scenario alone, then once per value its `Then` steps expect, that value altered: it must pass as written and fail altered. A step that passes whatever it is told checks nothing. Every line you add to a slice or the domain must run in a scenario as written: one that none runs is behaviour the owner hasn't approved, a refusal, a limit or a default they never read. Give it a scenario, a spec change they approve, or remove it.
+- Open the spec's pull request: `gh pr create --head spec/<feature> --title "spec(<module>): <the behaviour, in the user's words>" --body-file <file>`. The title is a conventional commit of 72 characters at most, or the check refuses it. The description says in one line what the feature is for. If the request leaves something open, a limit or what is refused, write the scenario you would choose and say so there: the owner decides. Write `@wip` in backticks there, as any `@name`: GitHub notifies the account a bare one names. Once they approve it, the pull request merges by itself.
+- Open the build's on the spec branch: `gh pr create --base spec/<feature> --head feat/<feature> --title "feat(<module>): …" --body-file <file>`.
+- Stack them by their numbers, bottom to top: `gh stack link <the spec's number> <the build's number>`. Named by number, it pushes nothing, so the check doesn't run again. The check fails a pull request on another branch that is in no stack. When the spec's pull request is in a stack already, name every pull request of it first: `gh stack link` says which. Once the spec merges, GitHub rebases the build onto the default branch, and its check runs again.
+
+The build's pull request merges by itself once its checks pass.
 
 ## When something is wrong
 

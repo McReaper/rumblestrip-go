@@ -6,11 +6,12 @@ Commands (`rumblestrip` runs the version the repository pins):
 - `rumblestrip spec`: each built scenario of `features/` passes alone, and fails once a value its `Then` steps expect is altered.
 - `rumblestrip mutate`: the tests must kill the mutants of the lines you changed.
 - `rumblestrip review`: the sheet the owner reads: the spec's changes and what else is theirs to approve.
-- Open a pull request with `gh pr create`; one on another branch than the default goes in a stack with the one below, `gh stack link <below> <yours>`, naming every pull request of that stack, bottom to top.
+- Open a pull request with `gh pr create`; one on another branch than the default goes in a stack with the one below, `gh stack link <below> <yours>`, naming every pull request of that stack by its number, bottom to top. Named by number, it pushes nothing, and the check doesn't run again.
 
 Rules no check explains:
 - The owner reads the spec, `features/*.feature`, and nothing else. The spec comes first, in its own pull request; the feature is built on top. Load the `rumblestrip:new-feature` skill for any feature, the `rumblestrip:new-module` skill for a new module, `rumblestrip:secrets` for a secret.
 - A scenario you believe is wrong: never bend the code or the steps to it; change it on the spec branch.
+- Change files with Edit and Write, never through a shell script: after each edit, a hook checks its package and tells you what it broke, before the push does.
 - Code only tests reach: delete it with its tests.
 - Never silence a check (`//nolint`, `t.Skip`, a build tag): fix the code, or stop and ask.
 - A pull request's title is a conventional commit of 72 characters at most, `feat(notes): a blank title is refused`: it becomes the commit's subject on the default branch, and its description the commit's body.

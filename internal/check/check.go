@@ -9,11 +9,13 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/archtest"
+	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"golang.org/x/tools/go/packages"
@@ -123,14 +125,14 @@ func Compiles(ctx context.Context, dir, pattern string) bool {
 	return broken == 0
 }
 
+// WHY: the gates read the module and write nothing it holds, so they run at
+// once, one per CPU: a check takes about its slowest gate, not their sum.
 func runGates(ctx context.Context, o Options, gs []gate) []Result {
-	var out []Result
-	for _, g := range gs {
+	return parallel.Map(gs, runtime.NumCPU(), func(g gate) Result {
 		r := g.run(ctx, o)
 		r.ID, r.Gate, r.Title, r.Purpose = g.ID, g.Name, g.Title, g.Purpose
-		out = append(out, r)
-	}
-	return out
+		return r
+	})
 }
 
 func perSystem(o Options, pattern string) []gate {
