@@ -43,17 +43,20 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 
 func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 	for line, pushes := range map[string]bool{
-		"git push -u origin feat/export":             true,
-		"go test ./... && git -C . push":             true,
-		"gh stack push":                              true,
-		"gh stack submit --auto":                     true,
-		"gh stack sync":                              true,
-		"gh pr create --base spec/export --fill":     false,
-		"gh stack link spec/export feat/export":      true,
-		"gh stack view":                              false,
-		"git commit -m 'feat: export'":               false,
-		"echo git push":                              false,
-		"git log --oneline origin/main..feat/export": false,
+		"git push -u origin feat/export":                         true,
+		"go test ./... && git -C . push":                         true,
+		"gh stack push":                                          true,
+		"gh stack submit --auto":                                 true,
+		"gh stack sync":                                          true,
+		"gh pr create --base spec/export --fill":                 false,
+		"gh stack link spec/export feat/export":                  true,
+		"gh stack link 38 feat/export":                           true,
+		"gh stack link 38 39":                                    false,
+		"gh stack link --open https://github.com/o/r/pull/38 39": false,
+		"gh stack view":                                          false,
+		"git commit -m 'feat: export'":                           false,
+		"echo git push":                                          false,
+		"git log --oneline origin/main..feat/export":             false,
 	} {
 		if got := pretool.Pushes(line); got != pushes {
 			t.Errorf("Pushes(%q) = %v, want %v", line, got, pushes)

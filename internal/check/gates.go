@@ -20,7 +20,9 @@ import (
 )
 
 // WHY: the config is Rumblestrip's, embedded, written for each run: an app's
-// own copy, which an agent could weaken, is never read.
+// own copy, which an agent could weaken, is never read. Each target system's
+// lint runs beside the other gates, the other system's lint included, which
+// golangci-lint refuses unless told.
 func lintFor(goos, pattern string) func(context.Context, Options) Result {
 	return func(ctx context.Context, o Options) (r Result) {
 		config, err := writeConfig()
@@ -33,7 +35,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 			}
 		}()
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{
-			"golangci-lint", "run", "--config", config, "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
+			"golangci-lint", "run", "--config", config, "--allow-parallel-runners", "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
 		}})
 		return ran{out, err}.result(1, out.Stdout)
 	}
