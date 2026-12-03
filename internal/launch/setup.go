@@ -2,10 +2,7 @@ package launch
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -77,29 +74,4 @@ func (l *Launcher) installGHStack(ctx context.Context) string {
 		return ""
 	}
 	return "gh couldn't install gh stack: " + strings.TrimSpace(string(out.Stderr))
-}
-
-// WHY: the agent's gh and git act as the App whichever gh it runs: Claude
-// Code reads the env file before each of the agent's commands, and app env
-// prints the App's token, for this repository alone, and its bot. With none
-// to be had, GH_TOKEN holds a token that works nowhere, never the owner's
-// account, and the hooks refuse, saying why. The line goes in once, however
-// often the session resumes.
-func (l *Launcher) writeEnvLine() error {
-	if l.EnvFile == "" {
-		return nil
-	}
-	if data, err := os.ReadFile(l.EnvFile); err == nil && strings.Contains(string(data), " app env ") {
-		return nil
-	}
-	f, err := os.OpenFile(l.EnvFile, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("open %s: %w", l.EnvFile, err)
-	}
-	line := `eval "$("` + filepath.ToSlash(l.Self) + `" app env 2>/dev/null || echo export GH_TOKEN=rumblestrip-no-app-token GITHUB_TOKEN=rumblestrip-no-app-token)"`
-	_, werr := f.WriteString(line + "\n")
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return fmt.Errorf("write %s: %w", l.EnvFile, err)
-	}
-	return nil
 }

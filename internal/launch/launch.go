@@ -23,9 +23,8 @@ type Launcher struct {
 	// names, or nil when it can.
 	Identity func(context.Context) error
 	// GH runs gh as the user, whatever token the agent's commands hold.
-	GH      func(ctx context.Context, args ...string) (run.Output, error)
-	Self    string // this binary, which the agent's commands ask for the App's environment
-	EnvFile string // the file Claude Code reads before each of the agent's commands
+	GH   func(ctx context.Context, args ...string) (run.Output, error)
+	Self string // this binary, which the agent's commands ask for the App's environment
 	// GitFiles holds, for a linked worktree's container, the .git it reads
 	// in place of the worktree's.
 	GitFiles string
@@ -82,15 +81,16 @@ func (l *Launcher) hook(ctx context.Context, args []string) int {
 	h.input = input
 	switch h.kind {
 	case "session-start":
-		if err := l.writeEnvLine(); err != nil {
-			return l.refuse(h, "Claude Code's environment file can't be written: "+err.Error())
-		}
 		l.stopLeftovers(ctx)
 	case "session-end":
 		l.stop(ctx, l.Repo.Container())
 		return 0
 	}
-	return l.inImage(ctx, args, h)
+	code := l.inImage(ctx, args, h)
+	if code != 0 || h.kind != "pre-tool" {
+		return code
+	}
+	return l.asTheApp(h)
 }
 
 // WHY: with the container up, the image is there and the machine fits it:

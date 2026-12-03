@@ -103,7 +103,7 @@ func TestACheckWithoutItsContainerIsRefused(t *testing.T) {
 	}
 	r := newRig(t).pulled()
 	r.docker.failRun, r.docker.starting = "Conflict", "running"
-	if got := r.run(t, bash("ls"), "hook", "pre-tool"); got.code != 0 || got.out != "ran rumblestrip hook pre-tool\n" {
+	if got := r.run(t, bash("ls"), "hook", "pre-tool"); got.code != 0 || !strings.HasPrefix(got.out, "ran rumblestrip hook pre-tool\n") {
 		t.Errorf("with the container another hook started, a hook ended %d: %q %q", got.code, got.out, got.err)
 	}
 	stuck := newRig(t).pulled()
@@ -138,23 +138,5 @@ func TestContainersStopWithTheirSession(t *testing.T) {
 	r.docker.down = true
 	if got := r.run(t, `{"reason":"other"}`, "hook", "session-end"); got.code != 0 || got.out+got.err != "" {
 		t.Errorf("with Docker down, a session's end ended %d: %q", got.code, got.out+got.err)
-	}
-}
-
-// WHY: the agent's commands ask this binary for the App's environment:
-// a session's start writes the line Claude Code reads before each of them,
-// once however often the session resumes.
-func TestASessionsStartHasTheAgentsCommandsActAsTheApp(t *testing.T) {
-	r := newRig(t).pulled()
-	for range 2 {
-		r.run(t, "{}", "hook", "session-start")
-	}
-	data, err := os.ReadFile(r.envFile)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := `eval "$("/home/dev/.cache/rumblestrip/` + pin + `/rumblestrip" app env 2>/dev/null || echo export GH_TOKEN=rumblestrip-no-app-token GITHUB_TOKEN=rumblestrip-no-app-token)"` + "\n"
-	if string(data) != want {
-		t.Errorf("the env file reads %q, want %q", data, want)
 	}
 }

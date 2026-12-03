@@ -74,7 +74,7 @@ func newLauncher(repo launch.Repo, s launch.IO) (*launch.Launcher, error) {
 	}
 	return &launch.Launcher{
 		Repo: repo, Docker: launch.CLI{}, IO: s, Arch: runtime.GOARCH, User: hostUser(),
-		Identity: identity, GH: ghAsUser, Self: self, EnvFile: os.Getenv("CLAUDE_ENV_FILE"),
+		Identity: identity, GH: ghAsUser, Self: self,
 		GitFiles: filepath.Join(cache, "rumblestrip-go", "gitfiles"), Pause: time.Sleep,
 	}, nil
 }
