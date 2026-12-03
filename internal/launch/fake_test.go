@@ -171,7 +171,6 @@ type rig struct {
 	docker   *fakeDocker
 	gh       *fakeGH
 	identity error
-	envFile  string
 	gitFiles string
 	repo     launch.Repo
 	user     string
@@ -182,7 +181,7 @@ func newRig(t *testing.T) *rig {
 	t.Helper()
 	return &rig{
 		docker: newDocker(), gh: &fakeGH{version: "2.106.0"},
-		envFile: t.TempDir() + "/env.sh", gitFiles: t.TempDir(), user: "1000:1000", arch: "amd64",
+		gitFiles: t.TempDir(), user: "1000:1000", arch: "amd64",
 		repo: launch.Repo{Root: "/home/dev/app", Pin: pin, Autocrlf: "false"},
 	}
 }
@@ -206,7 +205,7 @@ func (r *rig) run(t *testing.T, input string, args ...string) result {
 		IO:       launch.IO{In: strings.NewReader(input), Out: &out, Err: &errOut},
 		Identity: func(context.Context) error { return r.identity },
 		GH:       r.gh.run, Self: "/home/dev/.cache/rumblestrip/" + pin + "/rumblestrip",
-		EnvFile: r.envFile, GitFiles: r.gitFiles, Pause: func(time.Duration) {},
+		GitFiles: r.gitFiles, Pause: func(time.Duration) {},
 	}
 	code, handled, err := l.Run(t.Context(), args)
 	if err != nil {
