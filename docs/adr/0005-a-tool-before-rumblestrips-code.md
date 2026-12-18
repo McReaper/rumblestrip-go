@@ -20,4 +20,4 @@ Rumblestrip writes a check in Go only when no tool it already runs can hold the 
 | Architecture rules | go-arch-lint | Rejected: on Windows it folds every package into one component |
 | The guard's bypasses (`//nolint`, `//go:linkname`, cgo, hidden directories, build tags, generated headers, `TestMain`) | semgrep | Rejected: it needs Python in every app's CI, against about 50 lines in the guard |
 | The review sheet, size and module rules | Danger | Rejected: it needs Node, and rules in JavaScript |
-| rumblestrip-vet's analyzers | golangci-lint's linters | None holds the rule. revive's nesting counts `if` only, gosec misses SQL built through a variable, and no linter knows the template's layout |
+| rumblestrip-vet's analyzers | golangci-lint's linters | None holds the rule. revive's `max-control-nesting` skips `range`, so it misses `m1-simplicity`, and counts each `else if` a level deeper. gosec misses SQL built through a variable, and no linter knows the template's layout |
