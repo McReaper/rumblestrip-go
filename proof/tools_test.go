@@ -16,22 +16,22 @@ import (
 )
 
 // WHY: a tool's findings prove a rule only where an app runs it, so each
-// tool names the gate of rumblestrip check that does.
+// tool says where: see caseTool.
 type tool struct {
 	prefix string
-	gate   string
+	where  caseTool
 	run    func(*testing.T, string) []finding
 }
 
 var standalone = []tool{
-	{"actionlint/", "actionlint", actionlintFindings},
-	{"deadcode/", "deadcode", deadcodeFindings},
-	{"gitleaks/", "gitleaks", gitleaksFindings},
-	{"gomod/", "dependencies", tidyFindings},
-	{"govulncheck/", "dependencies", govulnFindings},
-	{"nilaway/", "nilaway", nilawayFindings},
-	{"shellcheck/", "shellcheck", shellcheckFindings},
-	{"zizmor/", "zizmor", zizmorFindings},
+	{"actionlint/", caseTool{"actionlint", "github.com/rhysd/actionlint/cmd/actionlint", true}, actionlintFindings},
+	{"deadcode/", caseTool{"deadcode", "golang.org/x/tools/cmd/deadcode", true}, deadcodeFindings},
+	{"gitleaks/", caseTool{"gitleaks", "github.com/zricethezav/gitleaks/v8", true}, gitleaksFindings},
+	{"gomod/", caseTool{"dependencies", "", true}, tidyFindings},
+	{"govulncheck/", caseTool{"dependencies", "golang.org/x/vuln/cmd/govulncheck", true}, govulnFindings},
+	{"nilaway/", caseTool{"nilaway", "go.uber.org/nilaway/cmd/nilaway", true}, nilawayFindings},
+	{"shellcheck/", caseTool{"shellcheck", "shellcheck", true}, shellcheckFindings},
+	{"zizmor/", caseTool{"zizmor", "zizmor", true}, zizmorFindings},
 }
 
 func TestStandaloneToolsFindNothingInTheCleanTrial(t *testing.T) {
