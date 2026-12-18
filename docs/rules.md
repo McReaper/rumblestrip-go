@@ -221,9 +221,9 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 - `go mod tidy -diff`: the check names each line of `go.mod` or `go.sum` that tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line stays on a supported Go, the newest one the pinned golangci-lint supports (ADR 1).
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
-- cyclonedx-gomod writes an SBOM of what the binary links.
+- cyclonedx-gomod lists what the binary links. An app's release will carry that SBOM (#96). No release does yet.
 - Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
-- A bot's update runs only the tests, the spec and known vulnerabilities, with no comment. What it changes of the owner's still waits for them.
+- A bot's update runs only the tests, the spec and the Dependencies gate, with no comment. What it changes of the owner's still waits for them.
 
 Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestSBOMListsTheModulesTheBinaryLinks`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner`. Left to review: every new module.
 
