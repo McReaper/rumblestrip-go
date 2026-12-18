@@ -110,7 +110,7 @@ jobs:
           - { id: sweep, title: Sweep }
           - { id: deadcode, title: Dead code }
           - { id: nilaway, title: Nil safety }
-          - { id: govulncheck, title: Known vulnerabilities }
+          - { id: dependencies, title: Dependencies }
           - { id: go-test, title: Tests }
           - { id: spec, title: Spec }
           - { id: guard, title: Guard }
@@ -126,8 +126,8 @@ jobs:
     steps:
       - name: Does this gate run on this change?
         # On a bot's dependency update, only what shows the update works
-        # runs: the tests, which build the code, the spec, and the known
-        # vulnerabilities. The other gates judge an agent's work.
+        # runs: the tests, which build the code, the spec, and the
+        # dependencies. The other gates judge an agent's work.
         id: runs
         env:
           UPDATE: ${{ needs.version.outputs.update }}
@@ -136,7 +136,7 @@ jobs:
           runs=true
           if [ "$UPDATE" = true ]; then
             case $GATE in
-              go-test | spec | govulncheck) ;;
+              go-test | spec | dependencies) ;;
               *) runs=false ;;
             esac
           fi
@@ -170,7 +170,7 @@ jobs:
             golangci-lint-*) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint ;;
             deadcode) install golang.org/x/tools/cmd/deadcode ;;
             nilaway) install go.uber.org/nilaway/cmd/nilaway ;;
-            govulncheck) install golang.org/x/vuln/cmd/govulncheck ;;
+            dependencies) install golang.org/x/vuln/cmd/govulncheck ;;
             guard) install golang.org/x/exp/cmd/apidiff ;;
             actionlint) install github.com/rhysd/actionlint/cmd/actionlint ;;
             gitleaks) install github.com/zricethezav/gitleaks/v8 ;;

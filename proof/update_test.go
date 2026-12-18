@@ -22,7 +22,7 @@ func stepOutput(t *testing.T, script string, env ...string) (string, int) {
 
 // WHY: a bot's dependency update has no agent's work to judge, so only what
 // shows the update works runs on it: the tests, which build the code, the
-// spec and the known vulnerabilities.
+// spec and the dependencies.
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	author := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
 	for login, want := range map[string]string{
@@ -37,7 +37,7 @@ func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	for _, c := range []struct{ update, gate, want string }{
 		{"true", "go-test", "runs=true"},
 		{"true", "spec", "runs=true"},
-		{"true", "govulncheck", "runs=true"},
+		{"true", "dependencies", "runs=true"},
 		{"true", "docs", "runs=false"},
 		{"true", "title", "runs=false"},
 		{"true", "guard", "runs=false"},

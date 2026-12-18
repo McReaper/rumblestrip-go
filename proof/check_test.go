@@ -27,7 +27,7 @@ func TestCheckRunsEveryGateAndFailsOnAny(t *testing.T) {
 	withZizmor(t)
 	gates := []string{
 		"golangci-lint (linux)", "rumblestrip-vet (linux)", "golangci-lint (windows)", "rumblestrip-vet (windows)",
-		"archtest", "sweep", "deadcode", "nilaway", "govulncheck", "go test", "spec", "guard",
+		"archtest", "sweep", "deadcode", "nilaway", "dependencies", "go test", "spec", "guard",
 		"actionlint", "zizmor", "shellcheck", "psscriptanalyzer", "gitleaks", "rumblestrip files",
 	}
 	out, code := runRumblestrip(t, changeOf(t, trialCase{name: "no change"}), "check", "--base", "base", "--race=false")

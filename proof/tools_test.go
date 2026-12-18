@@ -11,22 +11,27 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
 )
 
+// WHY: a tool's findings prove a rule only where an app runs it, so each
+// tool names the gate of rumblestrip check that does.
 type tool struct {
 	prefix string
+	gate   string
 	run    func(*testing.T, string) []finding
 }
 
 var standalone = []tool{
-	{"actionlint/", actionlintFindings},
-	{"deadcode/", deadcodeFindings},
-	{"gitleaks/", gitleaksFindings},
-	{"gomod/", tidyFindings},
-	{"govulncheck/", govulnFindings},
-	{"nilaway/", nilawayFindings},
-	{"shellcheck/", shellcheckFindings},
-	{"zizmor/", zizmorFindings},
+	{"actionlint/", "actionlint", actionlintFindings},
+	{"deadcode/", "deadcode", deadcodeFindings},
+	{"gitleaks/", "gitleaks", gitleaksFindings},
+	{"gomod/", "dependencies", tidyFindings},
+	{"govulncheck/", "dependencies", govulnFindings},
+	{"nilaway/", "nilaway", nilawayFindings},
+	{"shellcheck/", "shellcheck", shellcheckFindings},
+	{"zizmor/", "zizmor", zizmorFindings},
 }
 
 func TestStandaloneToolsFindNothingInTheCleanTrial(t *testing.T) {
@@ -184,19 +189,28 @@ func nilawayFindings(t *testing.T, dir string) []finding {
 	return diagTool{"nilaway/", func(string) string { return "nil-panic" }}.parse(t, dir, stderr.Bytes())
 }
 
+var tidyLine = regexp.MustCompile(`^([^:]+):(\d+): tidy: (.*)$`)
+
+// WHY: an untidy go.mod must fail an app's check, so the proof reads the
+// gate rumblestrip check runs, not a go mod tidy of its own.
 func tidyFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "go", "mod", "tidy", "-diff")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	switch {
-	case err == nil:
-		return nil
-	case exitCode(err) == 1 && len(out) > 0:
-		return []finding{{tool: "gomod/tidy", file: "go.mod", line: 0, text: "go.mod or go.sum is not tidy:\n" + string(out)}}
+	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{"dependencies"}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	t.Fatalf("go mod tidy -diff: %v\n%s", err, stderrOf(err))
-	return nil
+	var findings []finding
+	for _, r := range results {
+		if r.Err != nil {
+			t.Fatalf("%s: %v", r.Gate, r.Err)
+		}
+		for _, l := range r.Findings {
+			if m := tidyLine.FindStringSubmatch(l); m != nil {
+				findings = append(findings, finding{tool: "gomod/tidy", file: m[1], line: atoi(t, m[2]), text: m[3]})
+			}
+		}
+	}
+	return findings
 }
 
 type gitleaksLeak struct {

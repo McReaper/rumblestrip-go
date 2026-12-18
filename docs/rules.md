@@ -218,7 +218,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 ## M8, S10: dependencies and supply chain (blocking)
 
 - govulncheck, on the vulnerabilities the code calls.
-- `go mod tidy -diff`.
+- `go mod tidy -diff`: the check names each line of `go.mod` or `go.sum` that tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line stays on a supported Go, the newest one the pinned golangci-lint supports (ADR 1).
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - cyclonedx-gomod writes an SBOM of what the binary links.
