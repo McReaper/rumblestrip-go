@@ -1,3 +1,4 @@
 # M8: golang.org/x/time marked as a direct requirement, which go mod tidy would undo.
 !isolated
-gomod/tidy go.mod:0 go\.mod or go\.sum is not tidy
+gomod/tidy go.mod:16 ^M8: go mod tidy removes this line: "golang\.org/x/time v0\.15\.0"$
+gomod/tidy go.mod:33 ^M8: go mod tidy adds a line below this one: "golang\.org/x/time v0\.15\.0 // indirect"$

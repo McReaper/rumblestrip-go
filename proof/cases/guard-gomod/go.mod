@@ -2,7 +2,7 @@ module github.com/McReaper/rumblestrip-go/template
 
 go 1.27.0
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/cucumber/godog v0.16.0

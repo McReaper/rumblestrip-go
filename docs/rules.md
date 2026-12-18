@@ -218,14 +218,13 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 ## M8, S10: dependencies and supply chain (blocking)
 
 - govulncheck, on the vulnerabilities the code calls.
-- `go mod tidy -diff`.
+- `go mod tidy -diff`, on each line tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line stays on a supported Go, the newest one the pinned golangci-lint supports (ADR 1).
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
-- cyclonedx-gomod writes an SBOM of what the binary links.
 - Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
-- A bot's update runs only the tests, the spec and known vulnerabilities, with no comment. What it changes of the owner's still waits for them.
+- A bot's update runs only the tests, the spec and the Dependencies gate, with no comment. What it changes of the owner's still waits for them.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestSBOMListsTheModulesTheBinaryLinks`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner`. Left to review: every new module.
 
 ## M9: traced intent (partial)
 
