@@ -30,6 +30,7 @@ Your approval holds what you read. A file of yours changed afterwards needs it a
 
 Besides the spec, these are yours:
 
+- a step, the code that checks a phrase of a scenario: the comment names the phrase. A spec's pull request holds nothing else, so no code merges on your approval;
 - a new dependency, or a change to Go's version;
 - the agent's instructions and the CI: `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`, `.rumblestrip/`, the ADRs;
 - a doc the agent would stop rereading. Rereading one is the agent's: the Docs check makes it reread each doc once a quarter of the code has changed;

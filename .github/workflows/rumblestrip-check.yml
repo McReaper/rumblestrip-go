@@ -199,7 +199,7 @@ jobs:
           case $GATE in
             mutate) rumblestrip mutate --base "origin/$BASE" --github --summary "$summary" ;;
             title) rumblestrip check --only title --title "$TITLE" --github --summary "$summary" ;;
-            *) rumblestrip check --only "$GATE" --base "origin/$BASE" --github --summary "$summary" ;;
+            *) rumblestrip check --only "$GATE" --base "origin/$BASE" --pull-request --github --summary "$summary" ;;
           esac
       - name: Hand the gate's row and section of the summary to Check
         if: ${{ !cancelled() && steps.runs.outputs.runs == 'true' }}

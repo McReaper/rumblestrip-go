@@ -109,7 +109,8 @@ func sweepLine(f sweep.Finding) (at, string) { return at{f.File, f.Line}, f.Rule
 
 // WHY: what is the owner's to approve never fails the check, here or in
 // CI: the review sheet's job holds the merge for it, through the owner's
-// approval status, from a job that runs none of the change's code.
+// approval status, from a job that runs none of the change's code. A pull
+// request's rules need its own base, so they wait for CI.
 func guardGate(ctx context.Context, o Options) Result {
 	_, all, err := guard.Run(ctx, o.Dir, o.Base)
 	if err != nil {
@@ -118,9 +119,11 @@ func guardGate(ctx context.Context, o Options) Result {
 	r := Result{}
 	for _, f := range all {
 		line := fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message)
-		if f.NeedsApproval() {
+		switch {
+		case f.PullRequestOnly() && !o.PullRequest:
+		case f.NeedsApproval():
 			r.Notes = append(r.Notes, line)
-		} else {
+		default:
 			r.Findings = append(r.Findings, line)
 		}
 	}

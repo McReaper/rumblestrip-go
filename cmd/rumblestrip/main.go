@@ -1,7 +1,7 @@
 // Command rumblestrip runs Rumblestrip's checks on a repository.
 //
 //	rumblestrip guard --base origin/main [--ci [--approved] [--approved-trees dir]] [--json]
-//	rumblestrip check [--base origin/main] [--only id,...] [--title "..."] [--github]
+//	rumblestrip check [--base origin/main] [--only id,...] [--title "..."] [--pull-request] [--github]
 //	rumblestrip sweep [--json]
 //	rumblestrip mutate [--base origin/main] [--min 0.8]
 //	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval]

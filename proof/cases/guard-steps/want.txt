@@ -1,0 +1,6 @@
+# T2: the spec's steps are the owner's, like its scenarios: a step decides what its scenario checks.
+# Each change reads as the phrase it changes: a step weakened, a step added, and code the steps share.
+!isolated
+guard/protected-steps features/notes_test.go:69 ^T2: the step `it is refused with "…"` changes: a step decides what its scenario checks
+guard/protected-steps features/notes_test.go:73 ^T2: the step `the list is empty` changes
+guard/protected-steps features/notes_test.go:165 ^T2: code the spec's steps share changes, in features/notes_test\.go

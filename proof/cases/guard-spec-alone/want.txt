@@ -1,0 +1,6 @@
+# T3: a change to the spec holds code too, which would merge on the spec's approval, unread. The
+# spec goes in a pull request of its own. Only CI knows a pull request's own base, so check refuses
+# it with --pull-request alone: TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode.
+!isolated
+guard/protected-spec features/notes.feature:21 scenario "A note can be renamed" added
+guard/spec-alone internal/notes/internal/add/add.go:0 ^T3: the spec changes, and so does internal/notes/internal/add/add\.go: the owner reads a pull request that changes the spec, so it changes nothing else

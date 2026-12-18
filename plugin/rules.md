@@ -9,8 +9,8 @@ Commands (`rumblestrip` runs the version the repository pins):
 - Open a pull request with `gh pr create`; one on another branch than the default goes in a stack with the one below, `gh stack link <below> <yours>`, naming every pull request of that stack by its number, bottom to top. Named by number, it pushes nothing, and the check doesn't run again.
 
 Rules no check explains:
-- The owner reads the spec, `features/*.feature`, and nothing else. The spec comes first, in its own pull request; the feature is built on top. Load the `rumblestrip:new-feature` skill for any feature, the `rumblestrip:new-module` skill for a new module, `rumblestrip:secrets` for a secret.
-- A scenario you believe is wrong: never bend the code or the steps to it; change it on the spec branch.
+- The owner reads the spec, everything in `features/`: the scenarios and their steps, and nothing else. The spec comes first, in its own pull request that changes nothing outside `features/`; the feature is built on top, and changes nothing in `features/` but removing `@wip`. Load the `rumblestrip:new-feature` skill for any feature, the `rumblestrip:new-module` skill for a new module, `rumblestrip:secrets` for a secret.
+- A scenario or a step you believe is wrong: never bend the code to it; fix it on the spec branch while its pull request is open, else in a new spec pull request below the build. The owner approves it again.
 - Change files with Edit and Write, never through a shell script: after each edit, a hook checks its package and tells you what it broke, before the push does.
 - Code only tests reach: delete it with its tests.
 - Never silence a check (`//nolint`, `t.Skip`, a build tag): fix the code, or stop and ask.

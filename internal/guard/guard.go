@@ -38,7 +38,8 @@ func Check(d Diff) []Finding {
 
 // Run reads the change from base to the working tree of the git repository
 // at dir and returns it with every rule it breaks: Check's, and what it does
-// to the spec and to the libraries' API, which need the repository to read.
+// to the spec, its steps and the libraries' API, which need the repository
+// to read.
 func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil {
@@ -49,11 +50,13 @@ func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	if err != nil {
 		return Diff{}, nil, err
 	}
+	specs = append(specs, stepChanges(dir, d.Files)...)
 	api, err := apiChanges(ctx, dir, d)
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	return d, append(append(out, specs...), api...), nil
+	out = append(append(out, specs...), specAlone(d, specs)...)
+	return d, append(out, api...), nil
 }
 
 // Subject is what a finding is about, in the owner's words: its message
@@ -74,17 +77,35 @@ func (f Finding) NeedsApproval() bool {
 	return strings.HasPrefix(f.Rule, "protected-") || strings.HasPrefix(f.Rule, "size-")
 }
 
+// PullRequestOnly reports whether f judges a pull request, which only a
+// run against its own base can tell: CI's. Locally, a branch also holds the
+// branches below it in its stack.
+func (f Finding) PullRequestOnly() bool {
+	return f.Rule == "spec-alone"
+}
+
 // Blocking returns the findings that fail the check. Locally, only the
-// broken rules do: protected changes are reported for the owner. In CI
-// they block too, unless a code owner's approval covers them (see Covered).
+// broken rules do: protected changes are reported for the owner, and a
+// pull request's rules wait for CI. In CI they all block, a protected
+// change until a code owner's approval covers it (see Covered).
 func Blocking(fs []Finding, ci bool, covered []Finding) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() || ci && !slices.Contains(covered, f) {
+		if blocks(f, ci, covered) {
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+func blocks(f Finding, ci bool, covered []Finding) bool {
+	switch {
+	case f.PullRequestOnly():
+		return ci
+	case !f.NeedsApproval():
+		return true
+	}
+	return ci && !slices.Contains(covered, f)
 }
 
 var (
