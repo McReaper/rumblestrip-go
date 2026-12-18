@@ -33,25 +33,33 @@ func commitFile(t *testing.T, dir string, files map[string]string) {
 		}
 	}
 	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-q", "-m", "after the approval")
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "after the approval")
 }
 
 // WHY: approving the last commit only made the owner approve the same
 // protected change after each push, and pushed the agent to stop asking.
 // The approval holds the protected files' content, the spec's included:
-// the code goes on without asking again, and touching one reopens it.
+// the code goes on without asking again, a spec's pull request is pushed
+// again without asking (it holds nothing but the spec), and touching one
+// reopens it.
 func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *testing.T) {
-	for name, touched := range map[string]string{"guard-protected": "AGENTS.md", "guard-spec": "features/notes.feature"} {
+	for name, c := range map[string]struct {
+		after   map[string]string
+		touched string
+	}{
+		"guard-protected": {map[string]string{"README.md": "notes, with more said about them\n"}, "AGENTS.md"},
+		"guard-spec":      {nil, "features/notes.feature"},
+	} {
 		dir := changeOf(t, caseNamed(t, name))
 		trees := t.TempDir()
 		approveHead(t, dir, trees)
-		commitFile(t, dir, map[string]string{"README.md": "notes, with more said about them\n"})
+		commitFile(t, dir, c.after)
 		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 0 {
-			t.Errorf("%s: the code moved on, the protected files as approved: exit %d, want 0\n%s", name, code, out)
+			t.Errorf("%s: pushed again, the protected files as approved: exit %d, want 0\n%s", name, code, out)
 		}
-		commitFile(t, dir, map[string]string{touched: "Feature: Notes\n"})
+		commitFile(t, dir, map[string]string{c.touched: "Feature: Notes\n"})
 		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 1 {
-			t.Errorf("%s: %s touched after the approval: exit %d, want 1\n%s", name, touched, code, out)
+			t.Errorf("%s: %s touched after the approval: exit %d, want 1\n%s", name, c.touched, code, out)
 		}
 	}
 }

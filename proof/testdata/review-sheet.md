@@ -13,6 +13,7 @@
 
 - the agent's instructions changed (`AGENTS.md`)
 - a new dependency, example.com/newdep (`go.mod:17`)
+- the step `it is refused with "…"` changes (`features/notes_test.go:69`)
 - an incompatible change to the library's API, Make: changed from func(string) string to func(string, string) string (`pkg/slug`)
 
 Approving the pull request approves these; touch one again and it needs approving again.

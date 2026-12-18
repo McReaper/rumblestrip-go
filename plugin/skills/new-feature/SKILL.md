@@ -1,11 +1,11 @@
 ---
 name: new-feature
-description: How to add or change a feature of this app, spec first. The spec is the Gherkin scenarios in features/, the one thing the owner reads and approves; an operation is one MCP tool and its CLI command, from one arguments struct. Use when asked to add a feature, a tool, a command or an operation, or to change what an existing one does or accepts.
+description: How to add or change a feature of this app, spec first. The spec is everything in features/, the Gherkin scenarios and the steps that run them, the one thing the owner reads and approves; an operation is one MCP tool and its CLI command, from one arguments struct. Use when asked to add a feature, a tool, a command or an operation, or to change what an existing one does or accepts.
 ---
 
 # A feature, spec first
 
-The owner reads the spec and nothing else: the scenarios in `features/*.feature`. They approve what the app does there. The code, its unit tests and the steps that run the scenarios are judged by the machines: `rumblestrip check`, `rumblestrip mutate`.
+The owner reads the spec and nothing else: everything in `features/`, the scenarios in `features/*.feature` and the steps that run them in `features/*_test.go`. They approve what the app does there, and what each step checks. The code and its unit tests are judged by the machines: `rumblestrip check`, `rumblestrip mutate`.
 
 ## 1. Write the spec
 
@@ -16,14 +16,17 @@ On a branch from the default branch, `spec/<feature>`, add or change scenarios i
 - every `Then` says what it expects with a value, a quoted text or a number: `Then it is refused with "the limit is 80"`. Rumblestrip alters each value and checks the scenario then fails; a `Then` with no value is refused;
 - a new scenario is tagged `@wip`: approved, not built yet. The spec's test leaves it out.
 
+Write the steps of each new phrase in `features/*_test.go`, like the ones there: one method per step, bound by a pattern that takes any value (`"([^"]*)"`, `(\d+)`), driving the built program from the command line or over MCP. They compile now and run once their scenario is built. The owner approves them with the scenarios: a step decides what its scenario checks.
+
+The spec branch changes nothing outside `features/`. CI refuses a pull request that changes the spec and anything else: the owner would approve code they never read.
+
 Commit it. It goes to GitHub with the build, in one push (section 4).
 
 ## 2. Build it on top
 
 Branch from the spec branch: `feat/<feature>`.
 
-- Remove the `@wip` tag of each scenario you build: that is free. Any other change to the spec is a spec change the owner approves again.
-- Write the steps in `features/*_test.go`, like the ones there: one method per step, bound by a pattern that takes any value (`"([^"]*)"`, `(\d+)`), driving the built program from the command line or over MCP.
+- Remove the `@wip` tag of each scenario you build: that is free. Change nothing else in `features/`, scenario or step: that is the spec's, on the spec branch (see "When something is wrong").
 - Write the slice, its unit tests first (section 3). Each test fails on something it checks, not only on an error.
 
 ## 3. The slice
@@ -53,4 +56,4 @@ The build's pull request merges by itself once its checks pass.
 ## When something is wrong
 
 - **A unit test is wrong**: fix it in the pull request where you find it, and say why in its description.
-- **A scenario is wrong**, or can't hold: never bend the code or the steps around it. Change it on the spec branch, or in a new spec pull request once it merged, and say why in one line: the owner approves it again.
+- **A scenario or a step is wrong**, or can't hold: never bend the code around it. Fix it on the spec branch while its pull request is open, or in a new spec pull request below the build once it merged, and say why in one line: the owner approves it again. Never in the build's pull request: CI refuses one that changes the spec and the code.

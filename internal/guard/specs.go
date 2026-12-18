@@ -3,9 +3,12 @@ package guard
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 )
+
+const specDir = spec.Dir + "/"
 
 // SpecChanges returns what the change from base to the working tree of the
 // repository at dir does to the spec.
@@ -36,4 +39,29 @@ func specChanges(ctx context.Context, dir, base string) ([]Finding, error) {
 			"T2: the spec changes, scenario %q %s: the owner approves the spec; building a scenario, removing its @wip tag, is free", c.Name, c.Kind)})
 	}
 	return out, nil
+}
+
+// WHY: the owner reads a pull request that changes the spec, and not one
+// that doesn't. Code beside the spec would merge on the spec's approval,
+// unread. Only a pull request's own base tells what it holds: locally, a
+// branch holds the spec branch below it in its stack (see PullRequestOnly).
+func specAlone(d Diff, spec []Finding) []Finding {
+	if len(spec) == 0 {
+		return nil
+	}
+	var outside []string
+	for _, f := range d.Files {
+		if !strings.HasPrefix(f.Path, specDir) {
+			outside = append(outside, f.Path)
+		}
+	}
+	if len(outside) == 0 {
+		return nil
+	}
+	others := ""
+	if len(outside) > 1 {
+		others = fmt.Sprintf(" and %d other files", len(outside)-1)
+	}
+	return []Finding{{"spec-alone", outside[0], 0, fmt.Sprintf(
+		"T3: the spec changes, and so does %s%s: the owner reads a pull request that changes the spec, so it changes nothing else; put the spec and its steps on a branch of their own, below this one in a stack", outside[0], others)}}
 }

@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -77,5 +78,24 @@ func TestGuardReportsEveryCase(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			check(t, wantsOf(guardTool, c), guardFindings(t, changeOf(t, c)))
 		})
+	}
+}
+
+// WHY: the owner reads a pull request that changes the spec, so code
+// beside it would merge unread. Only CI knows a pull request's own base:
+// locally, a build branch holds the spec branch below it in its stack, so
+// the check judges a pull request only when told its base is one.
+func TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode(t *testing.T) {
+	mixed := changeOf(t, caseNamed(t, "guard-spec-alone"))
+	if out, code := runRumblestrip(t, mixed, "check", "--only", "guard", "--base", "base"); code != 0 || !strings.Contains(out, "ok   guard\n") {
+		t.Errorf("a branch, locally: exit %d\n%s", code, out)
+	}
+	out, code := runRumblestrip(t, mixed, "check", "--only", "guard", "--base", "base", "--pull-request")
+	if code != 1 || !strings.Contains(out, "FAIL guard\n") || !strings.Contains(out, "internal/notes/internal/add/add.go:0: spec-alone: T3: the spec changes") {
+		t.Errorf("a pull request that changes the spec and the code: exit %d\n%s", code, out)
+	}
+	spec := changeOf(t, caseNamed(t, "guard-spec"))
+	if out, code := runRumblestrip(t, spec, "check", "--only", "guard", "--base", "base", "--pull-request"); code != 0 {
+		t.Errorf("a pull request that changes only the spec: exit %d\n%s", code, out)
 	}
 }

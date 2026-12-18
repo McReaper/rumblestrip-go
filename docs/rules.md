@@ -58,7 +58,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
 - **What's the owner's waits for them, and the rest merges by itself.**
   - `rumblestrip guard` reports changes to:
-    - the spec;
+    - the spec and its steps;
     - the harness;
     - a new dependency;
     - the `go` line;
@@ -66,7 +66,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the size.
   - The owner's approval holds the approved content of those files, through later commits and rebases.
   - A change to the code's own tests is free, because mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-protected`, `guard-gomod`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-gomod`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;
@@ -111,6 +111,8 @@ Drift (C1): the owner can't read what the agent writes.
 - **The owner reads the spec and a short sheet, not the diff.**
   - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's.
   - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
+- **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it.
+  - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`.
 - **A run says what failed without its log.**
   - Check's summary lists each failing gate, what it found and whose it is to fix. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
@@ -130,7 +132,7 @@ Drift: hollow tests, written to pass or changed to pass.
 
 - **Mutation runs on changed lines.**
   - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds, and the gate fails under a score of 0.8.
-  - The threshold comes from the template, whose tests kill 76 of its 81 mutants. The 5 that live change nothing a test could see.
+  - The threshold is the template's score. Its living mutants change nothing a test could see.
   - Mutants that only drop an `if err != nil` return are listed apart, because the compiler and errcheck already refuse a dropped error (ADR 4).
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
@@ -352,7 +354,7 @@ The guard and the linters close the ways C2 has around the checks in Go:
 
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.
-- **Code bent to fit a wrong scenario:** the guard reports a spec change instead of failing on it, and the `new-feature` skill says to fix the scenario on the spec branch.
+- **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
 - **A unit test weakened along with its code:** mutation only sees the lines the change adds.
 - **Taste:** whether an event deserves a log, whether names are good, speculative abstractions.
 
