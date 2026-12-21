@@ -251,7 +251,7 @@ Proof: `m10-testability`.
 
 - errcheck, govet, forcetypeassert, nilerr, nilnil, nilnesserr, containedctx, fatcontext, bodyclose, noctx, sqlclosecheck, rowserrcheck and exhaustive.
 - `rumblestrip-vet goroutine`: `go` statements in the platform only.
-- `rumblestrip-vet ctxroot`: no root context outside main.
+- forbidigo: no root context outside main.
 - nilaway.
 - `go test -race`, on Linux.
 

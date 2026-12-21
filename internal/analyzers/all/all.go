@@ -4,7 +4,6 @@ package all
 import (
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/boundedlist"
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/comments"
-	"github.com/McReaper/rumblestrip-go/internal/analyzers/ctxroot"
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/domainconv"
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/goroutine"
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/logreturn"
@@ -21,7 +20,6 @@ func Analyzers() []*analysis.Analyzer {
 	return []*analysis.Analyzer{
 		boundedlist.New(),
 		comments.New(),
-		ctxroot.New(),
 		domainconv.New(),
 		goroutine.New(),
 		logreturn.New(),
