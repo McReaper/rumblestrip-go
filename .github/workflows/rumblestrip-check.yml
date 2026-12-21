@@ -8,8 +8,8 @@ name: rumblestrip-check
 #       name: Pull request
 #       uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@<sha> # <tag>
 #
-# Each gate runs in a job of its own, named for the owner, and Check, the
-# job the ruleset requires, passes once every one did. The review sheet's
+# Each gate the change can fail runs in a job of its own, named for the
+# owner, and Check, the job the ruleset requires, passes once every one did. The review sheet's
 # job posts Rumblestrip's comment and the owner's approval status, which the
 # ruleset requires too: it runs none of the change's code, so the change
 # can't post that status itself. Merge lands the pull request once both
@@ -56,9 +56,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
+      pull-requests: read # the files the change touches
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
       update: ${{ steps.update.outputs.update }}
+      gates: ${{ steps.gates.outputs.gates }}
     steps:
       - name: Is it a bot's dependency update?
         # Dependabot's or Renovate's: no agent wrote it, so the gates that
@@ -71,6 +73,54 @@ jobs:
             'dependabot[bot]' | 'renovate[bot]') echo "update=true" >> "$GITHUB_OUTPUT" ;;
             *) echo "update=false" >> "$GITHUB_OUTPUT" ;;
           esac
+      - name: Which gates judge this change?
+        # A gate this change can't fail gets no job. A bot's dependency
+        # update runs what shows the update works: the dependencies, the
+        # tests, which build the code, and the spec. A spec's pull request,
+        # which changes features/ alone, runs what judges the spec and its
+        # steps: their lint, the spec, the guard, the secrets and the title.
+        id: gates
+        env:
+          UPDATE: ${{ steps.update.outputs.update }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -eu
+          all='golangci-lint-linux Lint (Linux)
+          rumblestrip-vet-linux Rumblestrip analyzers (Linux)
+          golangci-lint-windows Lint (Windows)
+          rumblestrip-vet-windows Rumblestrip analyzers (Windows)
+          archtest Architecture
+          sweep Sweep
+          deadcode Dead code
+          nilaway Nil safety
+          dependencies Dependencies
+          go-test Tests
+          spec Spec
+          guard Guard
+          docs Docs
+          actionlint Workflows
+          zizmor Workflow security
+          shellcheck Shell scripts
+          psscriptanalyzer PowerShell scripts
+          gitleaks Secrets
+          rumblestrip-files Rumblestrip files
+          title Title
+          mutate Mutation'
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          if [ "$UPDATE" = true ]; then
+            only='dependencies go-test spec'
+          elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^features/'; then
+            only='golangci-lint-linux rumblestrip-vet-linux golangci-lint-windows rumblestrip-vet-windows spec guard gitleaks title'
+          else
+            only=''
+          fi
+          gates=$(printf '%s\n' "$all" | sed 's/^ *//' | ONLY="$only" jq -R -s -c '
+            (env.ONLY | split(" ") | map(select(. != ""))) as $only
+            | split("\n") | map(select(. != "") | capture("^(?<id>[^ ]+) (?<title>.+)$"))
+            | map(select(($only | length) == 0 or (.id as $id | $only | index($id))))')
+          echo "gates=$gates" >> "$GITHUB_OUTPUT"
       - name: Which rumblestrip commit is this workflow?
         id: rumblestrip
         env:
@@ -108,56 +158,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        gate:
-          - { id: golangci-lint-linux, title: Lint (Linux) }
-          - { id: rumblestrip-vet-linux, title: Rumblestrip analyzers (Linux) }
-          - { id: golangci-lint-windows, title: Lint (Windows) }
-          - { id: rumblestrip-vet-windows, title: Rumblestrip analyzers (Windows) }
-          - { id: archtest, title: Architecture }
-          - { id: sweep, title: Sweep }
-          - { id: deadcode, title: Dead code }
-          - { id: nilaway, title: Nil safety }
-          - { id: dependencies, title: Dependencies }
-          - { id: go-test, title: Tests }
-          - { id: spec, title: Spec }
-          - { id: guard, title: Guard }
-          - { id: docs, title: Docs }
-          - { id: actionlint, title: Workflows }
-          - { id: zizmor, title: Workflow security }
-          - { id: shellcheck, title: Shell scripts }
-          - { id: psscriptanalyzer, title: PowerShell scripts }
-          - { id: gitleaks, title: Secrets }
-          - { id: rumblestrip-files, title: Rumblestrip files }
-          - { id: title, title: Title }
-          - { id: mutate, title: Mutation }
+        gate: ${{ fromJSON(needs.version.outputs.gates) }}
     steps:
-      - name: Does this gate run on this change?
-        # On a bot's dependency update, only what shows the update works
-        # runs: the tests, which build the code, the spec, and the
-        # dependencies. The other gates judge an agent's work.
-        id: runs
-        env:
-          UPDATE: ${{ needs.version.outputs.update }}
-          GATE: ${{ matrix.gate.id }}
-        run: |
-          runs=true
-          if [ "$UPDATE" = true ]; then
-            case $GATE in
-              go-test | spec | dependencies) ;;
-              *) runs=false ;;
-            esac
-          fi
-          echo "runs=$runs" >> "$GITHUB_OUTPUT"
-          if [ "$runs" = false ]; then
-            echo "::notice title=Not run on a dependency update::$GATE judges an agent's work, and a bot's update has none"
-          fi
-      - if: steps.runs.outputs.runs == 'true'
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: Run the gate
-        if: steps.runs.outputs.runs == 'true'
         env:
           GATE: ${{ matrix.gate.id }}
           BASE: ${{ github.event.pull_request.base.ref }}
@@ -178,7 +185,7 @@ jobs:
             *) rumblestrip check --only "$GATE" --base "origin/$BASE" --pull-request --github --summary "$summary" ;;
           esac
       - name: Hand the gate's row and section of the summary to Check
-        if: ${{ !cancelled() && steps.runs.outputs.runs == 'true' }}
+        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: rumblestrip-summary-${{ matrix.gate.id }}

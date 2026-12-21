@@ -18,14 +18,7 @@ import (
 // another name, never runs on a pull request, or reads differently on the
 // owner's page and in the log.
 func TestCIRunsEachGateOfCheckInAJobOfItsOwn(t *testing.T) {
-	data, err := os.ReadFile("../.github/workflows/rumblestrip-check.yml")
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got []rscheck.Gate
-	for _, m := range regexp.MustCompile(`(?m)^          - \{ id: ([a-z0-9-]+), title: (.+) \}$`).FindAllStringSubmatch(string(data), -1) {
-		got = append(got, rscheck.Gate{ID: m[1], Title: m[2]})
-	}
+	got := plannedGateJobs(t, "false", "internal/notes/notes.go")
 	var want []rscheck.Gate
 	for _, g := range rscheck.Gates(rscheck.Options{GOOS: []string{"linux", "windows"}, Title: "ci: the title CI passes"}) {
 		want = append(want, rscheck.Gate{ID: g.ID, Title: g.Title})
