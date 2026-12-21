@@ -2,7 +2,6 @@ package check
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/lint"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
@@ -24,9 +24,9 @@ import (
 // golangci-lint refuses unless told.
 func lintFor(goos, pattern string) func(context.Context, Options) Result {
 	return func(ctx context.Context, o Options) (r Result) {
-		config, err := writeConfig()
+		config, err := files.WriteTemp("rumblestrip-golangci-*.yml", lint.Config)
 		if err != nil {
-			return failed(err)
+			return failed(fmt.Errorf("write the lint config: %w", err))
 		}
 		defer func() {
 			if err := os.Remove(config); err != nil && r.Err == nil {
@@ -38,18 +38,6 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 		}})
 		return ran{out, err}.result(1, out.Stdout)
 	}
-}
-
-func writeConfig() (string, error) {
-	f, err := os.CreateTemp("", "rumblestrip-golangci-*.yml")
-	if err != nil {
-		return "", fmt.Errorf("write the lint config: %w", err)
-	}
-	_, werr := f.Write(lint.Config)
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return "", fmt.Errorf("write the lint config: %w", err)
-	}
-	return f.Name(), nil
 }
 
 func vetFor(goos, pattern string) func(context.Context, Options) Result {

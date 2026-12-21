@@ -12,6 +12,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/pretool"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
@@ -159,11 +160,11 @@ func postEditHook(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	rel, err := filepath.Rel(root, filepath.Dir(h.ToolInput.FilePath))
-	if err != nil {
-		return fmt.Errorf("post-edit: %w", err)
+	rel, ok := files.Rel(root, filepath.Dir(h.ToolInput.FilePath))
+	if !ok {
+		return fmt.Errorf("post-edit: %s is outside its module, %s", h.ToolInput.FilePath, root)
 	}
-	pattern := "./" + filepath.ToSlash(rel)
+	pattern := "./" + rel
 	// WHY: an edit in a series can leave the package mid-change, a test
 	// ahead of the code it tests or an import ahead of its use. A failure
 	// there is the next edit's to fix, so the hook stays quiet, and the

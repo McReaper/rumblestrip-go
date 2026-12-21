@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts when an agent writes the code, what checks it, and the proof that the check fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof that the check fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -51,7 +51,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
 
 - **GitHub is the arbiter.**
   - The agent is a GitHub App with access to contents and pull requests only, never to workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
-  - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`. In a live test, GitHub refused the App a workflow push, a ruleset edit and a settings change.
+  - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
   - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both checks pass, Rumblestrip's merge job merges the change as the App.
   - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
@@ -195,7 +195,10 @@ Proof: `m3-consistency`.
 
 ## M4: one home per rule (partial)
 
-dupl catches copies of 35 tokens or more, in production code. Proof: `m4-duplication`, `m4-copied-rule`. Left to review: a rule rewritten another way.
+- dupl catches copies of 35 tokens or more, in production code.
+- Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/windows` and `x/sys/unix`.
+
+Proof: `m4-duplication`, `m4-copied-rule`, `m4-plumbing`. Left to review: a rule rewritten another way.
 
 ## M5: minimality (partial)
 

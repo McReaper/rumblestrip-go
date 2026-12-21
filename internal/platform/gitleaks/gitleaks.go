@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/lint"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -28,7 +29,7 @@ type Leak struct {
 // WHY: Rumblestrip's config goes with every scan; without --config gitleaks
 // reads the repository's own .gitleaks.toml, which could allow a secret.
 func Scan(ctx context.Context, dir string, scope ...string) (leaks []Leak, err error) {
-	config, err := writeConfig()
+	config, err := files.WriteTemp("rumblestrip-gitleaks-*.toml", lint.Gitleaks)
 	if err != nil {
 		return nil, err
 	}
@@ -45,16 +46,4 @@ func Scan(ctx context.Context, dir string, scope ...string) (leaks []Leak, err e
 		return nil, fmt.Errorf("decode gitleaks' report: %w", err)
 	}
 	return leaks, nil
-}
-
-func writeConfig() (string, error) {
-	f, err := os.CreateTemp("", "rumblestrip-gitleaks-*.toml")
-	if err != nil {
-		return "", fmt.Errorf("write the gitleaks config: %w", err)
-	}
-	_, werr := f.Write(lint.Gitleaks)
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return "", fmt.Errorf("write the gitleaks config: %w", err)
-	}
-	return f.Name(), nil
 }

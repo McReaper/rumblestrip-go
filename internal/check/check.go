@@ -8,12 +8,12 @@ package check
 import (
 	"context"
 	"fmt"
-	"path/filepath"
 	"runtime"
 	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"golang.org/x/tools/go/packages"
@@ -188,8 +188,8 @@ func found(lines []string) Result {
 }
 
 func rel(dir, file string) string {
-	if r, err := filepath.Rel(dir, file); err == nil && !strings.HasPrefix(r, "..") {
-		return filepath.ToSlash(r)
+	if r, ok := files.Rel(dir, file); ok {
+		return r
 	}
 	return file
 }

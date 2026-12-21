@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/lint"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -77,7 +78,7 @@ func Check(ctx context.Context, dir string) (r Report, err error) {
 	if err != nil {
 		return Report{}, fmt.Errorf("go-arch-lint: %w", err)
 	}
-	config, err := writeConfig()
+	config, err := files.WriteTemp("rumblestrip-go-arch-lint-*.yml", lint.Arch)
 	if err != nil {
 		return Report{}, err
 	}
@@ -121,16 +122,4 @@ func report(p payload) (Report, error) {
 // WHY: go-arch-lint starts a path relative to the module with a slash.
 func relative(path string) string {
 	return strings.TrimPrefix(filepath.ToSlash(path), "/")
-}
-
-func writeConfig() (string, error) {
-	f, err := os.CreateTemp("", "rumblestrip-go-arch-lint-*.yml")
-	if err != nil {
-		return "", fmt.Errorf("write the go-arch-lint config: %w", err)
-	}
-	_, werr := f.Write(lint.Arch)
-	if err := errors.Join(werr, f.Close()); err != nil {
-		return "", fmt.Errorf("write the go-arch-lint config: %w", err)
-	}
-	return f.Name(), nil
 }

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"github.com/spf13/cobra"
 )
@@ -42,8 +43,8 @@ func runSweep(out io.Writer, asJSON bool) error {
 }
 
 func relative(dir, file string) string {
-	if rel, err := filepath.Rel(dir, file); err == nil {
-		return filepath.ToSlash(rel)
+	if rel, ok := files.Rel(dir, file); ok {
+		return rel
 	}
 	return file
 }

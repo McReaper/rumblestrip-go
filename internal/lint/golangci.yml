@@ -129,6 +129,16 @@ linters:
               desc: "T2: no code loaded at run time; it hides dependencies from every check"
             - pkg: unsafe
               desc: "T2/M11: no unsafe; it defeats the type system the checks rely on"
+        plumbing:
+          files:
+            - "$all"
+            - "!**/internal/platform/**"
+            - "!$test"
+          deny:
+            - pkg: golang.org/x/sys/windows
+              desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
+            - pkg: golang.org/x/sys/unix
+              desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
         pure-domain:
           files:
             - "**/internal/*/internal/domain/**"
@@ -177,6 +187,8 @@ linters:
           msg: "T2: a test that skips itself in short mode proves nothing: make it fast, or move the slow part out"
         - pattern: ^context\.(Background|TODO)$
           msg: "M11: a new root context cuts the caller's cancellation and deadline: take the caller's ctx"
+        - pattern: ^(os\.(Rename|CreateTemp)|os\.Root\.Rename|filepath\.Rel)$
+          msg: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
     testpackage:
       # Its default skips export_test.go and internal_test.go: a door to any
       # package's internals, open to every test.
@@ -256,3 +268,8 @@ linters:
       - path: (^|/)cmd/|_test\.go$
         linters: [forbidigo]
         text: "^use of `context\\.(Background|TODO)`"
+      # Plumbing written twice drifts: one copy gets fixed, the other not.
+      # The platform holds it, and a test may set up its files by hand.
+      - path: (^|/)internal/platform/|_test\.go$
+        linters: [forbidigo]
+        text: "M4: plumbing lives once"
