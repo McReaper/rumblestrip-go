@@ -10,13 +10,15 @@
 
 ## Why
 
-- go-mutesting removes statements, branches and expressions, and runs on Windows.
+- go-mutesting removes statements, branches and expressions. The hollow test an agent writes most leaves a statement unchecked, a save or a refusal. Removing that statement is what finds it.
 - go-mutesting writes each mutant over the source file while the tests run, and rapid saves its failing inputs under `testdata/`. Running it on the real tree would leave both behind, so it runs on a copy.
 - In Go, every `if err != nil { return err }` is a branch that lives unless a test makes the call fail. Failing a disk or system call in a test rarely pays off. Meanwhile, the compiler refuses an unused `err`, and errcheck and ineffassign refuse a dropped one.
 
 ## Rejected
 
-gremlins has `--diff` and thresholds, but it only swaps operators, and on Windows it reports every mutant as not covered.
+gremlins is faster and has `--diff` and thresholds, but it only swaps operators. It leaves statements and branches alone on purpose: in Go, removing one often breaks the build, and gremlins makes only mutants that compile. The rest of this ADR is how go-mutesting's removals are kept to the ones that matter.
+
+Reopen this choice if the fork Rumblestrip pins, avito-tech's, stops, if gremlins learns to remove statements, or if mutation grows too slow for the merge check.
 
 ## Consequences
 
