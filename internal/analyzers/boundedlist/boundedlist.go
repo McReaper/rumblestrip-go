@@ -22,7 +22,7 @@ func New() *analysis.Analyzer {
 }
 
 // WHY: a slice is one operation: its Args are what the caller asks, its Out
-// what it gets back (the template's convention, which archtest's layout
+// what it gets back (the template's convention, which the layout gate
 // enforces); a list in Out is bounded only by a limit in Args.
 func run(pass *analysis.Pass) error {
 	if !layout.IsSlice(pass.Pkg) {

@@ -1,6 +1,6 @@
 // Package check runs every gate of Rumblestrip on a module, the same way on an
 // agent's machine and in CI: lint and Rumblestrip's analyzers per target
-// system, archtest, sweep, dead code, nil flows, the dependencies, the
+// system, the layout, sweep, dead code, nil flows, the dependencies, the
 // tests, the spec's proof, the guard, the docs to reread, and the
 // workflows, scripts and secrets.
 package check
@@ -14,10 +14,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/McReaper/rumblestrip-go/internal/archtest"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
-	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"golang.org/x/tools/go/packages"
 )
 
@@ -164,8 +162,8 @@ func systemName(goos string) string {
 func gates(o Options) []gate {
 	gs := perSystem(o, "./...")
 	gs = append(gs,
-		gate{Gate{"archtest", "archtest", "Architecture", "Each module reaches the others through their contract only."}, listGate(archtest.Check, archLine)},
-		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice."}, listGate(sweep.Check, sweepLine)},
+		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only."}, archGate},
+		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice."}, sweepGate},
 		gate{Gate{"deadcode", "deadcode", "Dead code", "No function the program never calls."}, deadcodeGate},
 		gate{Gate{"nilaway", "nilaway", "Nil safety", "No nil value reaches a place that uses it."}, nilawayGate},
 		gate{Gate{"dependencies", "dependencies", "Dependencies", "go.mod and go.sum are as go mod tidy writes them, and the code calls no function with a known vulnerability."}, dependenciesGate},

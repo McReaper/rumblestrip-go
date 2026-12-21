@@ -91,7 +91,7 @@ jobs:
           rumblestrip-vet-linux Rumblestrip analyzers (Linux)
           golangci-lint-windows Lint (Windows)
           rumblestrip-vet-windows Rumblestrip analyzers (Windows)
-          archtest Architecture
+          go-arch-lint Architecture
           sweep Sweep
           deadcode Dead code
           nilaway Nil safety

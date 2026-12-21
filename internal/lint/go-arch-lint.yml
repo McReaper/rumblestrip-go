@@ -1,0 +1,36 @@
+# Rumblestrip's layout, as go-arch-lint reads it (criteria E1, E2 and E7):
+#
+#   cmd/<app>                          wiring only
+#   internal/<m>                       the module's contract
+#   internal/<m>/internal/domain       pure: the standard library and pkg/ only
+#   internal/<m>/internal/infra        I/O adapters
+#   internal/<m>/internal/<feature>    a vertical slice
+#   internal/platform/<p>              the shared kernel, which knows no module
+#   pkg/<lib>                          libraries
+#
+# The compiler already keeps other modules out of a module's internal
+# directory: these rules add what it can't see. A Go file in no component is
+# outside the layout. Tests may reach anything.
+version: 3
+workdir: .
+allow:
+  depOnAnyVendor: false
+  deepScan: false
+excludeFiles:
+  - "_test\\.go$"
+components:
+  command: { in: cmd/** }
+  platform: { in: internal/platform/** }
+  contract: { in: internal/* }
+  domain: { in: internal/*/internal/domain/** }
+  infra: { in: internal/*/internal/infra/** }
+  slice: { in: internal/*/internal/*/** }
+  library: { in: pkg/** }
+deps:
+  command: { anyProjectDeps: true, anyVendorDeps: true }
+  contract: { anyProjectDeps: true, anyVendorDeps: true }
+  infra: { anyProjectDeps: true, anyVendorDeps: true }
+  library: { anyProjectDeps: true, anyVendorDeps: true }
+  domain: { mayDependOn: [domain, library] }
+  slice: { mayDependOn: [contract, domain, platform, library], anyVendorDeps: true }
+  platform: { mayDependOn: [platform, library], anyVendorDeps: true }

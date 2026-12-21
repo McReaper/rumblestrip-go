@@ -36,7 +36,7 @@ func TestCIRunsEachGateOfCheckInAJobOfItsOwn(t *testing.T) {
 func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 	dir := changeOf(t, caseNamed(t, "m5-only-tests"))
 	summaryDir := t.TempDir()
-	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--only", "sweep,archtest", "--github", "--summary", summaryDir)
+	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--only", "sweep,go-arch-lint", "--github", "--summary", summaryDir)
 	if code != 1 {
 		t.Fatalf("exit %d\n%s", code, out)
 	}
@@ -45,14 +45,14 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 		t.Errorf("the log lacks the annotation or the agent's lines:\n%s", out)
 	}
 	for file, want := range map[string]string{
-		"sweep.row":    "Sweep\tNo code only tests reach, no name exported for its own package, no log message written twice.\n",
-		"archtest.row": "Architecture\tEach module reaches the others through their contract only.\n",
+		"sweep.row":        "Sweep\tNo code only tests reach, no name exported for its own package, no log message written twice.\n",
+		"go-arch-lint.row": "Architecture\tEach module reaches the others through their contract only.\n",
 	} {
 		if got := readFile(t, filepath.Join(summaryDir, file)); got != want {
 			t.Errorf("%s = %q, want %q", file, got, want)
 		}
 	}
-	if _, err := os.Stat(filepath.Join(summaryDir, "archtest.md")); err == nil {
+	if _, err := os.Stat(filepath.Join(summaryDir, "go-arch-lint.md")); err == nil {
 		t.Error("a gate that passed has a section of the summary")
 	}
 	got, err := os.ReadFile(filepath.Join(summaryDir, "sweep.md"))

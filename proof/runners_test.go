@@ -21,7 +21,7 @@ func caseTools() map[string]caseTool {
 		guardTool:    {"guard", true},
 		reviewTool:   {"review", true},
 		psTool:       {"psscriptanalyzer", true},
-		archTool:     {"archtest", true},
+		archTool:     {"go-arch-lint", true},
 		sweepTool:    {"sweep", true},
 		docsTool:     {"docs", true},
 		"mutesting/": {"mutate", true},

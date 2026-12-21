@@ -8,7 +8,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `cmd/rumblestrip-vet`: the analyzers' multichecker.
 - `internal/<command>/`: each command's logic, in the package named after it. The exceptions are `pretool` (`hook pre-tool`), `staledocs` (`docs`) and `initrepo` (`init`).
 - `internal/analyzers/`: Rumblestrip's analyzers. `layout` says which part of an app a package is.
-- `internal/lint/`: the golangci-lint and gitleaks configs apps run. An app never uses its own.
+- `internal/lint/`: the golangci-lint, go-arch-lint and gitleaks configs apps run. An app never uses its own.
 - `internal/initrepo/files/`: the files `rumblestrip init` writes into an app.
 - `internal/platform/`: git, GitHub and the tools, each started in one place.
 - `.github/workflows/rumblestrip-*.yml`: the checks an app's CI calls. Their header comments say how they run.
