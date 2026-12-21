@@ -15,8 +15,10 @@ name: rumblestrip-check
 # can't post that status itself. Merge lands the pull request once both
 # hold. Check and Merge rewrite the comment's status line as it moves on.
 #
-# Rumblestrip it installs is the commit this workflow runs at, read from the
-# job's OIDC token, so the pin Dependabot moves is the only one.
+# Rumblestrip is the commit this workflow runs at, read from the job's OIDC
+# token, so the pin Dependabot moves is the only one. Each gate runs in
+# Rumblestrip's image for that commit, which carries rumblestrip and every
+# tool at the versions its tools.txt pins: a gate's job installs nothing.
 #
 # The caller runs it on pull_request (opened, synchronize, reopened, and
 # edited when the title or the base changed); the owner's approval re-runs
@@ -96,6 +98,11 @@ jobs:
     needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    # The image the agent's machine runs too, so both judge alike. As root:
+    # the runner owns the workspace the job's steps write to.
+    container:
+      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
+      options: --user root
     permissions:
       contents: read
     strategy:
@@ -149,44 +156,6 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - if: steps.runs.outputs.runs == 'true'
-        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
-        with:
-          go-version-file: go.mod
-          cache: false
-      - name: Install Rumblestrip and the tool of this gate
-        if: steps.runs.outputs.runs == 'true'
-        env:
-          GOTOOLCHAIN: auto # a tool may need a newer Go than the app; it builds a separate binary
-          RUMBLESTRIP_VERSION: ${{ needs.version.outputs.rumblestrip }}
-          GATE: ${{ matrix.gate.id }}
-        run: |
-          set -eu
-          go install "github.com/McReaper/rumblestrip-go/cmd/rumblestrip@$RUMBLESTRIP_VERSION"
-          dir=$(go mod download -json "github.com/McReaper/rumblestrip-go@$RUMBLESTRIP_VERSION" | jq -r .Dir)
-          version() { awk -v name="$1" '$1 == name {print $2}' "$dir/tools.txt"; }
-          install() { grep "^$1@" "$dir/tools.txt" | xargs -n1 go install; }
-          case $GATE in
-            golangci-lint-*) install github.com/golangci/golangci-lint/v2/cmd/golangci-lint ;;
-            deadcode) install golang.org/x/tools/cmd/deadcode ;;
-            nilaway) install go.uber.org/nilaway/cmd/nilaway ;;
-            dependencies) install golang.org/x/vuln/cmd/govulncheck ;;
-            guard) install golang.org/x/exp/cmd/apidiff ;;
-            actionlint) install github.com/rhysd/actionlint/cmd/actionlint ;;
-            gitleaks) install github.com/zricethezav/gitleaks/v8 ;;
-            mutate) install github.com/avito-tech/go-mutesting/cmd/go-mutesting ;;
-            zizmor)
-              python3 -m pip install --user "zizmor==$(version zizmor)"
-              echo "$HOME/.local/bin" >> "$GITHUB_PATH" ;;
-            psscriptanalyzer)
-              pwsh -NoProfile -Command "Install-Module PSScriptAnalyzer -RequiredVersion $(version PSScriptAnalyzer) -Scope CurrentUser -Force" ;;
-            shellcheck)
-              v=$(version shellcheck)
-              curl -fsSL -o "$RUNNER_TEMP/shellcheck.tar.xz" "https://github.com/koalaman/shellcheck/releases/download/v$v/shellcheck-v$v.linux.x86_64.tar.xz"
-              echo "8c3be12b05d5c177a04c29e3c78ce89ac86f1595681cab149b65b97c4e227198  $RUNNER_TEMP/shellcheck.tar.xz" | sha256sum -c -
-              tar -xJf "$RUNNER_TEMP/shellcheck.tar.xz" -C "$RUNNER_TEMP"
-              sudo mv "$RUNNER_TEMP/shellcheck-v$v/shellcheck" /usr/local/bin/ ;;
-          esac
       - name: Run the gate
         if: steps.runs.outputs.runs == 'true'
         env:
@@ -194,6 +163,13 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           TITLE: ${{ github.event.pull_request.title }}
         run: |
+          # The app's own Go, as its toolchain line names it: the image's may
+          # be newer, and govulncheck judges the standard library of the Go
+          # that runs.
+          toolchain=$(go mod edit -json | jq -r '.Toolchain // empty')
+          if [ -n "$toolchain" ]; then
+            export GOTOOLCHAIN="$toolchain"
+          fi
           summary="$RUNNER_TEMP/rumblestrip-summary"
           mkdir -p "$summary"
           case $GATE in

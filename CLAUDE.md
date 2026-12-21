@@ -16,7 +16,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `template/`: the app template, its own module. Every proof starts from it, and it passes every gate.
 - `proof/`: runs every tool on the template and on each case. It also checks `docs/rules.md` against the cases and `tools.txt`.
 - `proof/cases/<case>/`: one violation, and the findings it must produce, in `want.txt` (`proof/doc.go` gives the format).
-- `tools.txt` and `Dockerfile`: every tool's pinned version, and the image that carries them. A push to main publishes the image as `sha-<commit>`.
+- `tools.txt` and `Dockerfile`: every tool's pinned version, and the image that carries them. A push to main publishes the image as `sha-<commit>`, which an app's gates and the plugin run.
 
 ## Rules
 

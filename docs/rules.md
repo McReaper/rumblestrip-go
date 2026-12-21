@@ -40,9 +40,9 @@ Rumblestrip ships every rule, pinned by version, and an app never carries its ow
 - `cmd/rumblestrip-vet`, Rumblestrip's own analyzers;
 - `internal/lint/gitleaks.toml`, the secret rules;
 - `rumblestrip guard` and archtest;
-- `tools.txt`, which pins every tool's version. Rumblestrip's image carries exactly those versions.
+- `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate. It runs the same way on the agent's machine and in CI, where each gate is a job of its own. Proof: `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`.
+`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. Proof: `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestEachGateRunsInTheImageOfItsCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 

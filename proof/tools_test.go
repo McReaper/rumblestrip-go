@@ -24,14 +24,14 @@ type tool struct {
 }
 
 var standalone = []tool{
-	{"actionlint/", caseTool{"actionlint", "github.com/rhysd/actionlint/cmd/actionlint", true}, actionlintFindings},
-	{"deadcode/", caseTool{"deadcode", "golang.org/x/tools/cmd/deadcode", true}, deadcodeFindings},
-	{"gitleaks/", caseTool{"gitleaks", "github.com/zricethezav/gitleaks/v8", true}, gitleaksFindings},
-	{"gomod/", caseTool{"dependencies", "", true}, tidyFindings},
-	{"govulncheck/", caseTool{"dependencies", "golang.org/x/vuln/cmd/govulncheck", true}, govulnFindings},
-	{"nilaway/", caseTool{"nilaway", "go.uber.org/nilaway/cmd/nilaway", true}, nilawayFindings},
-	{"shellcheck/", caseTool{"shellcheck", "shellcheck", true}, shellcheckFindings},
-	{"zizmor/", caseTool{"zizmor", "zizmor", true}, zizmorFindings},
+	{"actionlint/", caseTool{"actionlint", true}, actionlintFindings},
+	{"deadcode/", caseTool{"deadcode", true}, deadcodeFindings},
+	{"gitleaks/", caseTool{"gitleaks", true}, gitleaksFindings},
+	{"gomod/", caseTool{"dependencies", true}, tidyFindings},
+	{"govulncheck/", caseTool{"dependencies", true}, govulnFindings},
+	{"nilaway/", caseTool{"nilaway", true}, nilawayFindings},
+	{"shellcheck/", caseTool{"shellcheck", true}, shellcheckFindings},
+	{"zizmor/", caseTool{"zizmor", true}, zizmorFindings},
 }
 
 func TestStandaloneToolsFindNothingInTheCleanTrial(t *testing.T) {

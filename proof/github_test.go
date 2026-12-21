@@ -128,3 +128,47 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 		t.Errorf("err %v\n%s", err, out)
 	}
 }
+
+// WHY: a gate's job runs in Rumblestrip's image for the commit the workflow
+// runs at, as the agent's machine does: the same rumblestrip and tools, at
+// the versions tools.txt pins, and nothing installed on the way.
+func TestEachGateRunsInTheImageOfItsCommit(t *testing.T) {
+	data, err := os.ReadFile(checkWorkflow)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, job, ok := strings.Cut(string(data), "\n  gate:\n")
+	if !ok {
+		t.Fatal("rumblestrip-check.yml has no gate job")
+	}
+	if next := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(job); next != nil {
+		job = job[:next[0]]
+	}
+	if !strings.Contains(job, "      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}\n") {
+		t.Errorf("the gate job runs in no image of the version job's commit:\n%s", job)
+	}
+	for _, install := range []string{"go install", "setup-go", "pip install", "Install-Module", "curl "} {
+		if strings.Contains(job, install) {
+			t.Errorf("the gate job installs something: %q", install)
+		}
+	}
+}
+
+// WHY: the image's Go may be newer than the app's toolchain line, and
+// govulncheck judges the standard library of the Go that runs: a gate runs
+// the app's own.
+func TestEachGateJudgesWithTheAppsOwnGo(t *testing.T) {
+	step := stepRun(t, checkWorkflow, "Run the gate")
+	fake := `go() { echo "$GOMOD_JSON"; }
+rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
+`
+	for json, want := range map[string]string{
+		`{"Go":"1.26.0","Toolchain":"go1.26.11"}`: "GOTOOLCHAIN=go1.26.11",
+		`{"Go":"1.26.0"}`:                         "GOTOOLCHAIN=unset",
+	} {
+		out, code, log := runStep(t, fake+step, "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t", "GOTOOLCHAIN=")
+		if code != 0 || strings.TrimSpace(log) != want {
+			t.Errorf("go.mod %s: exit %d, ran %q, want %q\n%s", json, code, strings.TrimSpace(log), want, out)
+		}
+	}
+}
