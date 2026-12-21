@@ -1,0 +1,39 @@
+// Package files holds the file plumbing Rumblestrip's packages share: a
+// temporary file for a tool to read, and a path relative to a root.
+package files
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// WriteTemp writes data to a new temporary file named after pattern, as
+// os.CreateTemp names it, and returns its path. The caller removes it.
+func WriteTemp(pattern string, data []byte) (string, error) {
+	f, err := os.CreateTemp("", pattern)
+	if err != nil {
+		return "", fmt.Errorf("write a temporary file: %w", err)
+	}
+	_, werr := f.Write(data)
+	if err := errors.Join(werr, f.Close()); err != nil {
+		return "", errors.Join(fmt.Errorf("write %s: %w", f.Name(), err), os.Remove(f.Name()))
+	}
+	return f.Name(), nil
+}
+
+// Rel returns path relative to root, slash-separated, and whether path lies
+// inside root.
+func Rel(root, path string) (string, bool) {
+	rel, err := filepath.Rel(root, path)
+	if err != nil {
+		return "", false
+	}
+	rel = filepath.ToSlash(rel)
+	if rel == ".." || strings.HasPrefix(rel, "../") {
+		return "", false
+	}
+	return rel, true
+}

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 )
 
 // Tool is what the agent is about to do, as Claude Code's PreToolUse hook
@@ -106,15 +108,14 @@ func push(args []string) Refusal {
 // Rumblestrip's settings, the agent's settings. A change to AGENTS.md or an ADR
 // goes through a pull request the owner approves, so those stay editable.
 func edit(dir, file string) Refusal {
-	rel := file
+	rel := filepath.ToSlash(file)
 	if filepath.IsAbs(file) && dir != "" {
-		r, err := filepath.Rel(dir, file)
-		if err != nil || strings.HasPrefix(r, "..") {
+		r, ok := files.Rel(dir, file)
+		if !ok {
 			return ""
 		}
 		rel = r
 	}
-	rel = filepath.ToSlash(rel)
 	for _, p := range []string{".github/", ".rumblestrip/", ".claude/"} {
 		if strings.HasPrefix(rel, p) {
 			return Refusal("T2: " + p + " is what runs the checks or configures the agent, the owner's to change: say in your report what should change there and why")

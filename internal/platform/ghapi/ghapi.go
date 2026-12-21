@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -38,16 +39,12 @@ func (GH) Call(ctx context.Context, r Request) (out []byte, err error) {
 		argv = append(argv, "-H", "X-GitHub-Api-Version: "+r.Version)
 	}
 	if r.Body != nil {
-		f, err := os.CreateTemp("", "rumblestrip-api-*.json")
+		body, err := files.WriteTemp("rumblestrip-api-*.json", r.Body)
 		if err != nil {
 			return nil, fmt.Errorf("gh api: %w", err)
 		}
-		defer func() { err = errors.Join(err, os.Remove(f.Name())) }()
-		_, werr := f.Write(r.Body)
-		if err := errors.Join(werr, f.Close()); err != nil {
-			return nil, fmt.Errorf("gh api: %w", err)
-		}
-		argv = append(argv, "--input", f.Name())
+		defer func() { err = errors.Join(err, os.Remove(body)) }()
+		argv = append(argv, "--input", body)
 	}
 	res, err := run.Command(ctx, ".", argv...)
 	if err != nil {

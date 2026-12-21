@@ -10,7 +10,7 @@ notes keeps short notes for people and agents, served as MCP tools (`notes mcp`)
 - `internal/notes/internal/domain/`: the rules, pure: no I/O, no clock, no log.
 - `internal/notes/internal/<operation>/`: a folder for each operation, a vertical slice, like `internal/notes/internal/add/`: its `Args`, its `Op` (name, description for agents, effect, example) and its tests. Slices don't import each other.
 - `internal/notes/internal/infra/`: files and other I/O, behind the interfaces the slices declare.
-- `internal/platform/`: what every module shares, like the op binding and the journal. It knows no module.
+- `internal/platform/`: what every module shares, like the op binding and the journal. It knows no module. It also holds the plumbing, like writing a file safely or calling the OS: look there before writing a helper, and add a new one there.
 - `pkg/slug/`: a library other programs may import: its exported API is a contract.
 
 Rumblestrip's commands and the rules no check explains come with its Claude Code plugin, `rumblestrip`, which the repository's Claude Code settings, written by `rumblestrip init`, turn on.
