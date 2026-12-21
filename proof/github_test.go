@@ -129,29 +129,38 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 	}
 }
 
-// WHY: a gate's job runs in Rumblestrip's image for the commit the workflow
-// runs at, as the agent's machine does: the same rumblestrip and tools, at
-// the versions tools.txt pins, and nothing installed on the way.
-func TestEachGateRunsInTheImageOfItsCommit(t *testing.T) {
+// WHY: a gate's job, and the review sheet's, run in Rumblestrip's image
+// for the commit the workflow runs at, as the agent's machine does: the
+// same rumblestrip and tools, at the versions tools.txt pins, and nothing
+// installed on the way.
+func TestTheGatesAndTheReviewSheetRunInTheImageOfTheirCommit(t *testing.T) {
 	data, err := os.ReadFile(checkWorkflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, job, ok := strings.Cut(string(data), "\n  gate:\n")
+	for _, name := range []string{"gate", "review"} {
+		job := jobOf(t, string(data), name)
+		if !strings.Contains(job, "      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}\n") {
+			t.Errorf("the %s job runs in no image of the version job's commit:\n%s", name, job)
+		}
+		for _, install := range []string{"go install", "setup-go", "pip install", "Install-Module", "curl "} {
+			if strings.Contains(job, install) {
+				t.Errorf("the %s job installs something: %q", name, install)
+			}
+		}
+	}
+}
+
+func jobOf(t *testing.T, workflow, name string) string {
+	t.Helper()
+	_, job, ok := strings.Cut(workflow, "\n  "+name+":\n")
 	if !ok {
-		t.Fatal("rumblestrip-check.yml has no gate job")
+		t.Fatalf("rumblestrip-check.yml has no %s job", name)
 	}
 	if next := regexp.MustCompile(`\n  [a-z-]+:\n`).FindStringIndex(job); next != nil {
 		job = job[:next[0]]
 	}
-	if !strings.Contains(job, "      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}\n") {
-		t.Errorf("the gate job runs in no image of the version job's commit:\n%s", job)
-	}
-	for _, install := range []string{"go install", "setup-go", "pip install", "Install-Module", "curl "} {
-		if strings.Contains(job, install) {
-			t.Errorf("the gate job installs something: %q", install)
-		}
-	}
+	return job
 }
 
 // WHY: the image's Go may be newer than the app's toolchain line, and
@@ -169,6 +178,22 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 		out, code, log := runStep(t, fake+step, "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t", "GOTOOLCHAIN=")
 		if code != 0 || strings.TrimSpace(log) != want {
 			t.Errorf("go.mod %s: exit %d, ran %q, want %q\n%s", json, code, strings.TrimSpace(log), want, out)
+		}
+	}
+}
+
+// WHY: the sheet's footer names the Rumblestrip that wrote it: a release by
+// its tag, a commit no release tags by its short id.
+func TestTheSheetNamesRumblestripsReleaseOrItsShortCommit(t *testing.T) {
+	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
+	fake := `go() { printf '{"Version":"%s"}\n' "$MODULE_VERSION"; }
+`
+	for version, want := range map[string]string{
+		"v0.9.0":                               "release=v0.9.0",
+		"v0.8.3-0.20261218222451-416e8058be62": "release=416e805",
+	} {
+		if got, code := stepOutput(t, fake+step, "MODULE_VERSION="+version, "RUMBLESTRIP_VERSION=x"); code != 0 || got != want {
+			t.Errorf("%s: exit %d, %q, want %q", version, code, got, want)
 		}
 	}
 }

@@ -57,7 +57,7 @@ RUN --mount=type=cache,target=/root/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
     grep -v '^#' /pins/tools.txt | grep @ | CGO_ENABLED=0 GOBIN=/out xargs -n1 go install
 
-# zizmor and shellcheck, at the versions tools.txt pins.
+# zizmor, shellcheck and gh, at the versions tools.txt pins.
 FROM fetch AS bintools
 WORKDIR /tmp/bintools
 RUN --mount=type=secret,id=github_token,required=false \
@@ -72,7 +72,10 @@ RUN --mount=type=secret,id=github_token,required=false \
     test -x /out/zizmor; \
     v=$(version shellcheck); \
     release-asset koalaman/shellcheck "v$v" "shellcheck-v$v.linux.x86_64.tar.xz"; \
-    tar -xJf "shellcheck-v$v.linux.x86_64.tar.xz" --strip-components=1 -C /out "shellcheck-v$v/shellcheck"
+    tar -xJf "shellcheck-v$v.linux.x86_64.tar.xz" --strip-components=1 -C /out "shellcheck-v$v/shellcheck"; \
+    v=$(version gh); \
+    release-asset cli/cli "v$v" "gh_${v}_linux_amd64.tar.gz"; \
+    tar -xzf "gh_${v}_linux_amd64.tar.gz" --strip-components=2 -C /out "gh_${v}_linux_amd64/bin/gh"
 
 # PowerShell, and the PSScriptAnalyzer tools.txt pins.
 FROM fetch AS pwsh
@@ -140,6 +143,7 @@ RUN export HOME=/tmp/smoke GOCACHE=/tmp/smoke/go-build GOLANGCI_LINT_CACHE=/tmp/
     && golangci-lint version \
     && zizmor --version \
     && shellcheck --version \
+    && gh --version \
     && pwsh -NoLogo -NoProfile -NonInteractive -Command "Import-Module PSScriptAnalyzer; (Get-Module PSScriptAnalyzer).Version.ToString()" \
     && rm -rf /tmp/smoke
 LABEL org.opencontainers.image.source=https://github.com/McReaper/rumblestrip-go \
