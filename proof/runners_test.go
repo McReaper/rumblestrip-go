@@ -2,7 +2,6 @@ package proof_test
 
 import (
 	"os"
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -62,8 +61,8 @@ func TestEveryCaseToolRunsInAnAppsCI(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobs := map[string]bool{"review": strings.Contains(string(data), "\n  review:\n")}
-	for _, m := range regexp.MustCompile(`(?m)^          - \{ id: ([a-z0-9-]+),`).FindAllStringSubmatch(string(data), -1) {
-		jobs[m[1]] = true
+	for _, g := range plannedGateJobs(t, "false", "internal/notes/notes.go") {
+		jobs[g.ID] = true
 	}
 	for prefix, tl := range caseTools() {
 		if !jobs[tl.gate] {

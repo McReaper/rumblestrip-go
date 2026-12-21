@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts when an agent writes the code, what checks it, and the proof that the check fires. A proof is either a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts when an agent writes the code, what checks it, and the proof that the check fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -111,8 +111,8 @@ Drift (C1): the owner can't read what the agent writes.
 - **The owner reads the spec and a short sheet, not the diff.**
   - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's.
   - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
-- **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it.
-  - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`.
+- **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
+  - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
 - **A run says what failed without its log.**
   - Check's summary lists each failing gate, what it found and whose it is to fix. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
@@ -137,7 +137,7 @@ Drift: hollow tests, written to pass or changed to pass.
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
-  - `rumblestrip spec` runs each scenario alone. Then it runs it again once for each value its `Then` steps expect, with that value altered, and that run must fail.
+  - `rumblestrip spec` runs each scenario alone. Then it runs it again once per value its `Then` steps expect, that value altered, and that run must fail.
   - Proof: `spec-proof`, `spec-untested`, `TestSpecReportsEveryCase`.
 - **The spec runs what a change adds.**
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
@@ -224,7 +224,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line stays on a supported Go, the newest one the pinned golangci-lint supports (ADR 1).
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
-- A bot's update runs only the tests, the spec and the Dependencies gate, with no comment. What it changes of the owner's still waits for them.
+- A bot's update runs only the tests, the spec and Dependencies, with no comment. What it changes of the owner's still waits for them.
 
 Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner`. Left to review: every new module.
 
