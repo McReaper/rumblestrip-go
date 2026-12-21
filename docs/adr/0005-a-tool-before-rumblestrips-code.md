@@ -13,7 +13,7 @@ Rumblestrip writes a check in Go only when no tool it already runs can hold the 
 
 | Rule | Tool | Result |
 | --- | --- | --- |
-| A function copied from another module | dupl at 35 tokens | Holds it |
+| A function copied | dupl at 35 tokens | Holds a copy inside one package: golangci-lint runs it one package at a time. For a domain rule copied outside the domain, sweep runs dupl's engine over the whole module |
 | Keys, certificates and env files committed | a gitleaks path rule | Holds it |
 | `t.Skip`, `testing.Short` | forbidigo | Holds it |
 | Mutation on changed lines | gremlins | Rejected: it only swaps operators. A statement or a branch no test notices, which go-mutesting removes, is out of its reach (ADR 4) |

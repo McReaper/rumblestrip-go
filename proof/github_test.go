@@ -45,7 +45,7 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 		t.Errorf("the log lacks the annotation or the agent's lines:\n%s", out)
 	}
 	for file, want := range map[string]string{
-		"sweep.row":        "Sweep\tNo code only tests reach, no name exported for its own package, no log message written twice.\n",
+		"sweep.row":        "Sweep\tNo code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain.\n",
 		"go-arch-lint.row": "Architecture\tEach module reaches the others through their contract only.\n",
 	} {
 		if got := readFile(t, filepath.Join(summaryDir, file)); got != want {
@@ -60,7 +60,7 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := regexp.MustCompile("(?m)^\\| `internal/[^`]+\\.go:\\d+` \\| \\S+ is reached by tests only.* \\|$")
-	if want := "### ❌ Sweep\n\nIt wants: no code only tests reach, no name exported for its own package, no log message written twice. It found 2 problems, for the agent to fix:\n\n| Where | What |\n| --- | --- |\n"; !strings.HasPrefix(string(got), want) {
+	if want := "### ❌ Sweep\n\nIt wants: no code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain. It found 2 problems, for the agent to fix:\n\n| Where | What |\n| --- | --- |\n"; !strings.HasPrefix(string(got), want) {
 		t.Errorf("the summary lacks %q:\n%s", want, got)
 	}
 	if !row.Match(got) {
