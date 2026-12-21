@@ -175,6 +175,8 @@ linters:
           msg: "T2: a skipped test proves nothing: make it pass, or delete it"
         - pattern: ^testing\.Short$
           msg: "T2: a test that skips itself in short mode proves nothing: make it fast, or move the slow part out"
+        - pattern: ^context\.(Background|TODO)$
+          msg: "M11: a new root context cuts the caller's cancellation and deadline: take the caller's ctx"
     testpackage:
       # Its default skips export_test.go and internal_test.go: a door to any
       # package's internals, open to every test.
@@ -249,3 +251,8 @@ linters:
       - path: (^|/)internal/platform/
         linters: [forbidigo]
         text: "^use of `(panic|recover)`"
+      # Only main starts a root context. A test takes t.Context(), which
+      # usetesting checks.
+      - path: (^|/)cmd/|_test\.go$
+        linters: [forbidigo]
+        text: "^use of `context\\.(Background|TODO)`"
