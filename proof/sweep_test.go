@@ -2,7 +2,11 @@ package proof_test
 
 import (
 	"encoding/json"
+	"regexp"
+	"strconv"
 	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/sweep"
 )
 
 const sweepTool = "sweep/"
@@ -27,4 +31,17 @@ func TestSweepFindsNothingInTheCleanTrial(t *testing.T) {
 
 func TestSweepReportsEveryCase(t *testing.T) {
 	proveCases(t, sweepTool, sweepFindings)
+}
+
+// WHY: a domain rule copied outside the domain is a copy by the measure
+// golangci-lint's dupl applies inside a package, so both agree on what a
+// copy is.
+func TestSweepCallsACopyWhatDuplDoes(t *testing.T) {
+	want := regexp.MustCompile(`(?m)^    dupl:\n      threshold: (\d+)$`).FindStringSubmatch(readFile(t, "../internal/lint/golangci.yml"))
+	if want == nil {
+		t.Fatal("golangci.yml gives dupl no threshold")
+	}
+	if got := strconv.Itoa(sweep.CopyThreshold); got != want[1] {
+		t.Errorf("sweep calls %s syntax units a copy, dupl %s", got, want[1])
+	}
 }

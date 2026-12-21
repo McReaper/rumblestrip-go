@@ -1,8 +1,9 @@
 // Package sweep checks what only the whole module shows: code only tests
 // reach (criterion M5, where deadcode never reports a method), exported
 // names their own package alone uses (M5), log messages written in two
-// places (M7, the unique EventId of .NET). A function written twice (M4) is
-// dupl's, in golangci-lint.
+// places (M7, the unique EventId of .NET), and a rule of the domain copied
+// outside it (M4), which golangci-lint's dupl, one package at a time, never
+// sees.
 package sweep
 
 import (
@@ -38,10 +39,15 @@ func Check(dir string) ([]Finding, error) {
 	if n := packages.PrintErrors(pkgs); n > 0 {
 		return nil, fmt.Errorf("load packages: %d errors", n)
 	}
+	copies, err := domainCopies(dir, pkgs)
+	if err != nil {
+		return nil, err
+	}
 	m := newModel(pkgs)
 	out := m.onlyTests()
 	out = append(out, m.overExported()...)
-	return append(out, m.duplicateMessages()...), nil
+	out = append(out, m.duplicateMessages()...)
+	return append(out, copies...), nil
 }
 
 type use struct {

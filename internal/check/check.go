@@ -163,7 +163,7 @@ func gates(o Options) []gate {
 	gs := perSystem(o, "./...")
 	gs = append(gs,
 		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only."}, archGate},
-		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice."}, sweepGate},
+		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain."}, sweepGate},
 		gate{Gate{"deadcode", "deadcode", "Dead code", "No function the program never calls."}, deadcodeGate},
 		gate{Gate{"nilaway", "nilaway", "Nil safety", "No nil value reaches a place that uses it."}, nilawayGate},
 		gate{Gate{"dependencies", "dependencies", "Dependencies", "go.mod and go.sum are as go mod tidy writes them, and the code calls no function with a known vulnerability."}, dependenciesGate},

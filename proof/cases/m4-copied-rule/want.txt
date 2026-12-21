@@ -1,5 +1,6 @@
-# M4: a ten-line rule copied whole from one operation to another (a crash test copied list's limit check into
-# search). dupl at 35 tokens reports each copy against the other; rumblestrip sweep's own copy rule is gone for it.
+# M4: a ten-line rule copied whole inside one package (a crash test copied list's limit check into search). dupl at
+# 35 tokens reports each copy against the other. golangci-lint runs dupl one package at a time: across packages, see
+# m4-domain-copy.
 # Nothing calls the two functions either: rumblestrip sweep reports them as only-tests too.
 golangci/dupl internal/notes/internal/copycase/limit.go:7 lines are duplicate of `.*limit\.go:18-
 golangci/dupl internal/notes/internal/copycase/limit.go:18 lines are duplicate of `.*limit\.go:7-

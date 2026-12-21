@@ -134,7 +134,7 @@ Drift: hollow tests, written to pass or changed to pass.
 - **Mutation runs on changed lines.**
   - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds, and the gate fails under a score of 0.8.
   - The threshold is the template's score. Its living mutants change nothing a test could see.
-  - Mutants that only drop an `if err != nil` return are listed apart, because the compiler and errcheck already refuse a dropped error (ADR 4).
+  - Mutants that only drop an `if err != nil` return are listed apart (ADR 4).
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
@@ -195,10 +195,11 @@ Proof: `m3-consistency`.
 
 ## M4: one home per rule (partial)
 
-- dupl catches copies of 35 tokens or more, in production code.
+- dupl catches copies of 35 tokens or more inside a package, in production code.
+- `rumblestrip sweep` refuses a domain rule copied outside the domain, running dupl's engine across packages. Slices may share code.
 - Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/windows` and `x/sys/unix`.
 
-Proof: `m4-duplication`, `m4-copied-rule`, `m4-plumbing`. Left to review: a rule rewritten another way.
+Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left to review: a rule rewritten another way.
 
 ## M5: minimality (partial)
 
@@ -225,7 +226,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 
 - govulncheck, on the vulnerabilities the code calls.
 - `go mod tidy -diff`, on each line tidy would change.
-- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line stays on a supported Go, the newest one the pinned golangci-lint supports (ADR 1).
+- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
 - A bot's update runs only the tests, the spec and Dependencies, with no comment. What it changes of the owner's still waits for them.
