@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
-	"github.com/McReaper/rumblestrip-go/internal/archtest"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/lint"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -84,28 +83,17 @@ func diagnostics(dir string, act *checker.Action) []string {
 	return lines
 }
 
-// WHY: archtest and sweep both list what they find with a file, a line, a
-// rule and a message; one gate prints either.
-func listGate[T any](check func(string) ([]T, error), line func(T) (at, string)) func(context.Context, Options) Result {
-	return func(_ context.Context, o Options) Result {
-		fs, err := check(o.Dir)
-		if err != nil {
-			return failed(err)
-		}
-		lines := make([]string, 0, len(fs))
-		for _, f := range fs {
-			p, msg := line(f)
-			lines = append(lines, position(o.Dir, p, msg))
-		}
-		return found(lines)
+func sweepGate(_ context.Context, o Options) Result {
+	fs, err := sweep.Check(o.Dir)
+	if err != nil {
+		return failed(err)
 	}
+	lines := make([]string, 0, len(fs))
+	for _, f := range fs {
+		lines = append(lines, position(o.Dir, at{f.File, f.Line}, f.Rule+": "+f.Message))
+	}
+	return found(lines)
 }
-
-func archLine(v archtest.Violation) (at, string) {
-	return at{v.File, v.Line}, v.Rule + ": " + v.Message
-}
-
-func sweepLine(f sweep.Finding) (at, string) { return at{f.File, f.Line}, f.Rule + ": " + f.Message }
 
 // WHY: what is the owner's to approve never fails the check, here or in
 // CI: the review sheet's job holds the merge for it, through the owner's

@@ -34,12 +34,13 @@ Go's nested `internal/` makes importing another module's inside a compile error.
 
 ## Where the rules live
 
-Rumblestrip ships every rule, pinned by version, and an app never carries its own copy:
+Rumblestrip ships every rule, pinned by version. An app never carries its own:
 
 - `internal/lint/golangci.yml`, the golangci-lint config;
 - `cmd/rumblestrip-vet`, Rumblestrip's own analyzers;
 - `internal/lint/gitleaks.toml`, the secret rules;
-- `rumblestrip guard` and archtest;
+- `internal/lint/go-arch-lint.yml`, the layout;
+- `rumblestrip guard`;
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
 `rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. Proof: `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestTheGatesAndTheReviewSheetRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
@@ -259,7 +260,7 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
 
 ## E1, E2, E7: boundaries and structure (blocking)
 
-- archtest, a gate of `rumblestrip check`, holds the layout:
+- go-arch-lint, a gate of `rumblestrip check`, holds the layout:
   - the domain imports the standard library and `pkg/` only;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
@@ -326,7 +327,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 | Files | Checked by |
 | --- | --- |
-| Go code | golangci-lint, rumblestrip-vet, archtest, nilaway, deadcode, govulncheck, mutation, for each target system |
+| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation, for each target system |
 | Tests | testassert, testpackage, thelper, usetesting, mutation |
 | The spec | godog, `rumblestrip spec`, the guard |
 | Generated code | linted like the rest; the header is allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
