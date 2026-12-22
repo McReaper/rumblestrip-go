@@ -271,13 +271,7 @@ jobs:
           else
             sheet="$RUNNER_TEMP/sheet.md"
             review > "$sheet"
-            id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-              --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)
-            if [ -n "$id" ]; then
-              url=$(gh api "repos/$REPO/issues/comments/$id" --method PATCH -F "body=@$sheet" --jq .html_url)
-            else
-              url=$(gh api "repos/$REPO/issues/$PR/comments" --method POST -F "body=@$sheet" --jq .html_url)
-            fi
+            url=$(rumblestrip comment --repo "$REPO" --pr "$PR" --sheet "$sheet")
             review --labels | while read -r label; do
               name=${label#?}
               case $label in
@@ -303,6 +297,11 @@ jobs:
     needs: [version, gate, review]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
+    # In the image, for rumblestrip comment, which writes the comment's
+    # status lines and tries again when GitHub answers 5xx.
+    container:
+      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
+      options: --user root
     permissions:
       actions: read # the gates' results
       pull-requests: write # the stack; the comment's status line
@@ -393,14 +392,7 @@ jobs:
               if [ -f "$f" ]; then cat "$f"; fi
             done
           } >> "$GITHUB_STEP_SUMMARY"
-          id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
-            --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)
-          if [ -n "$id" ]; then
-            gh api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/comment.md"
-            STATUS="$status" awk '/^<!-- \/rumblestrip status -->$/ {skip = 0} !skip {print} /^<!-- rumblestrip status -->$/ {print ENVIRON["STATUS"]; skip = 1}' \
-              "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/restatus.md"
-            gh api "repos/$REPO/issues/comments/$id" --method PATCH -F "body=@$RUNNER_TEMP/restatus.md" > /dev/null
-          fi
+          rumblestrip comment --repo "$REPO" --pr "$PR" --status "$status"
           if [ -n "$names" ]; then
             echo "$what: $names"
             exit 1
@@ -419,10 +411,13 @@ jobs:
     # request's title and description, the bot its author, the owner its
     # co-author.
     name: Merge
-    needs: [check, review]
+    needs: [version, check, review]
     if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    container:
+      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
+      options: --user root
     concurrency:
       group: rumblestrip-merge-${{ github.event.pull_request.number }}
     permissions: {}
@@ -457,14 +452,7 @@ jobs:
           set -eu
           api() { gh api -H "X-GitHub-Api-Version: 2026-03-10" "$@"; }
           restatus() {
-            id=$(api "repos/$REPO/issues/$PR/comments" --paginate \
-              --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)
-            if [ -n "$id" ]; then
-              api "repos/$REPO/issues/comments/$id" --jq .body > "$RUNNER_TEMP/comment.md"
-              STATUS="$1" awk '/^<!-- \/rumblestrip status -->$/ {skip = 0} !skip {print} /^<!-- rumblestrip status -->$/ {print ENVIRON["STATUS"]; skip = 1}' \
-                "$RUNNER_TEMP/comment.md" > "$RUNNER_TEMP/restatus.md"
-              api "repos/$REPO/issues/comments/$id" --method PATCH -F "body=@$RUNNER_TEMP/restatus.md" > /dev/null
-            fi
+            rumblestrip comment --repo "$REPO" --pr "$PR" --status "$1"
             echo "$1"
           }
           state=$(api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.merged) \(.head.sha)"')

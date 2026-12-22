@@ -122,16 +122,16 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 	}
 }
 
-// WHY: a gate's job, and the review sheet's, run in Rumblestrip's image
-// for the commit the workflow runs at, as the agent's machine does: the
-// same rumblestrip and tools, at the versions tools.txt pins, and nothing
-// installed on the way.
-func TestTheGatesAndTheReviewSheetRunInTheImageOfTheirCommit(t *testing.T) {
+// WHY: a gate's job, the review sheet's, the check's and the merge's run
+// in Rumblestrip's image for the commit the workflow runs at, as the
+// agent's machine does: the same rumblestrip and tools, at the versions
+// tools.txt pins, and nothing installed on the way.
+func TestRumblestripsJobsRunInTheImageOfTheirCommit(t *testing.T) {
 	data, err := os.ReadFile(checkWorkflow)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"gate", "review"} {
+	for _, name := range []string{"gate", "review", "check", "merge"} {
 		job := jobOf(t, string(data), name)
 		if !strings.Contains(job, "      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}\n") {
 			t.Errorf("the %s job runs in no image of the version job's commit:\n%s", name, job)

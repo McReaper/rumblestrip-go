@@ -108,6 +108,7 @@ func TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner(t *testing.T
   case "$*" in *comments*--jq*) echo "https://x/c" ;; esac
 }
 rumblestrip() {
+  echo "rumblestrip $*" >> "$LOG"
   case "$*" in
   *--approval*) echo "$STATE" ;;
   *--labels*) echo "+human-review" ;;
@@ -125,7 +126,7 @@ rumblestrip() {
 	} {
 		out := filepath.Join(t.TempDir(), "output")
 		_, code, log := runStep(t, fake+sheet, "UPDATE="+c.update, "STATE="+c.state, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED=false", "GITHUB_OUTPUT="+out)
-		commented := strings.Contains(log, "issues/7/comments") || strings.Contains(log, "label")
+		commented := strings.Contains(log, "rumblestrip comment") || strings.Contains(log, "label")
 		if code != 0 || commented != c.comments || !strings.Contains(log, c.status) {
 			t.Errorf("update %s, approval %s: exit %d, commented %v, want %v, and %s:\n%s", c.update, c.state, code, commented, c.comments, c.status, log)
 		}
