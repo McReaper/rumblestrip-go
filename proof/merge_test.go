@@ -53,7 +53,7 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 			for file, want := range map[string]string{
 				"title":   "feat(notes): a short title is refused (#7)",
 				"message": wantMessage,
-				"comment": "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n" + c.status + "\n<!-- /rumblestrip status -->\n\n## For you\n",
+				"status":  c.status,
 			} {
 				if got := readFile(t, filepath.Join(tmp, file)); got != want {
 					t.Errorf("%s = %q, want %q", file, got, want)
@@ -73,7 +73,6 @@ const mergeFake = `gh() {
     case $a in
     commit_title=*) printf '%s' "${a#commit_title=}" > "$RUNNER_TEMP/title" ;;
     commit_message=*) printf '%s' "${a#commit_message=}" > "$RUNNER_TEMP/message" ;;
-    body=@*) cp "${a#body=@}" "$RUNNER_TEMP/comment" ;;
     esac
   done
   case "$*" in
@@ -86,9 +85,14 @@ const mergeFake = `gh() {
   *"pulls/7 --jq"*) echo "$STATE" ;;
   *users/octo*) echo "1+octo@users.noreply.github.com" ;;
   *base=feat/x*) echo "#9" ;;
-  *issues/7/comments*) echo 55 ;;
-  *"comments/55 --jq .body") printf '%s\n' "<!-- rumblestrip -->" "<!-- rumblestrip status -->" "⏳ The checks are running." "<!-- /rumblestrip status -->" "" "## For you" ;;
   esac
+}
+rumblestrip() {
+  echo "rumblestrip $*" >> "$LOG"
+  while [ $# -gt 0 ]; do
+    case $1 in --status) printf '%s' "$2" > "$RUNNER_TEMP/status"; shift ;; esac
+    shift
+  done
 }
 `
 
@@ -209,14 +213,16 @@ func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
 	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Did every gate pass?")
 	fake := `gh() {
   echo "$*" >> "$LOG"
-  for a in "$@"; do
-    case $a in body=@*) cp "${a#body=@}" "$RUNNER_TEMP/comment" ;; esac
-  done
   case "$*" in
   *runs/5/jobs*) printf '%b' "$JOBS" ;;
-  *issues/7/comments*) echo 55 ;;
-  *"comments/55 --jq .body") printf '%s\n' "<!-- rumblestrip -->" "<!-- rumblestrip status -->" "⏳ The checks are running." "<!-- /rumblestrip status -->" "" "## For you" ;;
   esac
+}
+rumblestrip() {
+  echo "rumblestrip $*" >> "$LOG"
+  while [ $# -gt 0 ]; do
+    case $1 in --status) printf '%s' "$2" > "$RUNNER_TEMP/status"; shift ;; esac
+    shift
+  done
 }
 `
 	green := `success\tRumblestrip version\thttps://x/0\nsuccess\tTests\thttps://x/1\nsuccess\tSpec\thttps://x/2\n`
@@ -261,9 +267,8 @@ func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
 			if code != c.code {
 				t.Errorf("exit %d, want %d\n%s", code, c.code, out)
 			}
-			want := "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n" + c.status + "\n<!-- /rumblestrip status -->\n\n## For you\n"
-			if got := readFile(t, filepath.Join(tmp, "comment")); got != want {
-				t.Errorf("comment = %q, want %q", got, want)
+			if got := readFile(t, filepath.Join(tmp, "status")); got != c.status {
+				t.Errorf("the comment's status = %q, want %q", got, c.status)
 			}
 			summary := readFile(t, filepath.Join(tmp, "summary.md"))
 			if !strings.HasPrefix(summary, c.status+"\n") || strings.Contains(summary, section) != (c.code == 1) {
