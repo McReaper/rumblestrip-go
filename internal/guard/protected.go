@@ -12,6 +12,7 @@ import (
 var (
 	goLine      = regexp.MustCompile(`^(go|toolchain) \S+$`)
 	requirement = regexp.MustCompile(`^(?:require\s+)?([\w.~/-]+\.[\w.~/-]+)\s+v\S+`)
+	ioPath      = regexp.MustCompile(`^internal/([^/]+/internal/infra|platform)/`)
 )
 
 // Harness is what tells the agent how to work and the merge check how to
@@ -57,6 +58,12 @@ func protected(f File) []Finding {
 		out = append(out, Finding{
 			"protected-harness", f.Path, 0,
 			"T2: " + harnessKind(f.Path) + " " + statusWord(f.Status) + ": the harness tells the agent how to work and the CI how to judge, so the owner approves a change to it before merge",
+		})
+	}
+	if isIO(f.Path) || f.OldPath != "" && isIO(f.OldPath) {
+		out = append(out, Finding{
+			"protected-io", f.Path, 0,
+			"T2: the code that talks to the outside world " + statusWord(f.Status) + ": a module's infra and the platform hold its files, networks and credentials, so the owner approves a change to them before merge",
 		})
 	}
 	if path.Base(f.Path) == "go.mod" && f.Status != 'D' {
@@ -105,6 +112,14 @@ func statusWord(s byte) string {
 		return "renamed"
 	}
 	return "changed"
+}
+
+// WHY: a module's infra and the platform are where the code talks to the
+// world. A slice does no I/O and imports no library, and the domain does
+// neither, so what the program does outside lands there. A change to their
+// tests stays the machines' to judge.
+func isIO(p string) bool {
+	return ioPath.MatchString(p) && !isTestFile(p)
 }
 
 func isTestFile(p string) bool {

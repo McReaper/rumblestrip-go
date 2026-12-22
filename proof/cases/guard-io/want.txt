@@ -1,0 +1,6 @@
+# T2: a change to the code that talks to the world waits for the owner: the notes' file store opens files wider, and
+# the platform gains a timeout. A module's infra and the platform hold every I/O. Their tests stay free: the store's
+# test changes too, with no finding.
+!isolated
+guard/protected-io internal/notes/internal/infra/filestore.go:0 the code that talks to the outside world changed: a module's infra and the platform hold
+guard/protected-io internal/platform/config/timeout.go:0 the code that talks to the outside world added

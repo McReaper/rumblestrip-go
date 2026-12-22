@@ -4,13 +4,16 @@
 #   internal/<m>                       the module's contract
 #   internal/<m>/internal/domain       pure: the standard library and pkg/ only
 #   internal/<m>/internal/infra        I/O adapters
-#   internal/<m>/internal/<feature>    a vertical slice
+#   internal/<m>/internal/<feature>    a vertical slice: no I/O, no third-party package
 #   internal/platform/<p>              the shared kernel, which knows no module
 #   pkg/<lib>                          libraries
 #
 # The compiler already keeps other modules out of a module's internal
-# directory: these rules add what it can't see. A Go file in no component is
-# outside the layout. Tests may reach anything.
+# directory: these rules add what it can't see. A slice imports no
+# third-party package: a database, an SSO or a security library talks to
+# the world, so it belongs in the infra or the platform, where a change
+# waits for the owner. A Go file in no component is outside the layout.
+# Tests may reach anything.
 version: 3
 workdir: .
 allow:
@@ -32,5 +35,5 @@ deps:
   infra: { anyProjectDeps: true, anyVendorDeps: true }
   library: { anyProjectDeps: true, anyVendorDeps: true }
   domain: { mayDependOn: [domain, library] }
-  slice: { mayDependOn: [contract, domain, platform, library], anyVendorDeps: true }
+  slice: { mayDependOn: [contract, domain, platform, library] }
   platform: { mayDependOn: [platform, library], anyVendorDeps: true }

@@ -72,7 +72,7 @@ func (f Finding) Subject() string {
 
 // NeedsApproval reports whether f is a change the owner may approve rather
 // than a rule broken: the spec, the harness, a dependency or the go line, a
-// library's API, or a change over the size.
+// library's API, the code that talks to the world, or a change over the size.
 func (f Finding) NeedsApproval() bool {
 	return strings.HasPrefix(f.Rule, "protected-") || strings.HasPrefix(f.Rule, "size-")
 }

@@ -29,3 +29,8 @@ golangci/sqlclosecheck internal/notes/internal/m11case/m11.go:121 Rows/Stmt/Name
 golangci/staticcheck internal/notes/internal/m11case/m11.go:49 SA5009: Printf format %d has arg \#1 of wrong type string
 rumblestrip-vet/goroutine internal/notes/internal/m11case/m11.go:182 M11: a goroutine started here has no owner
 golangci/forbidigo internal/notes/internal/m11case/m11.go:186 M11: a new root context cuts the caller's cancellation
+# Its code sits in a slice, which does no I/O and no crypto of its own.
+golangci/depguard internal/notes/internal/m11case/m11.go:5 import 'database/sql' is not allowed from list 'slice-io'
+golangci/depguard internal/notes/internal/m11case/m11.go:10 import 'net/http' is not allowed from list 'slice-io'
+golangci/depguard internal/notes/internal/m11case/m11.go:11 import 'os' is not allowed from list 'slice-io'
+golangci/depguard internal/notes/internal/m11case/clean_windows.go:3 import 'os' is not allowed from list 'slice-io'

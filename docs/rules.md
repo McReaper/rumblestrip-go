@@ -64,10 +64,11 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a new dependency;
     - the `go` line;
     - a library's API, through apidiff;
+    - the infra and the platform, which talk to the world;
     - the size.
   - The owner's approval holds the approved content of those files, through later commits and rebases.
   - A change to the code's own tests is free, because mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-gomod`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-gomod`, `guard-io`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;
@@ -238,7 +239,7 @@ Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow
 - ADRs, and `// WHY:` comments.
 - `rumblestrip docs` asks for each markdown file to be reread once 25% of the code has changed since its last reread.
   - At most two docs per change, the oldest first.
-  - A change with no code owes none: a dependency's update or a doc's fix gives a doc nothing new to be wrong about.
+  - A change with no code owes none: it gives a doc nothing new to be wrong about.
   - `.rumblestrip/reread.jsonl` records the rereads.
 
 Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
@@ -266,12 +267,13 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
 
 - go-arch-lint, a gate of `rumblestrip check`, holds the layout:
   - the domain imports the standard library and `pkg/` only;
-  - a slice imports no other slice and no infra;
+  - a slice imports no other slice, no infra and no library;
   - the platform imports no module;
   - every package sits in the layout.
+- depguard keeps I/O and crypto out of slices.
 - `AGENTS.md` says where code goes, and a template test fails on any path it names that doesn't exist.
 
-Proof: `e1-boundaries`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e2-slice-io`. Left to review: where a new feature goes.
 
 ## E3: additive extension (guided)
 
@@ -361,13 +363,12 @@ The guard and the linters close the ways C2 has around the checks in Go:
 - **Equivalent mutants:** that's why the gate is a score.
 - **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
 - **A unit test weakened along with its code:** mutation only sees the lines the change adds.
-- **Taste:** whether an event deserves a log, whether names are good, speculative abstractions.
 
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
 - Every message is written for the agent: the rule, why it exists, and the fix.
-- Examples beat instructions, which is why the template has reference slices.
+- Examples beat instructions: the template has reference slices.
 - Thresholds are absolute, on every change.
 - Rumblestrip ships pinned by version, out of the agent's reach.
 - Any defect that gets past the gates adds a rule.

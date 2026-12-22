@@ -1,0 +1,6 @@
+# E2: a slice that reaches the world itself: a file, the network, crypto, and a third-party package. A database, an SSO
+# or a security library belongs in the infra or the platform, where a change waits for the owner.
+golangci/depguard internal/notes/internal/fetch/fetch.go:5 import 'crypto/sha256' is not allowed from list 'slice-io': E2: a slice does no I/O and no crypto of its own
+golangci/depguard internal/notes/internal/fetch/fetch.go:8 import 'net/http' is not allowed from list 'slice-io'
+golangci/depguard internal/notes/internal/fetch/fetch.go:9 import 'os' is not allowed from list 'slice-io'
+go-arch-lint/slice-library internal/notes/internal/fetch/fetch.go:11 E2: a slice imports github\.com/google/go-cmp/cmp, a third-party package
