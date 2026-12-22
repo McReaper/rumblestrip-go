@@ -1,0 +1,156 @@
+// Package capslock runs Google's capslock on a module and reads what each of
+// its packages can do to the world outside the program: files, the network,
+// other programs, system calls.
+package capslock
+
+import (
+	"cmp"
+	"context"
+	"encoding/json"
+	"path"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
+)
+
+// Capability is one power a package of the module has over the world: the
+// package's directory from the module's root, capslock's name for the power
+// (NETWORK, FILES, EXEC…), and where the package's own code makes the call
+// that reaches it, a file from the module's root and its line.
+type Capability struct {
+	Dir  string
+	Name string
+	File string
+	Line int
+}
+
+// Unreadable is capslock failing to analyse the module: code that doesn't
+// build, or a Go newer than the one capslock was built with.
+type Unreadable struct {
+	Reason string
+}
+
+func (u *Unreadable) Error() string {
+	return "capslock can't analyse the module: " + u.Reason
+}
+
+type report struct {
+	CapabilityInfo []info `json:"capabilityInfo"`
+}
+
+type info struct {
+	PackageDir     string `json:"packageDir"`
+	CapabilityName string `json:"capabilityName"`
+	Path           []step `json:"path"`
+}
+
+type step struct {
+	Package string `json:"package"`
+	Site    struct {
+		Filename string `json:"filename"`
+		Line     string `json:"line"`
+	} `json:"site"`
+}
+
+// Own returns the capabilities each package of the module at dir, whose path
+// is module, has on its own, one each, at the first call that reaches it.
+//
+// WHY: capslock follows every call. A package that only calls another
+// package of the module inherits that one's powers, and a slice that stores
+// a note through the infra would seem to touch files itself. A package has
+// a power on its own when its code calls the standard library or a
+// third-party package that reaches it.
+func Own(ctx context.Context, dir, module string) ([]Capability, error) {
+	out, err := run.Command(ctx, dir, "capslock", "-packages", "./...", "-output", "json")
+	if err != nil {
+		return nil, err
+	}
+	var r report
+	if out.Code != 0 || json.Unmarshal(out.Stdout, &r) != nil {
+		abs, aerr := filepath.Abs(dir)
+		if aerr != nil {
+			abs = dir
+		}
+		return nil, &Unreadable{reason(string(out.Stderr), abs)}
+	}
+	seen := map[[2]string]bool{}
+	var caps []Capability
+	for _, i := range sorted(r.CapabilityInfo) {
+		c, ok := own(module, i)
+		if !ok || seen[[2]string{c.Dir, c.Name}] {
+			continue
+		}
+		seen[[2]string{c.Dir, c.Name}] = true
+		caps = append(caps, c)
+	}
+	return caps, nil
+}
+
+// WHY: capslock gives one example call path per function and power, in no
+// set order; sorting them keeps the call each power is reported at stable.
+func sorted(infos []info) []info {
+	return slices.SortedFunc(slices.Values(infos), func(a, b info) int {
+		return cmp.Or(cmp.Compare(a.PackageDir, b.PackageDir), cmp.Compare(a.CapabilityName, b.CapabilityName),
+			cmp.Compare(siteOf(a.Path), siteOf(b.Path)))
+	})
+}
+
+func siteOf(p []step) string {
+	if len(p) < 2 {
+		return ""
+	}
+	return p[1].Site.Filename + ":" + p[1].Site.Line
+}
+
+// WHY: the path starts in the package; the first step that leaves it says
+// whether the power is the package's own, through the standard library or
+// a third-party package, or inherited from another package of the module.
+func own(module string, i info) (Capability, bool) {
+	pkg := i.PackageDir
+	dir, ok := strings.CutPrefix(pkg, module+"/")
+	if !ok || i.CapabilityName == "SAFE" || len(i.Path) < 2 {
+		return Capability{}, false
+	}
+	for _, s := range i.Path[1:] {
+		if s.Package == pkg {
+			continue
+		}
+		if s.Package == module || strings.HasPrefix(s.Package, module+"/") {
+			return Capability{}, false
+		}
+		return Capability{Dir: dir, Name: i.CapabilityName, File: path.Join(dir, s.Site.Filename), Line: lineOf(s)}, true
+	}
+	return Capability{}, false
+}
+
+// WHY: a power a package gets by importing a library, through its init,
+// has no call site: it is reported at the package's directory, line 0.
+func lineOf(s step) int {
+	n, err := strconv.Atoi(s.Site.Line)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// WHY: capslock lists every package's errors, in no set order, so the
+// first in sorted order stands for them; one that says the module needs a
+// newer Go explains them all.
+func reason(stderr, dir string) string {
+	lines := slices.DeleteFunc(strings.Split(strings.ReplaceAll(stderr, dir+string(filepath.Separator), ""), "\n"),
+		func(l string) bool { return !compileError.MatchString(l) })
+	if len(lines) == 0 {
+		return strings.TrimSpace(stderr)
+	}
+	slices.Sort(lines)
+	i := max(0, slices.IndexFunc(lines, func(l string) bool { return strings.Contains(l, "requires newer Go version") }))
+	return lines[i]
+}
+
+// WHY: a compiler error reads file:line:column: message; the lines between
+// are its details, and capslock's own words.
+var compileError = regexp.MustCompile(`^[^\s:]+:\d+:\d+: `)

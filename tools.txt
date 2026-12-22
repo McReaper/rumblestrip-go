@@ -8,6 +8,7 @@ go.uber.org/nilaway/cmd/nilaway@v0.0.0-20260918162853-acb8859b9031
 github.com/zricethezav/gitleaks/v8@v8.30.1
 github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
 github.com/fe3dback/go-arch-lint@v1.19.3
+github.com/google/capslock/cmd/capslock@v0.3.4
 github.com/avito-tech/go-mutesting/cmd/go-mutesting@v0.0.0-20261002081621-9ce5f731e321
 zizmor 1.31.1
 shellcheck 0.11.0

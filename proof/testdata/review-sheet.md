@@ -15,6 +15,7 @@
 - a new dependency, example.com/newdep (`go.mod:17`)
 - the step `it is refused with "…"` changes (`features/notes_test.go:69`)
 - an incompatible change to the library's API, Make: changed from func(string) string to func(string, string) string (`pkg/slug`)
+- the program's powers over the world can't be read (internal/notes/internal/domain/note.go:50:16: not enough arguments in call to slug.Make) (`the change`)
 
 Approving the pull request approves these; touch one again and it needs approving again.
 
