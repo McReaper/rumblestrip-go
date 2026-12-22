@@ -32,7 +32,7 @@ const (
 // Sheet is a change's review sheet.
 type Sheet struct {
 	Spec     []spec.Change
-	Approval []Item // the harness, a dependency, the go line, a library's API, the code that talks to the world, the size
+	Approval []Item // the harness, a dependency, the go line, a library's API, a new power over the world, the size
 	State    State
 	theirs   []guard.Finding
 }

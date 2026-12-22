@@ -17,11 +17,3 @@ golangci/gosec internal/notes/internal/seccase/inputs.go:27 G110: Potential DoS 
 golangci/gosec internal/notes/internal/seccase/inputs.go:33 G305: File traversal when extracting zip/tar archive
 rumblestrip-vet/sqlconst internal/notes/internal/seccase/inputs.go:15 S2: this SQL query is built at run time
 rumblestrip-vet/sqlconst internal/notes/internal/seccase/inputs.go:19 S2: this SQL query is built at run time
-# Its code sits in a slice, which does no I/O and no crypto of its own.
-golangci/depguard internal/notes/internal/seccase/inputs.go:7 import 'database/sql' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/inputs.go:10 import 'os' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/sec.go:5 import 'crypto/md5' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/sec.go:6 import 'crypto/tls' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/sec.go:8 import 'net/http/pprof' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/sec.go:9 import 'os' is not allowed from list 'slice-io'
-golangci/depguard internal/notes/internal/seccase/sec.go:10 import 'os/exec' is not allowed from list 'slice-io'

@@ -5,5 +5,3 @@ golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:24 use of `os\.Renam
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:32 use of `root\.Rename` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:40 use of `filepath\.Rel` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/depguard internal/notes/internal/m4plumb/plumb_windows.go:3 import 'golang\.org/x/sys/windows' is not allowed from list 'plumbing': M4: plumbing lives once, in internal/platform/
-# Its code sits in a slice, which does no I/O and no crypto of its own.
-golangci/depguard internal/notes/internal/m4plumb/plumb.go:7 import 'os' is not allowed from list 'slice-io'

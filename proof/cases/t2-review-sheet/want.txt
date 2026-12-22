@@ -2,10 +2,12 @@
 # the agent's instructions changed, a new dependency, a library function whose signature breaks its
 # callers. Not
 # listed, the machines': two tests changed and a subtest removed, a golden rewritten, a new module, a
-# library function added, a dependency made direct.
+# library function added, a dependency made direct. The signature change breaks the build, so capslock
+# can't read the program's powers: that is the owner's too.
 !isolated
 review/spec-added features/notes.feature:21 ^The notes export as Markdown$
 review/approval AGENTS.md:0 ^the agent's instructions changed$
 review/approval go.mod:17 ^a new dependency, example\.com/newdep$
 review/approval features/notes_test.go:69 ^the step `it is refused with "…"` changes$
 review/approval pkg/slug:0 ^an incompatible change to the library's API, Make: changed from func\(string\) string to func\(string, string\) string$
+review/approval :0 ^the program's powers over the world can't be read \(internal/notes/internal/domain/note\.go:50:16: not enough arguments in call to slug\.Make\)$

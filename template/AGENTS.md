@@ -8,8 +8,8 @@ notes keeps short notes for people and agents, served as MCP tools (`notes mcp`)
 - `cmd/notes/`: wiring only: the config, the journal, the modules, the two surfaces. Its `smoke_test.go` builds the program and calls every tool and command with its example.
 - `internal/notes/`: the notes module's contract, the only package other code imports.
 - `internal/notes/internal/domain/`: the rules, pure: no I/O, no clock, no log.
-- `internal/notes/internal/<operation>/`: a folder for each operation, a vertical slice, like `internal/notes/internal/add/`: its `Args`, its `Op` (name, description for agents, effect, example) and its tests. Slices don't import each other, do no I/O and import no third-party package.
-- `internal/notes/internal/infra/`: every I/O, behind the interfaces the slices declare: files, a database, an outside API, a login provider, a security library. A change here waits for the owner, as one to the platform does.
+- `internal/notes/internal/<operation>/`: a folder for each operation, a vertical slice, like `internal/notes/internal/add/`: its `Args`, its `Op` (name, description for agents, effect, example) and its tests. Slices don't import each other.
+- `internal/notes/internal/infra/`: every I/O, behind the interfaces the slices declare: files, a database, an outside API, a login provider, a security library. A change that gives the program a new power over the world, like the network, waits for the owner.
 - `internal/platform/`: what every module shares, like the op binding and the journal. It knows no module. It also holds the plumbing, like writing a file safely or calling the OS: look there before writing a helper, and add a new one there.
 - `pkg/slug/`: a library other programs may import: its exported API is a contract.
 

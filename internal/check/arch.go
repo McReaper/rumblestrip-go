@@ -18,7 +18,7 @@ func archGate(ctx context.Context, o Options) Result {
 	}
 	lines := make([]string, 0, len(r.Imports)+len(r.Outside))
 	for _, i := range r.Imports {
-		lines = append(lines, fmt.Sprintf("%s:%d: %s", i.File, i.Line, importRule(r.Module, i)))
+		lines = append(lines, fmt.Sprintf("%s:%d: %s", i.File, i.Line, importRule(i)))
 	}
 	seen := map[string]bool{}
 	for _, file := range r.Outside {
@@ -33,7 +33,7 @@ func archGate(ctx context.Context, o Options) Result {
 	return found(lines)
 }
 
-func importRule(module string, i goarchlint.Import) string {
+func importRule(i goarchlint.Import) string {
 	switch {
 	case i.Component == "domain":
 		return fmt.Sprintf("domain-import: E1: the domain imports %s: it may import the standard library and the module's pkg/ only, "+
@@ -41,10 +41,6 @@ func importRule(module string, i goarchlint.Import) string {
 	case i.Component == "platform":
 		return fmt.Sprintf("platform-import: E1: the platform imports module %s: shared code knows no module, "+
 			"or it couples every module to that one", i.Path)
-	case i.Component == "slice" && !strings.HasPrefix(i.Path+"/", module+"/"):
-		return fmt.Sprintf("slice-library: E2: a slice imports %s, a third-party package: a database, an SSO or a security "+
-			"library talks to the world, so it belongs in the infra or the platform, where a change waits for the owner; "+
-			"declare the interface the slice needs and let the contract pass it in", i.Path)
 	case i.Component == "slice" && strings.Contains(i.Path+"/", "/internal/infra/"):
 		return fmt.Sprintf("slice-infra: E2: a slice imports %s: declare the interface the slice needs and let the contract "+
 			"pass the infra in, so the slice tests without I/O", i.Path)

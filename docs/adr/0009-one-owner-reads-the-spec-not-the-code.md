@@ -2,7 +2,7 @@
 
 ## Decision
 
-- Rumblestrip is for a project with one owner and an AI agent that writes the code. The owner approves the spec, the harness, the dependencies and the Go line. They never review the code, save the code that talks to the world (ADR 10).
+- Rumblestrip is for a project with one owner and an AI agent that writes the code. The owner approves the spec, the harness, the dependencies and the Go line. They never review the code, save a change that gives the program a new power over the world (ADR 10).
 - Every check exists so the owner doesn't have to read code. A change to Rumblestrip that adds code to what the owner reads goes against this decision. When a check misses something, the fix is another check, not asking the owner to read.
 - There is no team mode for now, and no setting that requires code review.
 

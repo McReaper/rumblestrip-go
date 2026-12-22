@@ -42,7 +42,7 @@ A team gives something up: review is how people learn the code, and some teams n
 ## 🛣️ How a change goes
 
 1. **The spec.** The agent writes what the app will do and opens a pull request, labelled `human-review`.
-2. **Your approval.** You read the scenarios and approve. That's all you read, unless the build changes the code that talks to the outside world, like files, a database or logins: that waits for you too.
+2. **Your approval.** You read the scenarios and approve. That's all you read, unless the build gives the app a new power over the outside world, like reaching the network: that waits for you too.
 3. **The build.** The agent writes the code in a second pull request, stacked on the spec, and the checks run on it. If one fails, the agent fixes it.
 4. **The merge.** Once every check passes, Rumblestrip merges both.
 
