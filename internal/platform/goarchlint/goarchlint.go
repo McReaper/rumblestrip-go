@@ -40,10 +40,6 @@ type Report struct {
 // left out; Check refuses to report a part as the whole.
 const maxWarnings = 32768
 
-// WHY: a component whose directories an app doesn't have, an app without
-// pkg/ say, is a warning about the config, not about the code.
-const missingComponent = "not found directories for "
-
 type output struct {
 	Type    string  `json:"Type"`
 	Payload payload `json:"Payload"`
@@ -96,11 +92,11 @@ func Check(ctx context.Context, dir string) (r Report, err error) {
 }
 
 func report(p payload) (Report, error) {
+	// WHY: go-arch-lint checks nothing when it warns about its config, so
+	// a warning is never taken for a module without findings.
 	var problems []string
 	for _, w := range p.ExecutionWarnings {
-		if !strings.HasPrefix(w.Text, missingComponent) {
-			problems = append(problems, w.Text)
-		}
+		problems = append(problems, w.Text)
 	}
 	if p.OmittedCount > 0 {
 		problems = append(problems, fmt.Sprintf("%d warnings left out", p.OmittedCount))

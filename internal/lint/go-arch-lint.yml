@@ -16,6 +16,9 @@ workdir: .
 allow:
   depOnAnyVendor: false
   deepScan: false
+  # An app may lack a part of the layout, pkg/ say. Without this,
+  # go-arch-lint checks nothing at all when one is missing.
+  ignoreNotFoundComponents: true
 excludeFiles:
   - "_test\\.go$"
 components:
