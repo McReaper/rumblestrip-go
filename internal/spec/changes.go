@@ -30,11 +30,11 @@ func Changes(before, after []Scenario) []Change {
 	is, isKeys := index(after)
 	var out changes
 	for i, s := range after {
-		out.add(changeOf(was, isKeys[i], s))
+		out = out.with(changeOf(was, isKeys[i], s))
 	}
 	for i, s := range before {
 		if _, ok := is[wasKeys[i]]; !ok {
-			out.add(&Change{Removed, s.File, s.Line, s.Name})
+			out = out.with(&Change{Removed, s.File, s.Line, s.Name})
 		}
 	}
 	return out
@@ -55,16 +55,16 @@ func changeOf(was map[string]Scenario, key string, s Scenario) *Change {
 
 type changes []Change
 
-func (cs *changes) add(c *Change) {
+func (cs changes) with(c *Change) changes {
 	if c == nil {
-		return
+		return cs
 	}
-	for _, o := range *cs {
+	for _, o := range cs {
 		if o.Kind == c.Kind && o.File == c.File && o.Name == c.Name {
-			return
+			return cs
 		}
 	}
-	*cs = append(*cs, *c)
+	return append(cs, *c)
 }
 
 // WHY: an outline's rows share their scenario's name; the n-th row with a

@@ -194,12 +194,7 @@ func check(t *testing.T, wants []want, findings []finding) {
 	for _, f := range findings {
 		i := slices.IndexFunc(wants, func(w want) bool { return w.matches(f) })
 		for i >= 0 && used[i] {
-			next := slices.IndexFunc(wants[i+1:], func(w want) bool { return w.matches(f) })
-			if next < 0 {
-				i = -1
-			} else {
-				i += 1 + next
-			}
+			i = nextMatch(wants, i, f)
 		}
 		if i < 0 {
 			t.Errorf("unexpected finding: %s", f)
@@ -212,6 +207,17 @@ func check(t *testing.T, wants []want, findings []finding) {
 			t.Errorf("case %s: missing finding: %s", w.caseName, w)
 		}
 	}
+}
+
+// WHY: two findings alike match two wants alike, one each: the next
+// match after want i, or -1.
+func nextMatch(wants []want, i int, f finding) int {
+	for j := i + 1; j < len(wants); j++ {
+		if wants[j].matches(f) {
+			return j
+		}
+	}
+	return -1
 }
 
 // WHY: an isolated case replaces a file the others build on (go.mod), so

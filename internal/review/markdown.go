@@ -77,7 +77,7 @@ type group struct {
 // WHY: one change touches several files of a kind, the two workflows of a
 // pin: the owner reads what it is once, then where.
 func grouped(items []Item) []group {
-	var out []group
+	out := make([]group, 0, len(items))
 	at := map[string]int{}
 	for _, it := range items {
 		i, ok := at[it.Text]

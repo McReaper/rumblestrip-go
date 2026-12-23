@@ -30,6 +30,7 @@ func checkCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().StringSliceVar(&o.Only, "only", nil, "run only these gates, by ID (CI runs each in its own job)")
 	cmd.Flags().BoolVar(&r.github, "github", false, "also annotate the findings' lines (GitHub Actions)")
 	cmd.Flags().StringVar(&r.summary, "summary", "", "with --github, leave each gate's row of the run's summary in this directory, and its section when it fails")
+	cmd.Flags().BoolVar(&r.list, "list", false, "list the gates by ID and title, as --only and "+check.OffFile+" name them, and run none")
 	return cmd
 }
 
@@ -44,6 +45,7 @@ type checkRun struct {
 	o       check.Options
 	github  bool
 	summary string
+	list    bool
 }
 
 func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
@@ -52,6 +54,9 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 		return fmt.Errorf("check: %w", err)
 	}
 	r.o.Dir = dir
+	if r.list {
+		return listGates(out, r.o)
+	}
 	results, err := check.Run(cmd.Context(), r.o)
 	if err != nil {
 		return err
@@ -62,6 +67,15 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 		}
 	}
 	return reportCheck(out, results)
+}
+
+func listGates(out io.Writer, o check.Options) error {
+	var b strings.Builder
+	for _, g := range check.Gates(o) {
+		fmt.Fprintf(&b, "%s\t%s\n", g.ID, g.Title)
+	}
+	_, err := io.WriteString(out, b.String())
+	return err
 }
 
 func reportCheck(out io.Writer, results []check.Result) error {

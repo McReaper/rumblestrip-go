@@ -93,6 +93,10 @@ func (e Exchanger) Exchange(ctx context.Context, code string) (a App, err error)
 	if err != nil {
 		return App{}, fmt.Errorf("rumblestrip init app: %w", err)
 	}
+	// WHY: Do answers whenever err is nil, but Nil safety can't see it.
+	if res == nil {
+		return App{}, errors.New("rumblestrip init app: GitHub gave no answer")
+	}
 	defer func() { err = errors.Join(err, res.Body.Close()) }()
 	if res.StatusCode != http.StatusCreated {
 		body, rerr := io.ReadAll(io.LimitReader(res.Body, 4096))

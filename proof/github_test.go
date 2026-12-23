@@ -19,9 +19,14 @@ import (
 // owner's page and in the log.
 func TestCIRunsEachGateOfCheckInAJobOfItsOwn(t *testing.T) {
 	got := plannedGateJobs(t, "false", "internal/notes/notes.go")
+	out, code := runRumblestrip(t, t.TempDir(), "check", "--list", "--title", "ci: the title CI passes")
+	if code != 0 {
+		t.Fatalf("rumblestrip check --list: exit %d\n%s", code, out)
+	}
 	var want []rscheck.Gate
-	for _, g := range rscheck.Gates(rscheck.Options{GOOS: []string{"linux", "windows"}, Title: "ci: the title CI passes"}) {
-		want = append(want, rscheck.Gate{ID: g.ID, Title: g.Title})
+	for line := range strings.Lines(out) {
+		id, title, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "\t")
+		want = append(want, rscheck.Gate{ID: id, Title: title})
 	}
 	want = append(want, rscheck.Gate{ID: "mutate", Title: "Mutation"})
 	if diff := cmp.Diff(want, got); diff != "" {

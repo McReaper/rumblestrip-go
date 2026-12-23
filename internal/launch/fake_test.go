@@ -39,6 +39,9 @@ func (f *fakeDocker) Installed() bool { return !f.missing }
 
 func (f *fakeDocker) Output(_ context.Context, args ...string) run.Output {
 	f.calls = append(f.calls, strings.Join(args, " "))
+	if len(args) == 0 {
+		return run.Output{Code: 1, Stderr: []byte("no command")}
+	}
 	if f.down {
 		return run.Output{Code: 1, Stderr: []byte("Cannot connect to the Docker daemon")}
 	}
@@ -107,6 +110,9 @@ func (f *fakeDocker) top(c string) run.Output {
 
 func (f *fakeDocker) Attached(_ context.Context, s launch.IO, args ...string) (int, error) {
 	f.calls = append(f.calls, strings.Join(args, " "))
+	if len(args) < 2 {
+		return 1, errors.New("no such command")
+	}
 	switch args[0] {
 	case "pull":
 		f.images[args[1]] = true
@@ -157,7 +163,7 @@ func (g *fakeGH) run(_ context.Context, args ...string) (run.Output, error) {
 		}
 		return run.Output{}, nil
 	}
-	if args[0] == "extension" && args[1] == "install" {
+	if len(args) > 1 && args[0] == "extension" && args[1] == "install" {
 		g.stack = true
 	}
 	return run.Output{}, nil

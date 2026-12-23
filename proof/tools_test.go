@@ -62,6 +62,9 @@ type place struct {
 func runIn(t *testing.T, p place, argv ...string) []byte {
 	t.Helper()
 	dir, okCodes := p.dir, p.ok
+	if len(argv) == 0 {
+		t.Fatal("runIn: no command")
+	}
 	name, args := argv[0], argv[1:]
 	cmd := exec.CommandContext(t.Context(), name, args...)
 	cmd.Dir = dir

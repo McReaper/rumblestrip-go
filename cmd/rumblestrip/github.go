@@ -206,13 +206,13 @@ func lowerFirst(s string) string {
 	return string(unicode.ToLower(r)) + s[size:]
 }
 
-func count(n int, forms ...string) string {
-	plural := forms[0] + "s"
-	if len(forms) > 1 {
-		plural = forms[1]
+func count(n int, one string, many ...string) string {
+	plural := one + "s"
+	if len(many) > 0 {
+		plural = many[0]
 	}
 	if n == 1 {
-		return "1 " + forms[0]
+		return "1 " + one
 	}
 	return fmt.Sprintf("%d %s", n, plural)
 }
