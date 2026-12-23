@@ -233,6 +233,10 @@ func (c Client) do(ctx context.Context, k call, out any) error {
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", k.method, k.path, err)
 	}
+	// WHY: Do answers whenever err is nil, but Nil safety can't see it.
+	if resp == nil {
+		return fmt.Errorf("%s %s: no answer", k.method, k.path)
+	}
 	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err := errors.Join(rerr, resp.Body.Close()); err != nil {
 		return fmt.Errorf("%s %s: %w", k.method, k.path, err)

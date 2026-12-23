@@ -32,8 +32,8 @@ const notes = `Feature: Notes
 func parse(t *testing.T, text string) []spec.Scenario {
 	t.Helper()
 	s, err := spec.Parse("features/notes.feature", []byte(text))
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || s == nil {
+		t.Fatalf("no scenario: %v", err)
 	}
 	return s
 }

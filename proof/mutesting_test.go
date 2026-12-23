@@ -59,9 +59,11 @@ func livedMutants(pkg, out string) []finding {
 }
 
 func (r *mutantReader) line(line string) (finding, bool) {
+	if hunk := hunkHeader.FindStringSubmatch(line); hunk != nil {
+		r.hunk, r.offset, r.changed, r.mutation = atoiUnsafe(hunk[1]), 0, 0, ""
+		return finding{}, false
+	}
 	switch {
-	case hunkHeader.MatchString(line):
-		r.hunk, r.offset, r.changed, r.mutation = atoiUnsafe(hunkHeader.FindStringSubmatch(line)[1]), 0, 0, ""
 	case strings.HasPrefix(line, "FAIL "):
 		file := mutantFile.FindStringSubmatch(line)
 		if file == nil {

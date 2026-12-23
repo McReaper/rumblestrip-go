@@ -83,7 +83,7 @@ func productionFiles(pkgs []*packages.Package) []string {
 func cloneGroups(issues []printer.Issue) [][]printer.Clone {
 	key := func(c printer.Clone) string { return fmt.Sprintf("%s:%d-%d", c.Filename(), c.LineStart(), c.LineEnd()) }
 	group := map[string]int{}
-	var groups [][]printer.Clone
+	groups := make([][]printer.Clone, 0, len(issues))
 	for _, is := range issues {
 		g, okFrom := group[key(is.From)]
 		if !okFrom {

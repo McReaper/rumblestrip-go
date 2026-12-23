@@ -395,7 +395,7 @@ jobs:
           fi
           {
             printf 'Rumblestrip version\tWhich commit of Rumblestrip runs: the one this repository pins.\n'
-            printf 'Review sheet\tThe rumblestrip'"'"'s comment, the label, and your approval status.\n'
+            printf 'Review sheet\tRumblestrip'"'"'s comment, the label, and your approval status.\n'
             for f in "$RUNNER_TEMP"/rumblestrip-summary/*.row; do
               if [ -f "$f" ]; then cat "$f"; fi
             done
