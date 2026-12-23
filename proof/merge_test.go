@@ -263,7 +263,7 @@ rumblestrip() {
 				}
 			}
 			out, code, _ := runStep(t, fake+script, "PR=7", "RUN=5", "JOBS="+c.jobs, "NEEDS="+c.needs, "APPROVAL="+c.approval, "BASE="+c.base, "DEFAULT=main",
-				"RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
+				`OFF=[{"title":"Architecture","why":"laid out by command"}]`, "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
 			if code != c.code {
 				t.Errorf("exit %d, want %d\n%s", code, c.code, out)
 			}
@@ -278,6 +278,7 @@ rumblestrip() {
 				"| ✅ | [Rumblestrip version](https://x/0) | Which commit of Rumblestrip runs: the one this repository pins. |\n",
 				"| [Tests](https://x/1) | Every test passes. |\n",
 				"| [Spec](https://x/2) | Each built scenario passes. |\n",
+				"| ⏸️ | Architecture | Turned off by the owner: laid out by command |\n",
 			} {
 				if !strings.Contains(summary, row) {
 					t.Errorf("the summary's table lacks %q:\n%s", row, summary)

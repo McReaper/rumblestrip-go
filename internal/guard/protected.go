@@ -87,6 +87,8 @@ func harnessKind(p string) string {
 	switch {
 	case strings.HasPrefix(p, ".github/"):
 		return "the CI or the code owners"
+	case p == ".rumblestrip/gates.json":
+		return "the gates the owner turned off"
 	case strings.HasPrefix(p, ".claude/") || strings.HasPrefix(p, ".rumblestrip/"):
 		return "the agent's settings"
 	case p == "AGENTS.md" || p == "CLAUDE.md":
