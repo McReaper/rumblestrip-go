@@ -41,7 +41,7 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `internal/lint/gitleaks.toml`, the secret rules;
 - `internal/lint/go-arch-lint.yml`, the layout;
 - `rumblestrip guard`;
-- `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11).
+- `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11);
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
 `rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
@@ -303,7 +303,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 ## Security
 
 - **S1: no secret.**
-  - gitleaks runs with Rumblestrip's config on the tree, on the history, and before each commit the agent makes.
+  - gitleaks runs with Rumblestrip's config on the change's commits and working tree, and before each commit the agent makes.
   - Env files, keys and certificates are refused, whatever they contain.
   - Proof: `s1-secrets`, `s1-sensitive-files`. Left: low-entropy secrets.
 - **S2: untrusted input.**

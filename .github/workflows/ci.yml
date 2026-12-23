@@ -10,9 +10,11 @@ permissions: {}
 
 jobs:
   rumblestrip:
-    # Rumblestrip's image is built first, and every check runs in it: the
-    # proofs run with the tools the image carries, at the versions tools.txt
-    # pins.
+    # Rumblestrip's image is built first, and every check runs in it, with
+    # the tools the image carries, at the versions tools.txt pins: the
+    # change's own Rumblestrip judges all of Rumblestrip, and its proofs
+    # prove every rule. rumblestrip.yml judges the change too, with main's
+    # Rumblestrip, as it judges an app's.
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -51,26 +53,22 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/go"
           docker run --detach --name ci --user "$(id -u):$(id -g)" --volume "$GITHUB_WORKSPACE:/work" --volume "$RUNNER_TEMP/go:/go" rumblestrip:ci sleep infinity
-      - run: docker exec ci go vet ./...
-      - name: Lint Rumblestrip with its own rules, for every target system
+      - name: Judge Rumblestrip with the change's own Rumblestrip
+        # A rule the change brings judges all of Rumblestrip here, so what it
+        # finds is fixed in this change, not in the next one. Its gates are
+        # rumblestrip check's, less those .rumblestrip/gates.json turns off.
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: ${{ github.base_ref }}
         run: |
-          docker exec ci sh -euc '
-            go build -o /tmp/rumblestrip-vet ./cmd/rumblestrip-vet
-            for goos in linux windows; do
-              GOOS=$goos golangci-lint run --config internal/lint/golangci.yml ./...
-              GOOS=$goos /tmp/rumblestrip-vet ./...
-            done'
+          docker exec --env BASE ci sh -euc '
+            go build -o /tmp/rumblestrip ./cmd/rumblestrip
+            /tmp/rumblestrip check --base "origin/$BASE" --pull-request'
       - name: Prove every rule on the trial
         run: docker exec ci go test -race -count=1 ./...
       - name: Show that the race detector's proof ran
         run: |
           docker exec ci go test -race -count=1 -run '^TestRaceDetectorReportsEveryCase$' -v ./proof/ | grep -- '--- PASS: TestRaceDetectorReportsEveryCase'
-      - name: Check Rumblestrip's own workflows and history
-        run: |
-          docker exec ci sh -euc '
-            actionlint
-            zizmor --offline .github/workflows
-            gitleaks git --no-banner --redact --config .gitleaks.toml .'
       - name: Save Go's caches for the next runs
         if: github.ref == 'refs/heads/main' && steps.go-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
