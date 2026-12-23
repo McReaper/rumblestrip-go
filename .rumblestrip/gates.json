@@ -1,0 +1,10 @@
+{
+  "off": {
+    "go-arch-lint": "Rumblestrip is laid out by command, in internal/<command>/, not by module and slice.",
+    "go-test": "The proofs need the tools the change pins: ci.yml runs them in the change's own image, with the race detector.",
+    "mutate": "Most of Rumblestrip's tests are its proofs, in proof/, and go-mutesting runs only the tests of the package it mutates.",
+    "psscriptanalyzer": "proof/cases/ holds a PowerShell script that breaks its rules on purpose. A gate that skips a folder waits for #119.",
+    "rumblestrip-files": "Rumblestrip's rumblestrip-approval.yml is the workflow apps call, not the caller rumblestrip init writes.",
+    "shellcheck": "proof/cases/ holds a shell script that breaks its rules on purpose. A gate that skips a folder waits for #119."
+  }
+}
