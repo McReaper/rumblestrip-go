@@ -41,9 +41,10 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `internal/lint/gitleaks.toml`, the secret rules;
 - `internal/lint/go-arch-lint.yml`, the layout;
 - `rumblestrip guard`;
+- `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11).
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. Proof: `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
+`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 
@@ -347,7 +348,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The guard and the linters close the ways C2 has around the checks in Go:
+The guard and the linters close Go's ways around the checks:
 
 - a custom build tag hides a file from every check;
 - Go never builds `_x`, `.x` or `testdata/` directories;
@@ -370,12 +371,11 @@ The guard and the linters close the ways C2 has around the checks in Go:
 - Every message is written for the agent: the rule, why it exists, and the fix.
 - Examples beat instructions: the template has reference slices.
 - Thresholds are absolute, on every change.
-- Rumblestrip ships pinned by version, out of the agent's reach.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).
 
 ## Prior art
 
-- [Harness engineering for coding agent users](https://martinfowler.com/articles/harness-engineering.html), by Birgitta Böckeler: guides and sensors.
-- [Harness engineering: leveraging Codex in an agent-first world](https://openai.com/en/index/harness-engineering/), by OpenAI: fixed layers per domain, checked by custom linters.
+- [Harness engineering for coding agent users](https://martinfowler.com/articles/harness-engineering.html), by Birgitta Böckeler.
+- [Harness engineering: leveraging Codex in an agent-first world](https://openai.com/en/index/harness-engineering/), by OpenAI.
 - [Modular Monolith with DDD](https://github.com/kgrzybek/modular-monolith-with-ddd): the module layout's .NET reference.

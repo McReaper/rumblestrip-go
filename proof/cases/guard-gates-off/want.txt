@@ -1,0 +1,4 @@
+# T2: the gates the owner turned off are theirs: the agent proposes a change to .rumblestrip/gates.json, and it
+# waits for the owner's approval, as the rest of the harness does.
+!isolated
+guard/protected-harness .rumblestrip/gates.json:0 the gates the owner turned off added

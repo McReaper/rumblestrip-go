@@ -45,6 +45,8 @@ type Result struct {
 	Findings []string
 	Notes    []string
 	Err      error
+	// Off says why the owner turned the gate off: it didn't run.
+	Off string
 }
 
 // Failed reports whether the gate fails the check: it found something, or
@@ -127,10 +129,20 @@ func Compiles(ctx context.Context, dir, pattern string) bool {
 }
 
 // WHY: the gates read the module and write nothing it holds, so they run at
-// once, one per CPU: a check takes about its slowest gate, not their sum.
+// once, one per CPU: a check takes about its slowest gate, not their sum. A
+// gate its owner turned off doesn't run, and says so.
 func runGates(ctx context.Context, o Options, gs []gate) []Result {
+	off, err := TurnedOff(o.Dir)
 	return parallel.Map(gs, runtime.NumCPU(), func(g gate) Result {
-		r := g.run(ctx, o)
+		var r Result
+		switch {
+		case err != nil:
+			r = failed(err)
+		case off[g.ID] != "":
+			r = Result{Off: off[g.ID]}
+		default:
+			r = g.run(ctx, o)
+		}
 		r.ID, r.Gate, r.Title, r.Purpose = g.ID, g.Name, g.Title, g.Purpose
 		return r
 	})

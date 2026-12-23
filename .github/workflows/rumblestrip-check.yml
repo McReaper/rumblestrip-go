@@ -57,10 +57,12 @@ jobs:
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
       pull-requests: read # the files the change touches
+      contents: read # the gates the owner turned off
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
       update: ${{ steps.update.outputs.update }}
       gates: ${{ steps.gates.outputs.gates }}
+      off: ${{ steps.gates.outputs.off }}
     steps:
       - name: Is it a bot's dependency update?
         # Dependabot's or Renovate's: no agent wrote it, so the gates that
@@ -79,12 +81,15 @@ jobs:
         # tests, which build the code, and the spec. A spec's pull request,
         # which changes features/ alone, runs what judges the spec and its
         # steps: their lint, the spec, the guard, the secrets and the title.
+        # A gate the owner turned off in .rumblestrip/gates.json gets no job
+        # either: as the base has it, so a change can't turn its own off.
         id: gates
         env:
           UPDATE: ${{ steps.update.outputs.update }}
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           set -eu
           all='golangci-lint-linux Lint (Linux)
@@ -109,6 +114,14 @@ jobs:
           title Title
           mutate Mutation'
           files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
+          if content=$(gh api "repos/$REPO/contents/.rumblestrip/gates.json?ref=$BASE_SHA" --jq .content 2> "$RUNNER_TEMP/off.err"); then
+            off=$(printf '%s' "$content" | base64 -d)
+          elif grep -q 'HTTP 404' "$RUNNER_TEMP/off.err"; then
+            off='{}'
+          else
+            cat "$RUNNER_TEMP/off.err" >&2
+            exit 1
+          fi
           if [ "$UPDATE" = true ]; then
             only='dependencies go-test spec'
           elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^features/'; then
@@ -116,11 +129,15 @@ jobs:
           else
             only=''
           fi
-          gates=$(printf '%s\n' "$all" | sed 's/^ *//' | ONLY="$only" jq -R -s -c '
+          printf '%s\n' "$all" | sed 's/^ *//' | jq -R -s -c 'split("\n") | map(select(. != "") | capture("^(?<id>[^ ]+) (?<title>.+)$"))' > "$RUNNER_TEMP/all.json"
+          gates=$(ONLY="$only" OFF="$off" jq -c '
             (env.ONLY | split(" ") | map(select(. != ""))) as $only
-            | split("\n") | map(select(. != "") | capture("^(?<id>[^ ]+) (?<title>.+)$"))
-            | map(select(($only | length) == 0 or (.id as $id | $only | index($id))))')
+            | (env.OFF | fromjson | .off // {}) as $off
+            | map(select(($only | length) == 0 or (.id as $id | $only | index($id))))
+            | map(select($off[.id] == null))' "$RUNNER_TEMP/all.json")
+          off=$(OFF="$off" jq -c '(env.OFF | fromjson | .off // {}) as $off | map(select($off[.id] != null) | {title, why: $off[.id]})' "$RUNNER_TEMP/all.json")
           echo "gates=$gates" >> "$GITHUB_OUTPUT"
+          echo "off=$off" >> "$GITHUB_OUTPUT"
       - name: Which rumblestrip commit is this workflow?
         id: rumblestrip
         env:
@@ -353,6 +370,7 @@ jobs:
           DEFAULT: ${{ github.event.repository.default_branch }}
           APPROVAL: ${{ needs.review.outputs.approval }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
+          OFF: ${{ needs.version.outputs.off }}
         run: |
           set -eu
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
@@ -387,6 +405,7 @@ jobs:
             printf '%s\n' "$jobs" | ROWS="$RUNNER_TEMP/rows.tsv" awk -F '\t' '
               BEGIN { while ((getline l < ENVIRON["ROWS"]) > 0) { split(l, f, "\t"); what[f[1]] = f[2] } }
               $2 != "" { printf "| %s | [%s](%s) | %s |\n", ($1 == "success" ? "✅" : ($1 == "skipped" ? "➖" : "❌")), $2, $3, what[$2] }'
+            printf '%s' "${OFF:-[]}" | jq -r '.[] | "| ⏸️ | \(.title) | Turned off by the owner: \(.why) |"'
             echo
             for f in "$RUNNER_TEMP"/rumblestrip-summary/*.md; do
               if [ -f "$f" ]; then cat "$f"; fi

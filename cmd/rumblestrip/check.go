@@ -92,6 +92,8 @@ func reportCheck(out io.Writer, results []check.Result) error {
 
 func writeResult(b *strings.Builder, r check.Result) {
 	switch {
+	case r.Off != "":
+		fmt.Fprintf(b, "off  %s: turned off by the owner: %s\n", r.Gate, r.Off)
 	case r.Err != nil:
 		fmt.Fprintf(b, "FAIL %s: could not run: %v\n", r.Gate, r.Err)
 	case len(r.Findings) > 0:

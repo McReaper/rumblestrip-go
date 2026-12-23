@@ -76,12 +76,37 @@ func plannedGates(t *testing.T, update string, files ...string) []string {
 
 func plannedGateJobs(t *testing.T, update string, files ...string) []rscheck.Gate {
 	t.Helper()
-	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
-	fake := `gh() { for f in $FILES; do echo "$f"; done; }
+	gates, _ := plannedWithOff(t, gatesStep{update: update, files: files})
+	return gates
+}
+
+// WHY: what the gates step reads: whether a bot wrote the change, the files
+// it touches, and the base's .rumblestrip/gates.json, if any.
+type gatesStep struct {
+	update  string
+	files   []string
+	offFile string
+}
+
+// WHY: the fake answers the files the change touches, and the base's
+// .rumblestrip/gates.json, base64 as GitHub gives it, or a 404 without one.
+const gatesStepFake = `gh() {
+  case "$*" in
+  *contents/.rumblestrip/gates.json*)
+    if [ -z "$OFF_FILE" ]; then echo 'gh: Not Found (HTTP 404)' >&2; return 1; fi
+    printf '%s' "$OFF_FILE" | base64 ;;
+  *) for f in $FILES; do echo "$f"; done ;;
+  esac
+}
 `
-	got, code := stepOutput(t, fake+step, "UPDATE="+update, "FILES="+strings.Join(files, " "), "REPO=o/r", "PR=1")
-	payload, ok := strings.CutPrefix(got, "gates=")
-	if code != 0 || !ok {
+
+func plannedWithOff(t *testing.T, g gatesStep) ([]rscheck.Gate, string) {
+	t.Helper()
+	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
+	got, code := stepOutput(t, gatesStepFake+step, "UPDATE="+g.update, "FILES="+strings.Join(g.files, " "), "REPO=o/r", "PR=1", "BASE_SHA=b1", "OFF_FILE="+g.offFile, "RUNNER_TEMP="+t.TempDir())
+	lines := strings.Split(got, "\n")
+	payload, ok := strings.CutPrefix(lines[0], "gates=")
+	if code != 0 || !ok || len(lines) != 2 {
 		t.Fatalf("the gates step: exit %d, %q", code, got)
 	}
 	var planned []struct {
@@ -95,7 +120,40 @@ func plannedGateJobs(t *testing.T, update string, files ...string) []rscheck.Gat
 	for _, g := range planned {
 		gates = append(gates, rscheck.Gate{ID: g.ID, Title: g.Title})
 	}
-	return gates
+	return gates, strings.TrimPrefix(lines[1], "off=")
+}
+
+// WHY: the owner may turn a gate off, in a file only they can change; as
+// the base has it, so a change can't turn off the gate that would fail it.
+// The run's summary says which, and why, so off never passes for green.
+func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
+	gates, off := plannedWithOff(t, gatesStep{update: "false", files: []string{"internal/x.go"}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`})
+	for _, g := range gates {
+		if g.ID == "go-arch-lint" {
+			t.Errorf("a gate the owner turned off has a job: %v", gates)
+		}
+	}
+	if want := `[{"title":"Architecture","why":"Rumblestrip is laid out by command"}]`; off != want || len(gates) != 20 {
+		t.Errorf("%d gates, off %s; want 20 and %s", len(gates), off, want)
+	}
+}
+
+// WHY: a failed read of the base's file is no file: the step stops rather
+// than run with no gate off, or with whatever GitHub printed.
+func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
+	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
+	fake := `gh() {
+  case "$*" in
+  *contents/*) echo 'gh: No server is currently available (HTTP 503)' >&2; return 1 ;;
+  *) echo internal/x.go ;;
+  esac
+}
+`
+	out := filepath.Join(t.TempDir(), "output")
+	_, code, _ := runStep(t, fake+step, "UPDATE=false", "REPO=o/r", "PR=1", "BASE_SHA=b1", "RUNNER_TEMP="+t.TempDir(), "GITHUB_OUTPUT="+out)
+	if _, err := os.Stat(out); code == 0 || err == nil {
+		t.Errorf("exit %d, output written %v; want the step to stop before any output", code, err == nil)
+	}
 }
 
 // WHY: Rumblestrip posts no comment and no label on a bot's dependency
