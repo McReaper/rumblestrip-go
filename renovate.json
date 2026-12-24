@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Rumblestrip's updates, each a week after its release and a vulnerability fix at once (#50). The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
+  "description": "Rumblestrip's updates (#50): each a week after its release, a vulnerability fix at once and alone, a major alone. The rest comes grouped by kind, a pull request each: the Go modules and the tools merge by themselves once green, the actions wait for the owner. The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
   "enabledManagers": [
     "gomod",
     "github-actions",
@@ -18,7 +18,6 @@
     "gomodTidy"
   ],
   "prConcurrentLimit": 5,
-  "prHourlyLimit": 2,
   "packageRules": [
     {
       "description": "The go line moves with golangci-lint, by hand (ADR 1).",
@@ -43,6 +42,46 @@
         "minor"
       ],
       "enabled": false
+    },
+    {
+      "description": "The Go modules of go.mod and template/go.mod, Go's toolchain patches with them: one pull request, which merges by itself once green.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "Go modules"
+    },
+    {
+      "description": "The tools of tools.txt and the Dockerfile's image and PowerShell: one pull request, one rebuild of the image and one pass of the proofs.",
+      "matchManagers": [
+        "custom.regex",
+        "dockerfile"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "tools"
+    },
+    {
+      "description": "The actions the workflows pin, and their runners: .github/ is the owner's, so this one waits for them, and the rest doesn't wait with it.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "!McReaper/rumblestrip-go"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "GitHub Actions"
     },
     {
       "description": "rumblestrip.yml's and approval.yml's pin follow Rumblestrip's releases as soon as the owner tags one.",
