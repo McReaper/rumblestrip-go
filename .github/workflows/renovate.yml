@@ -1,0 +1,49 @@
+name: Renovate
+
+# Renovate, self-hosted, every night (#50): it reads renovate.json and opens
+# a pull request for each update, as the updates App's bot, which
+# rumblestrip.yml names as updates-bot. The App may write the code, pull
+# requests and workflows, so it moves the actions' pins too; the agent's App
+# never may. Its commits go through GitHub's API, which signs them.
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: renovate
+
+jobs:
+  renovate:
+    name: Renovate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: The updates App's token
+        id: app
+        uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
+        with:
+          client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RENOVATE_APP_KEY }}
+          # What Renovate does with it, no more: its branches and pull
+          # requests, the workflows' pins, and what it reads to decide.
+          permission-contents: write
+          permission-pull-requests: write
+          permission-workflows: write
+          permission-issues: write
+          permission-checks: read
+          permission-statuses: read
+          permission-administration: read
+          permission-vulnerability-alerts: read
+      - name: Renovate
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
+        with:
+          token: ${{ steps.app.outputs.token }}
+        env:
+          RENOVATE_REPOSITORIES: ${{ github.repository }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: required
+          RENOVATE_PLATFORM_COMMIT: enabled

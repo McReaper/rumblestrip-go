@@ -45,31 +45,42 @@ func readJSON(t *testing.T, path string, v any) {
 	}
 }
 
-func TestRumblestripsRulesetLetsOnlyTheOwnerMergeAnApprovedCheckedChange(t *testing.T) {
-	var r ruleset
-	readJSON(t, "../.github/ruleset.json", &r)
-	var types []string
-	for _, rule := range r.Rules {
-		types = append(types, rule.Type)
-		if rule.Type == "pull_request" {
-			// WHY: the merge needs an approval of the last push; earlier
-			// approvals stay on record for the merge check, which keeps a
-			// protected file approved while its content is the one approved.
-			for _, p := range []string{`"require_code_owner_review": true`, `"dismiss_stale_reviews_on_push": false`, `"require_last_push_approval": true`} {
-				if !strings.Contains(string(rule.Parameters), p) {
-					t.Errorf("pull_request rule lacks %s", p)
-				}
-			}
+// WHY: Rumblestrip merges itself as an app does (#60): its ruleset is the
+// one init writes, plus ci.yml's job, which proves the change in its own
+// image. Check waits for that job, so Merge never asks before it passed.
+func TestRumblestripsRulesetIsAnAppsPlusItsProofs(t *testing.T) {
+	var own, app ruleset
+	readJSON(t, "../.github/ruleset.json", &own)
+	readJSON(t, "../internal/initrepo/files/ruleset.json", &app)
+	for i, rule := range app.Rules {
+		got := own.Rules[min(i, len(own.Rules)-1)]
+		want := compactJSON(t, rule.Parameters)
+		if rule.Type == "required_status_checks" {
+			want = strings.Replace(want, `}]}`, `},{"context":"rumblestrip","integration_id":15368}]}`, 1)
+		}
+		if len(own.Rules) != len(app.Rules) || got.Type != rule.Type || compactJSON(t, got.Parameters) != want {
+			t.Errorf("rule %d: %s %s, want %s %s", i, got.Type, got.Parameters, rule.Type, want)
 		}
 	}
-	for _, want := range []string{"update", "pull_request", "required_status_checks", "non_fast_forward", "deletion"} {
-		if !slices.Contains(types, want) {
-			t.Errorf("the ruleset lacks a %s rule", want)
-		}
+	if len(own.BypassActors) != 1 || own.BypassActors[0].BypassMode != "pull_request" {
+		t.Errorf("only the admin role may bypass, through a pull request: %+v", own.BypassActors)
 	}
-	if len(r.BypassActors) != 1 || r.BypassActors[0].BypassMode != "pull_request" {
-		t.Errorf("only the admin role may bypass, through a pull request: %+v", r.BypassActors)
+	caller := readFile(t, "../.github/workflows/rumblestrip.yml")
+	if !strings.Contains(caller, "      wait-for-workflow: .github/workflows/ci.yml\n") || !strings.Contains(readFile(t, "../.github/workflows/ci.yml"), "\n  rumblestrip:\n") {
+		t.Error("rumblestrip.yml doesn't make Check wait for ci.yml, whose rumblestrip job the ruleset requires")
 	}
+}
+
+func compactJSON(t *testing.T, data []byte) string {
+	t.Helper()
+	var b bytes.Buffer
+	if len(data) == 0 {
+		return ""
+	}
+	if err := json.Compact(&b, data); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
 }
 
 // WHY: an app's change merges by itself once green. GitHub asks no review

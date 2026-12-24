@@ -1,5 +1,5 @@
 {
-  "name": "main: the owner merges every change to Rumblestrip",
+  "name": "main: a change merges once its checks pass and the owner approved what is theirs",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
@@ -20,18 +20,14 @@
     { "type": "non_fast_forward" },
     { "type": "required_linear_history" },
     {
-      "type": "update",
-      "parameters": { "update_allows_fetch_and_merge": false }
-    },
-    {
       "type": "pull_request",
       "parameters": {
-        "required_approving_review_count": 1,
+        "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": false,
         "require_code_owner_review": true,
-        "require_last_push_approval": true,
+        "require_last_push_approval": false,
         "required_review_thread_resolution": false,
-        "allowed_merge_methods": ["rebase", "squash"]
+        "allowed_merge_methods": ["squash"]
       }
     },
     {
@@ -39,7 +35,11 @@
       "parameters": {
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
-        "required_status_checks": [{ "context": "rumblestrip" }]
+        "required_status_checks": [
+          { "context": "Pull request / Check", "integration_id": 15368 },
+          { "context": "Rumblestrip / Owner approval", "integration_id": 15368 },
+          { "context": "rumblestrip", "integration_id": 15368 }
+        ]
       }
     }
   ]

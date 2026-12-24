@@ -2,15 +2,15 @@ name: Rumblestrip
 
 # Rumblestrip judges its own pull requests as it judges an app's: the
 # gates, the review sheet and the merge of rumblestrip-check.yml, at the
-# commit of main the uses line pins, whose image main published. ci.yml
-# judges the change with its own Rumblestrip too: main's sees a rule the
-# change weakens to pass, the change's a rule it adds that Rumblestrip
-# breaks. The pin moves by hand until Renovate does (#50). The gates that
-# don't fit Rumblestrip are off in .rumblestrip/gates.json.
+# release the uses line pins, which Renovate moves to each new one (#50).
+# ci.yml judges the change with its own Rumblestrip too: the release's sees
+# a rule the change weakens to pass, the change's a rule it adds that
+# Rumblestrip breaks. The gates that don't fit Rumblestrip are off in
+# .rumblestrip/gates.json.
 #
 # The merge is the App's whose Client ID and key are the repository's
-# secrets: until it has them, Merge says so. rumblestrip-approval.yml here
-# is the workflow apps call, so the approval's caller comes with the App.
+# secrets, the one .rumblestrip/app.json names. The owner's approval re-runs
+# the review sheet through approval.yml.
 
 on:
   pull_request:
@@ -36,9 +36,14 @@ jobs:
       statuses: write # the owner's approval
       actions: read # the gates' results
       id-token: write # Rumblestrip's version, read from the job's token
-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@91a35788ec8feedf0554ed2078d078a04e85ff90 # v0.8.3-0.20261223155329-91a35788ec8f
+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@3832a0c6d24a0f1bf9b594015fa6a58e6f8e4e3b # v0.9.0
     with:
       owner: McReaper
+      # ci.yml's job, which the ruleset requires, proves the change in its
+      # own image and takes longer than the gates: Check waits for it.
+      wait-for-workflow: .github/workflows/ci.yml
+      # Renovate opens its pull requests as the updates App's bot.
+      updates-bot: rumblestrip-updates[bot]
     secrets:
       # The App Rumblestrip merges as, once the repository has its secrets.
       RUMBLESTRIP_APP_CLIENT_ID: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID }}
