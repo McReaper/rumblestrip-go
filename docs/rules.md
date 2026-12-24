@@ -30,7 +30,7 @@ internal/platform/                 the shared kernel, which knows no module
 pkg/<lib>/                         libraries
 ```
 
-Go's nested `internal/` makes importing another module's inside a compile error. Each operation has one `Args` struct. Its `json` tags are the MCP arguments, and the CLI flags derive from them (`template/internal/platform/op`).
+Go's nested `internal/` makes importing another module's inside a compile error. Each operation has one `Args` struct. Its `json` tags make the MCP arguments and the CLI flags (`template/internal/platform/op`).
 
 ## Where the rules live
 
@@ -112,7 +112,7 @@ Left to review: the rare change to a rule. A pull request runs its own workflows
 Drift (C1): the owner can't read what the agent writes.
 
 - **The owner reads the spec and a short sheet, not the diff.**
-  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's.
+  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's, a new dependency with its license.
   - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
   - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
@@ -158,7 +158,7 @@ Drift: hollow tests, written to pass or changed to pass.
   - golden files;
   - the `new-feature` skill: the spec goes first, in its own pull request, then the build, with its unit tests first.
 
-There is no coverage gate, because mutation already counts uncovered code.
+No coverage gate: mutation already counts uncovered code.
 
 ## M1: local simplicity (blocking)
 
