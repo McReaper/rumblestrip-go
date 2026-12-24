@@ -40,6 +40,16 @@ on:
         required: false
         type: string
         default: ""
+      updates-bot:
+        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the App a self-hosted Renovate runs as.
+        required: false
+        type: string
+        default: ""
+      wait-for-workflow:
+        description: A workflow of the repository, by path, whose run on the pull request's head Check waits for and requires, when the ruleset requires a job of it that takes longer than the gates. Rumblestrip's own caller names ci.yml.
+        required: false
+        type: string
+        default: ""
     secrets:
       RUMBLESTRIP_APP_CLIENT_ID:
         description: The Client ID of the GitHub App the merge job merges as; rumblestrip init github sets it.
@@ -70,11 +80,16 @@ jobs:
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
+          UPDATES_BOT: ${{ inputs.updates-bot }}
         run: |
+          update=false
           case $AUTHOR in
-            'dependabot[bot]' | 'renovate[bot]') echo "update=true" >> "$GITHUB_OUTPUT" ;;
-            *) echo "update=false" >> "$GITHUB_OUTPUT" ;;
+            'dependabot[bot]' | 'renovate[bot]') update=true ;;
           esac
+          if [ -n "$UPDATES_BOT" ] && [ "$AUTHOR" = "$UPDATES_BOT" ]; then
+            update=true
+          fi
+          echo "update=$update" >> "$GITHUB_OUTPUT"
       - name: Which gates judge this change?
         # A gate this change can't fail gets no job. A bot's dependency
         # update runs what shows the update works: the dependencies, the
@@ -359,6 +374,34 @@ jobs:
             echo "This pull request goes into \`$BASE_PR\`, not the default branch, and is in no stack: GitHub would never move it onto the default branch once the one below merged. The agent makes the two one stack."
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
+      - name: Did the workflow the repository names pass?
+        # A ruleset can require a job of another workflow, as Rumblestrip's
+        # requires ci.yml's, longer than the gates: Merge would ask GitHub to
+        # merge before it finished, and GitHub would refuse. Check waits for
+        # it, and fails with it.
+        id: wait
+        if: ${{ !cancelled() && inputs.wait-for-workflow != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW: ${{ inputs.wait-for-workflow }}
+        run: |
+          set -eu
+          for _ in $(seq 1 90); do
+            run=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
+              --jq "[.workflow_runs[] | select(.path == \"$WORKFLOW\")] | first | if . == null then \"\" else \"\(.status) \(.conclusion) \(.html_url)\" end")
+            case $run in
+              "completed success "*)
+                echo "$WORKFLOW passed"
+                exit 0 ;;
+              completed*)
+                { echo "name=${WORKFLOW##*/}"; echo "link=[${WORKFLOW##*/}](${run##* })"; } >> "$GITHUB_OUTPUT"
+                exit 0 ;;
+            esac
+            sleep 30
+          done
+          { echo "name=${WORKFLOW##*/} (still running after 45 minutes)"; echo "link=${WORKFLOW##*/} (still running after 45 minutes)"; } >> "$GITHUB_OUTPUT"
       - name: Did every gate pass?
         if: ${{ !cancelled() }}
         env:
@@ -371,16 +414,23 @@ jobs:
           APPROVAL: ${{ needs.review.outputs.approval }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
           OFF: ${{ needs.version.outputs.off }}
+          WAITED_NAME: ${{ steps.wait.outputs.name }}
+          WAITED_LINK: ${{ steps.wait.outputs.link }}
         run: |
           set -eu
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
             --jq '.jobs[] | select(.name | test(" / (Check|Merge)$") | not) | "\(.conclusion // "pending")\t\(.name | sub("^.* / "; ""))\t\(.html_url)"')
           failed() { printf '%s\n' "$jobs" | awk -F '\t' -v link="$1" '$2 != "" && $1 != "success" && $1 != "skipped" {printf "%s%s", sep, (link ? "[" $2 "](" $3 ")" : $2); sep=", "}'; }
           names=$(failed 0)
+          links=$(failed 1)
+          if [ -n "${WAITED_NAME:-}" ]; then
+            names="${names:+$names, }$WAITED_NAME"
+            links="${links:+$links, }$WAITED_LINK"
+          fi
           if [ -n "$names" ]; then
             count=$(printf '%s' "$names" | awk -F ', ' '{print NF}')
             if [ "$count" -eq 1 ]; then what="1 check fails"; them=it; else what="$count checks fail"; them=them; fi
-            status="❌ $what: $(failed 1). The agent fixes $them; the checks run again on its next push."
+            status="❌ $what: $links. The agent fixes $them; the checks run again on its next push."
             if [ "$APPROVAL" = waiting ]; then status="$status Meanwhile, what is yours to approve is below."; fi
           elif [ "$NEEDS" != "success success success" ]; then
             what="a job of Rumblestrip did not finish"

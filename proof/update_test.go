@@ -30,12 +30,15 @@ func stepOutput(t *testing.T, script string, env ...string) (string, int) {
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	author := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
 	for login, want := range map[string]string{
-		"dependabot[bot]": "update=true", "renovate[bot]": "update=true",
+		"dependabot[bot]": "update=true", "renovate[bot]": "update=true", "rumblestrip-updates[bot]": "update=true",
 		"t7-companion-maintainer[bot]": "update=false", "octo": "update=false",
 	} {
-		if got, code := stepOutput(t, author, "AUTHOR="+login); code != 0 || got != want {
+		if got, code := stepOutput(t, author, "AUTHOR="+login, "UPDATES_BOT=rumblestrip-updates[bot]"); code != 0 || got != want {
 			t.Errorf("a pull request by %s: exit %d, %q, want %q", login, code, got, want)
 		}
+	}
+	if got, _ := stepOutput(t, author, "AUTHOR=rumblestrip-updates[bot]", "UPDATES_BOT="); got != "update=false" {
+		t.Errorf("an App no caller names as its updates bot: %q", got)
 	}
 	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec"}) {
 		t.Errorf("a bot's update runs %v", got)

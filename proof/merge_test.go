@@ -230,21 +230,26 @@ rumblestrip() {
 		name, jobs, needs, approval, base string
 		code                              int
 		status                            string
+		waited                            string
 	}{
-		{"green", green, "success success success", "none", "main", 0, "✅ Every check passes. Rumblestrip merges it now."},
-		{"waiting for the owner", green, "success success success", "waiting", "main", 0, "✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."},
-		{"stacked", green, "success success success", "none", "spec/x", 0, "✅ Every check passes. It merges once the pull request below it in the stack has."},
+		{"green", green, "success success success", "none", "main", 0, "✅ Every check passes. Rumblestrip merges it now.", ""},
+		{"waiting for the owner", green, "success success success", "waiting", "main", 0, "✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then.", ""},
+		{"stacked", green, "success success success", "none", "spec/x", 0, "✅ Every check passes. It merges once the pull request below it in the stack has.", ""},
 		{
 			"a gate fails", `success\tRumblestrip version\thttps://x/0\nfailure\tTests\thttps://x/1\nsuccess\tSpec\thttps://x/2\n`, "success failure success", "none", "main", 1,
-			"❌ 1 check fails: [Tests](https://x/1). The agent fixes it; the checks run again on its next push.",
+			"❌ 1 check fails: [Tests](https://x/1). The agent fixes it; the checks run again on its next push.", "",
 		},
 		{
 			"two fail", `success\tRumblestrip version\thttps://x/0\nfailure\tTests\thttps://x/1\ncancelled\tSpec\thttps://x/2\n`, "success failure success", "waiting", "main", 1,
-			"❌ 2 checks fail: [Tests](https://x/1), [Spec](https://x/2). The agent fixes them; the checks run again on its next push. Meanwhile, what is yours to approve is below.",
+			"❌ 2 checks fail: [Tests](https://x/1), [Spec](https://x/2). The agent fixes them; the checks run again on its next push. Meanwhile, what is yours to approve is below.", "",
 		},
 		{
 			"a job before failed unseen", green, "success success failure", "", "main", 1,
-			"❌ A job of Rumblestrip did not finish: re-run the failed jobs. That is Rumblestrip's or the runner's fault, not the change's.",
+			"❌ A job of Rumblestrip did not finish: re-run the failed jobs. That is Rumblestrip's or the runner's fault, not the change's.", "",
+		},
+		{
+			"the workflow it waits for fails", green, "success success success", "none", "main", 1,
+			"❌ 1 check fails: [ci.yml](https://x/9). The agent fixes it; the checks run again on its next push.", "ci.yml",
 		},
 	} {
 		t.Run(c.name, func(t *testing.T) {
@@ -262,8 +267,14 @@ rumblestrip() {
 					t.Fatal(err)
 				}
 			}
-			out, code, _ := runStep(t, fake+script, "PR=7", "RUN=5", "JOBS="+c.jobs, "NEEDS="+c.needs, "APPROVAL="+c.approval, "BASE="+c.base, "DEFAULT=main",
-				`OFF=[{"title":"Architecture","why":"laid out by command"}]`, "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
+			waited := []string{"WAITED_NAME=", "WAITED_LINK="}
+			if c.waited != "" {
+				waited = []string{"WAITED_NAME=" + c.waited, "WAITED_LINK=[" + c.waited + "](https://x/9)"}
+			}
+			out, code, _ := runStep(t, fake+script, append([]string{
+				"PR=7", "RUN=5", "JOBS=" + c.jobs, "NEEDS=" + c.needs, "APPROVAL=" + c.approval, "BASE=" + c.base, "DEFAULT=main",
+				`OFF=[{"title":"Architecture","why":"laid out by command"}]`, "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"),
+			}, waited...)...)
 			if code != c.code {
 				t.Errorf("exit %d, want %d\n%s", code, c.code, out)
 			}
@@ -285,6 +296,39 @@ rumblestrip() {
 				}
 			}
 		})
+	}
+}
+
+// WHY: a ruleset that requires a slower workflow's job, as Rumblestrip's
+// does ci.yml's, would refuse Merge's merge while it ran: Check waits for
+// its run on the head, and names it when it fails.
+func TestTheCheckJobWaitsForTheWorkflowTheRepositoryNames(t *testing.T) {
+	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Did the workflow the repository names pass?")
+	fake := `sleep() { :; }
+gh() {
+  echo "gh $*" >> "$LOG"
+  n=$(cat "$RUNNER_TEMP/n" 2>/dev/null || echo 0)
+  echo $((n + 1)) > "$RUNNER_TEMP/n"
+  sed -n "$((n + 1))p" "$RUNNER_TEMP/answers"
+}
+`
+	for answers, want := range map[string]string{
+		"\nin_progress  https://x/9\ncompleted success https://x/9\n": "",
+		"in_progress  https://x/9\ncompleted failure https://x/9\n":   "name=ci.yml\nlink=[ci.yml](https://x/9)",
+	} {
+		tmp := t.TempDir()
+		if err := os.WriteFile(filepath.Join(tmp, "answers"), []byte(answers), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out := filepath.Join(tmp, "output")
+		_, code, log := runStep(t, fake+script, "HEAD=h1", "WORKFLOW=.github/workflows/ci.yml", "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)
+		got, err := os.ReadFile(out)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if code != 0 || strings.TrimSpace(string(got)) != want || !strings.Contains(log, "gh api repos/o/r/actions/runs?head_sha=h1&event=pull_request&per_page=100") {
+			t.Errorf("answers %q: exit %d, output %q, want %q\n%s", answers, code, got, want, log)
+		}
 	}
 }
 
