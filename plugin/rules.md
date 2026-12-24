@@ -13,6 +13,6 @@ Rules no check explains:
 - A scenario or a step you believe is wrong: never bend the code to it; fix it on the spec branch while its pull request is open, else in a new spec pull request below the build. The owner approves it again.
 - Change files with Edit and Write, never through a shell script: after each edit, a hook checks its package and tells you what it broke, before the push does.
 - Code only tests reach: delete it with its tests.
-- Never silence a check (`//nolint`, `t.Skip`, a build tag): fix the code, or stop and ask.
+- Never silence a check (`//nolint`, `t.Skip`, a build tag, a gate turned off in `.rumblestrip/gates.json`, which is the owner's): fix the code, or stop and ask.
 - A pull request's title is a conventional commit of 72 characters at most, `feat(notes): a blank title is refused`: it becomes the commit's subject on the default branch, and its description the commit's body.
 - A pull request merges by itself once its checks pass: never merge, never push to the default branch.
