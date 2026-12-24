@@ -1,0 +1,45 @@
+name: Rumblestrip
+
+# Rumblestrip judges its own pull requests as it judges an app's: the
+# gates, the review sheet and the merge of rumblestrip-check.yml, at the
+# commit of main the uses line pins, whose image main published. ci.yml
+# judges the change with its own Rumblestrip too: main's sees a rule the
+# change weakens to pass, the change's a rule it adds that Rumblestrip
+# breaks. The pin moves by hand until Renovate does (#50). The gates that
+# don't fit Rumblestrip are off in .rumblestrip/gates.json.
+#
+# The merge is the App's whose Client ID and key are the repository's
+# secrets: until it has them, Merge says so. rumblestrip-approval.yml here
+# is the workflow apps call, so the approval's caller comes with the App.
+
+on:
+  pull_request:
+    # edited: the title or the base changed (the job's condition).
+    types: [opened, synchronize, reopened, edited]
+
+permissions: {}
+
+jobs:
+  pr:
+    # WHY: an edit of the description alone runs nothing. The condition is
+    # this job's, not the called jobs': a skipped called job reports a
+    # skipped Check, which GitHub counts as passed.
+    if: github.event.action != 'edited' || github.event.changes.title || github.event.changes.base
+    name: Pull request
+    concurrency:
+      group: rumblestrip-${{ github.event.pull_request.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      pull-requests: write # Rumblestrip's comment
+      issues: write # Rumblestrip's label
+      statuses: write # the owner's approval
+      actions: read # the gates' results
+      id-token: write # Rumblestrip's version, read from the job's token
+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@91a35788ec8feedf0554ed2078d078a04e85ff90 # v0.8.3-0.20261223155329-91a35788ec8f
+    with:
+      owner: McReaper
+    secrets:
+      # The App Rumblestrip merges as, once the repository has its secrets.
+      RUMBLESTRIP_APP_CLIENT_ID: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID }}
+      RUMBLESTRIP_APP_KEY: ${{ secrets.RUMBLESTRIP_APP_KEY }}
