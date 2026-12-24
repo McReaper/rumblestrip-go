@@ -12,7 +12,7 @@ require (
 	github.com/spf13/cobra v1.10.2
 	github.com/spf13/pflag v1.0.10
 	go.uber.org/goleak v1.3.0
-	golang.org/x/text v0.33.0
+	golang.org/x/text v0.33.0 // proof: a version with known vulnerabilities, on purpose
 	pgregory.net/rapid v1.3.0
 )
 

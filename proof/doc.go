@@ -11,4 +11,10 @@
 // Lines starting with # are comments. "!isolated" runs the case alone,
 // rather than with the others. "!delete <file>" removes a clean file
 // first. "!expect-none <tool>" wants no finding from that tool.
+//
+// A case's go.mod takes the template's version of each module both
+// require, so that Renovate moving the template never breaks the case: a
+// line ending in "// proof: <why>" keeps the version it pins. A case's
+// go.sum holds only the lines of what it pins so; the template's holds
+// the rest.
 package proof

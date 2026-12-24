@@ -166,6 +166,12 @@ func copyCase(t *testing.T, c trialCase, dst string) {
 			return err
 		}
 		target := filepath.Join(dst, rel)
+		switch filepath.ToSlash(rel) {
+		case "go.mod":
+			data = alignGoMod(t, data)
+		case "go.sum":
+			data = addGoSum(t, target, data)
+		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
 			return err
 		}
@@ -250,4 +256,68 @@ func relTo(t *testing.T, dir, path string) string {
 		t.Fatal(err)
 	}
 	return filepath.ToSlash(rel)
+}
+
+// WHY: a case's go.mod is the template's with the case's one change in it,
+// and Renovate moves the template's versions. A case takes them, so its
+// go.mod matches the template's go.sum; a line that says "// proof:"
+// pins its version on purpose and keeps it.
+func alignGoMod(t *testing.T, caseMod []byte) []byte {
+	t.Helper()
+	versions := map[string]string{}
+	for line := range strings.Lines(readFile(t, filepath.Join(cleanDir, "go.mod"))) {
+		if m := requireLine.FindStringSubmatch(line); m != nil {
+			versions[m[2]] = m[3]
+		}
+	}
+	var b strings.Builder
+	for line := range strings.Lines(string(caseMod)) {
+		if m := requireLine.FindStringSubmatch(line); m != nil && versions[m[2]] != "" && !strings.Contains(line, "// proof:") {
+			line = m[1] + m[2] + " " + versions[m[2]] + m[4]
+		}
+		b.WriteString(line)
+	}
+	return []byte(b.String())
+}
+
+var requireLine = regexp.MustCompile(`^(\s*(?:require\s+)?)([^\s/]+\.[^\s/]+(?:/\S+)?)\s+(v\S+)(.*\n?)$`)
+
+// WHY: a case's go.sum holds only the lines of what it pins on purpose; the
+// template's go.sum holds the rest, which Renovate keeps current. Each line
+// goes where go mod tidy puts it: by module, then by version.
+func addGoSum(t *testing.T, target string, caseSum []byte) []byte {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(readFile(t, target)), "\n")
+	for line := range strings.Lines(string(caseSum)) {
+		if line = strings.TrimSpace(line); line != "" && !slices.Contains(lines, line) {
+			lines = append(lines, line)
+		}
+	}
+	slices.SortStableFunc(lines, compareSumLines)
+	return []byte(strings.Join(lines, "\n") + "\n")
+}
+
+func compareSumLines(a, b string) int {
+	pa, va, _ := strings.Cut(a, " ")
+	pb, vb, _ := strings.Cut(b, " ")
+	if c := strings.Compare(pa, pb); c != 0 {
+		return c
+	}
+	return slices.Compare(versionKey(va), versionKey(vb))
+}
+
+// WHY: v1.0.9 comes before v1.0.10, as go orders versions, not as text does.
+func versionKey(v string) []int {
+	var key []int
+	for _, part := range regexp.MustCompile(`\d+`).FindAllString(strings.Fields(v)[0], 3) {
+		n, err := strconv.Atoi(part)
+		if err != nil {
+			return key
+		}
+		key = append(key, n)
+	}
+	if strings.Contains(v, "/go.mod") {
+		key = append(key, 1)
+	}
+	return key
 }
