@@ -29,13 +29,15 @@ jobs:
           client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RENOVATE_APP_KEY }}
           # What Renovate does with it, no more: its branches and pull
-          # requests, the workflows' pins, and what it reads to decide.
+          # requests, the workflows' pins, the status it sets on each
+          # branch while an update waits out its week, and what it reads to
+          # decide.
           permission-contents: write
           permission-pull-requests: write
           permission-workflows: write
           permission-issues: write
-          permission-checks: read
-          permission-statuses: read
+          permission-checks: write
+          permission-statuses: write
           permission-administration: read
           permission-vulnerability-alerts: read
       - name: Renovate
