@@ -8,10 +8,9 @@ notes keeps short notes for people and agents, served as MCP tools (`notes mcp`)
 - `cmd/notes/`: wiring only: the config, the journal, the modules, the two surfaces. Its `smoke_test.go` builds the program and calls every tool and command with its example.
 - `internal/notes/`: the notes module's contract, the only package other code imports.
 - `internal/notes/internal/domain/`: the rules, pure: no I/O, no clock, no log.
-- `internal/notes/internal/add/`, `internal/notes/internal/list/`: one operation each, a vertical slice: its `Args`, its `Op` (name, description for agents, effect, example) and its tests. Slices don't import each other.
-- `internal/notes/internal/infra/`: files and other I/O, behind the interfaces the slices declare.
-- `internal/platform/`: shared by every module: the op binding, the journal, the config. It knows no module.
+- `internal/notes/internal/<operation>/`: a folder for each operation, a vertical slice, like `internal/notes/internal/add/`: its `Args`, its `Op` (name, description for agents, effect, example) and its tests. Slices don't import each other.
+- `internal/notes/internal/infra/`: every I/O, behind the interfaces the slices declare: files, a database, an outside API, a login provider, a security library. A change that gives the program a new power over the world, like the network, waits for the owner.
+- `internal/platform/`: what every module shares, like the op binding and the journal. It knows no module. It also holds the plumbing, like writing a file safely or calling the OS: look there before writing a helper, and add a new one there.
 - `pkg/slug/`: a library other programs may import: its exported API is a contract.
 
 Rumblestrip's commands and the rules no check explains come with its Claude Code plugin, `rumblestrip`, which the repository's Claude Code settings, written by `rumblestrip init`, turn on.
-- Notes are short: a title and a few lines.

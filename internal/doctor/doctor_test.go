@@ -1,0 +1,132 @@
+package doctor_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/doctor"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+)
+
+type fakeGitHub map[string]string
+
+func (f fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
+	body, ok := f[r.Method+" "+r.Path]
+	if !ok {
+		return nil, errors.New("HTTP 404: Not Found")
+	}
+	return []byte(body), nil
+}
+
+const commit = "0123456789abcdef0123456789abcdef01234567"
+
+// WHY: a repository init set up whole: the App named, its secrets, the
+// ruleset as init writes it, push protection on, and a published pin.
+func whole(t *testing.T) (fakeGitHub, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		".rumblestrip/app.json":             `{"client_id": "Iv23abc"}`,
+		".github/workflows/rumblestrip.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n",
+	} {
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ruleset, err := os.ReadFile("../initrepo/files/ruleset.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fakeGitHub{
+		get("/actions/secrets"): `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}, {"name": "RUMBLESTRIP_APP_KEY"}]}`,
+		get("/rulesets"):        `[{"id": 7, "name": "main: a change merges once its checks pass and the owner approved what is theirs"}]`,
+		get("/rulesets/7"):      string(ruleset),
+		get(""):                 `{"security_and_analysis": {"secret_scanning_push_protection": {"status": "enabled"}}}`,
+	}, dir
+}
+
+// WHY: a repository as doctor sees it: GitHub's answers, its clone, and
+// whether the registry holds the pin's image.
+type trial struct {
+	api       fakeGitHub
+	dir       string
+	published bool
+}
+
+func run(t *testing.T, tr trial) []doctor.Line {
+	t.Helper()
+	return doctor.Run(t.Context(), doctor.Repository{Name: "o/r", Dir: tr.dir, API: tr.api, Published: func(_ context.Context, tag string) (bool, error) {
+		return tr.published && tag == "sha-"+commit, nil
+	}})
+}
+
+func remove(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func get(path string) string { return "GET repos/o/r" + path }
+
+func TestDoctorFindsNothingInARepositoryInitSetUpWhole(t *testing.T) {
+	api, dir := whole(t)
+	for _, l := range run(t, trial{api, dir, true}) {
+		if !l.OK {
+			t.Errorf("a whole repository: %s", l.Text)
+		}
+	}
+}
+
+// WHY: each piece missing is a pull request that would run into it; doctor
+// names that piece, and what to run, and passes the rest.
+func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
+	for want, breakIt := range map[string]func(*testing.T, fakeGitHub, string){
+		"names none, so the agent can't act as one": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			remove(t, filepath.Join(dir, ".rumblestrip/app.json"))
+		},
+		"RUMBLESTRIP_APP_KEY missing": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("/actions/secrets")] = `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}]}`
+		},
+		"GitHub enforces none of Rumblestrip's rules": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("/rulesets")] = `[]`
+		},
+		"also requires rumblestrip, which Merge doesn't": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("/rulesets/7")] = withCheck(api[get("/rulesets/7")], "rumblestrip")
+		},
+		"doesn't refuse a push that holds a secret": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("")] = `{"security_and_analysis": {}}`
+		},
+		"whose image Rumblestrip never published": nil,
+		"no .github/workflows/rumblestrip.yml: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			remove(t, filepath.Join(dir, ".github/workflows/rumblestrip.yml"))
+		},
+	} {
+		api, dir := whole(t)
+		if breakIt != nil {
+			breakIt(t, api, dir)
+		}
+		var failing []string
+		for _, l := range run(t, trial{api, dir, breakIt != nil}) {
+			if !l.OK {
+				failing = append(failing, l.Text)
+			}
+		}
+		if len(failing) != 1 || !strings.Contains(failing[0], want) {
+			t.Errorf("want one line saying %q, got %q", want, failing)
+		}
+	}
+}
+
+func withCheck(ruleset, context string) string {
+	return strings.Replace(ruleset, `"required_status_checks": [`, `"required_status_checks": [{ "context": "`+context+`" }, `, 1)
+}
