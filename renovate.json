@@ -18,6 +18,7 @@
     "gomodTidy"
   ],
   "prConcurrentLimit": 5,
+  "prHourlyLimit": 0,
   "packageRules": [
     {
       "description": "The go line moves with golangci-lint, by hand (ADR 1).",
