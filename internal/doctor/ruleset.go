@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
@@ -34,10 +35,17 @@ func ruleset(ctx context.Context, r Repository) Line {
 	switch {
 	case len(missing) > 0:
 		return Line{false, "the ruleset: it doesn't require " + strings.Join(missing, " and ") + ": run rumblestrip init github --repo " + r.Name}
-	case len(extra) > 0:
-		return Line{false, "the ruleset: it also requires " + strings.Join(extra, " and ") + ", which Merge doesn't wait for, so GitHub refuses the merge while it runs"}
+	case len(extra) > 0 && !waits(r):
+		return Line{false, "the ruleset: it also requires " + strings.Join(extra, " and ") + ", which Merge doesn't wait for, so GitHub refuses the merge while it runs: name its workflow in rumblestrip.yml's wait-for-workflow"}
 	}
-	return Line{true, "the ruleset: it requires " + strings.Join(want, " and ")}
+	return Line{true, "the ruleset: it requires " + strings.Join(got, " and ")}
+}
+
+// WHY: Check waits for the workflow rumblestrip.yml names, so a check of
+// it the ruleset requires is passed before Merge asks.
+func waits(r Repository) bool {
+	data, err := files.ReadIn(r.Dir, ".github/workflows/rumblestrip.yml")
+	return err == nil && strings.Contains(string(data), "wait-for-workflow: ")
 }
 
 func rulesetID(ctx context.Context, r Repository, name string) (int64, error) {

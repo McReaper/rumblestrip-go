@@ -127,6 +127,26 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 	}
 }
 
+// WHY: Rumblestrip's own ruleset requires ci.yml's job too; Check waits for
+// it when rumblestrip.yml names the workflow, so it holds the merge no more.
+func TestDoctorTakesARequiredCheckCheckWaitsFor(t *testing.T) {
+	api, dir := whole(t)
+	api[get("/rulesets/7")] = withCheck(api[get("/rulesets/7")], "rumblestrip")
+	caller := filepath.Join(dir, ".github/workflows/rumblestrip.yml")
+	data, err := os.ReadFile(caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(caller, append(data, []byte("      wait-for-workflow: .github/workflows/ci.yml\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, l := range run(t, trial{api, dir, true}) {
+		if !l.OK {
+			t.Errorf("a required check Check waits for: %s", l.Text)
+		}
+	}
+}
+
 func withCheck(ruleset, context string) string {
 	return strings.Replace(ruleset, `"required_status_checks": [`, `"required_status_checks": [{ "context": "`+context+`" }, `, 1)
 }
