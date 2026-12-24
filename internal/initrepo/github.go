@@ -81,11 +81,24 @@ func Protect(ctx context.Context, api API, repo string) ([]string, error) {
 	if _, err := api.Call(ctx, Request{Method: "PATCH", Path: "repos/" + repo, Body: settings}); err != nil {
 		return done, err
 	}
-	done = append(done, "merged branches deleted, squash merges allowed, branches behind their base can be updated")
+	done = append(done, "merged branches deleted, squash merges allowed, branches behind their base can be updated", pushProtection(ctx, api, repo))
 	if _, err := api.Call(ctx, Request{Method: "PUT", Path: "repos/" + repo + "/immutable-releases"}); err != nil {
 		return done, err
 	}
 	return append(done, "releases immutable"), nil
+}
+
+// WHY: gitleaks checks the agent's commits on the owner's machine and in
+// the gates; a push from anywhere else reaches GitHub unchecked until its
+// pull request runs. GitHub refuses it at the push, free on a public
+// repository; a private one needs GitHub Secret Protection, and init goes
+// on without it.
+func pushProtection(ctx context.Context, api API, repo string) string {
+	body := []byte(`{"security_and_analysis": {"secret_scanning": {"status": "enabled"}, "secret_scanning_push_protection": {"status": "enabled"}}}`)
+	if _, err := api.Call(ctx, Request{Method: "PATCH", Path: "repos/" + repo, Body: body}); err != nil {
+		return "pushes holding a secret not refused by GitHub, which a private repository needs GitHub Secret Protection for: gitleaks still holds (" + err.Error() + ")"
+	}
+	return "pushes holding a known secret refused"
 }
 
 // Pushed says whether the default branch of repo ("owner/name") holds

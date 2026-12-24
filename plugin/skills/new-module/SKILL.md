@@ -24,6 +24,7 @@ internal/<m>/<m>.go            the contract: Open, Close, Register(s, j), Comman
 internal/<m>/GLOSSARY.md       each domain type: what it means, what makes one
 internal/<m>/glossary_test.go  notes' test, copied: it fails on a domain type with no line
 internal/<m>/<m>_test.go       the golden test of its tools (testdata/tools.golden.json)
+internal/<m>/parity_test.go    notes' test, copied: each tool is a command with the same arguments
 internal/<m>/internal/domain/  pure: types, their Parse functions, the rules
 internal/<m>/internal/infra/   its storage, behind the interfaces its slices declare
 ```
