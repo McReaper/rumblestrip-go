@@ -15,7 +15,8 @@
   "internalChecksFilter": "strict",
   "osvVulnerabilityAlerts": true,
   "postUpdateOptions": [
-    "gomodTidy"
+    "gomodTidy",
+    "gomodUpdateImportPaths"
   ],
   "prConcurrentLimit": 5,
   "prHourlyLimit": 0,
