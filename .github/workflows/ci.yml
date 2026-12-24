@@ -13,8 +13,8 @@ jobs:
     # Rumblestrip's image is built first, and every check runs in it, with
     # the tools the image carries, at the versions tools.txt pins: the
     # change's own Rumblestrip judges all of Rumblestrip, and its proofs
-    # prove every rule. rumblestrip.yml judges the change too, with main's
-    # Rumblestrip, as it judges an app's.
+    # prove every rule. It's the one judge of Rumblestrip's changes: Rumblestrip
+    # isn't merged as an app (ADR 12).
     runs-on: ubuntu-latest
     permissions:
       contents: read

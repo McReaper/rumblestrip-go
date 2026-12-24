@@ -93,6 +93,36 @@ type renovateManager struct {
 
 type renovateConfig []renovateManager
 
+// WHY: Renovate merges an update only where nothing it changes is the
+// owner's to read: the Go modules and the tools, which the proofs judge
+// whole. An action's pin runs with the repository's tokens, and a major
+// changes an API, so the owner merges those.
+func TestRenovateMergesOnlyTheModulesAndTheTools(t *testing.T) {
+	var config struct {
+		Automerge    bool `json:"automerge"`
+		PackageRules []struct {
+			GroupName        string   `json:"groupName"`
+			MatchUpdateTypes []string `json:"matchUpdateTypes"`
+			Automerge        bool     `json:"automerge"`
+		} `json:"packageRules"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	var merged []string
+	for _, r := range config.PackageRules {
+		if r.Automerge {
+			merged = append(merged, r.GroupName)
+		}
+		if r.Automerge && slices.Contains(r.MatchUpdateTypes, "major") {
+			t.Errorf("renovate.json merges the majors of %q", r.GroupName)
+		}
+	}
+	if config.Automerge || !slices.Equal(merged, []string{"Go modules", "tools"}) {
+		t.Errorf("renovate.json merges %q (everything: %t), want the Go modules and the tools alone", merged, config.Automerge)
+	}
+}
+
 // WHY: Renovate's patterns are JavaScript's, and the ones its config holds
 // read the same in Go: /…/ around a file pattern, named groups as (?<…>).
 func renovateManagers(t *testing.T) renovateConfig {

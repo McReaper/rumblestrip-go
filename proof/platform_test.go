@@ -45,29 +45,30 @@ func readJSON(t *testing.T, path string, v any) {
 	}
 }
 
-// WHY: Rumblestrip merges itself as an app does (#60): its ruleset is the
-// one init writes, plus ci.yml's job, which proves the change in its own
-// image. Check waits for that job, so Merge never asks before it passed.
-func TestRumblestripsRulesetIsAnAppsPlusItsProofs(t *testing.T) {
-	var own, app ruleset
-	readJSON(t, "../.github/ruleset.json", &own)
-	readJSON(t, "../internal/initrepo/files/ruleset.json", &app)
-	for i, rule := range app.Rules {
-		got := own.Rules[min(i, len(own.Rules)-1)]
-		want := compactJSON(t, rule.Parameters)
-		if rule.Type == "required_status_checks" {
-			want = strings.Replace(want, `}]}`, `},{"context":"rumblestrip","integration_id":15368}]}`, 1)
-		}
-		if len(own.Rules) != len(app.Rules) || got.Type != rule.Type || compactJSON(t, got.Parameters) != want {
-			t.Errorf("rule %d: %s %s, want %s %s", i, got.Type, got.Parameters, rule.Type, want)
-		}
+// WHY: Rumblestrip isn't merged as an app (ADR 12). The agent acts as the
+// owner's account, so a review it needs can't tell the two apart, and a
+// bypass would skip the proofs too. A change merges through a pull request
+// once ci.yml's job passes, and nobody may bypass that.
+func TestRumblestripsRulesetMergesWhatCIPassedAndNoOneBypassesIt(t *testing.T) {
+	var r ruleset
+	readJSON(t, "../.github/ruleset.json", &r)
+	if len(r.BypassActors) != 0 {
+		t.Errorf("nobody may bypass Rumblestrip's ruleset: %+v", r.BypassActors)
 	}
-	if len(own.BypassActors) != 1 || own.BypassActors[0].BypassMode != "pull_request" {
-		t.Errorf("only the admin role may bypass, through a pull request: %+v", own.BypassActors)
+	rules := map[string]string{}
+	for _, rule := range r.Rules {
+		rules[rule.Type] = compactJSON(t, rule.Parameters)
 	}
-	caller := readFile(t, "../.github/workflows/rumblestrip.yml")
-	if !strings.Contains(caller, "      wait-for-workflow: .github/workflows/ci.yml\n") || !strings.Contains(readFile(t, "../.github/workflows/ci.yml"), "\n  rumblestrip:\n") {
-		t.Error("rumblestrip.yml doesn't make Check wait for ci.yml, whose rumblestrip job the ruleset requires")
+	want := map[string]string{
+		"deletion": "", "non_fast_forward": "", "required_linear_history": "",
+		"pull_request":           `{"required_approving_review_count":0,"dismiss_stale_reviews_on_push":false,"require_code_owner_review":false,"require_last_push_approval":false,"required_review_thread_resolution":false,"allowed_merge_methods":["squash"]}`,
+		"required_status_checks": `{"strict_required_status_checks_policy":false,"do_not_enforce_on_create":false,"required_status_checks":[{"context":"rumblestrip","integration_id":15368}]}`,
+	}
+	if !maps.Equal(rules, want) {
+		t.Errorf("Rumblestrip's ruleset:\n%v\nwant:\n%v", rules, want)
+	}
+	if !strings.Contains(readFile(t, "../.github/workflows/ci.yml"), "\n  rumblestrip:\n") {
+		t.Error("ci.yml has no rumblestrip job, which the ruleset requires")
 	}
 }
 

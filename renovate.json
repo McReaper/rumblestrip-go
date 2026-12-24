@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Rumblestrip's updates (#50): each a week after its release, a vulnerability fix at once and alone, a major alone. The rest comes grouped by kind, a pull request each: the Go modules and the tools merge by themselves once green, the actions wait for the owner. The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
+  "description": "Rumblestrip's updates (#50): each a week after its release, a vulnerability fix at once and alone, a major alone. The rest comes grouped by kind, a pull request each: Renovate merges the Go modules' and the tools' once ci.yml passes, and the owner merges the actions'. The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
   "enabledManagers": [
     "gomod",
     "github-actions",
@@ -46,7 +46,7 @@
       "enabled": false
     },
     {
-      "description": "The Go modules of go.mod and template/go.mod, Go's toolchain patches with them: one pull request, which merges by itself once green.",
+      "description": "The Go modules of go.mod and template/go.mod, Go's toolchain patches with them: one pull request, which Renovate merges once ci.yml passes.",
       "matchManagers": [
         "gomod"
       ],
@@ -55,7 +55,8 @@
         "patch",
         "digest"
       ],
-      "groupName": "Go modules"
+      "groupName": "Go modules",
+      "automerge": true
     },
     {
       "description": "gherkin's majors require messages' next: both move in one pull request, or neither builds.",
@@ -72,7 +73,7 @@
       "groupName": "cucumber gherkin and messages"
     },
     {
-      "description": "The tools of tools.txt and the Dockerfile's image and PowerShell: one pull request, one rebuild of the image and one pass of the proofs.",
+      "description": "The tools of tools.txt and the Dockerfile's image and PowerShell: one pull request, one rebuild of the image and one pass of the proofs, which Renovate merges once they pass.",
       "matchManagers": [
         "custom.regex",
         "dockerfile"
@@ -82,15 +83,13 @@
         "patch",
         "digest"
       ],
-      "groupName": "tools"
+      "groupName": "tools",
+      "automerge": true
     },
     {
-      "description": "The actions the workflows pin, and their runners: .github/ is the owner's, so this one waits for them, and the rest doesn't wait with it.",
+      "description": "The actions the workflows pin, and their runners: a pin runs with the repository's tokens, so the owner merges this one, and the rest doesn't wait with it.",
       "matchManagers": [
         "github-actions"
-      ],
-      "matchDepNames": [
-        "!McReaper/rumblestrip-go"
       ],
       "matchUpdateTypes": [
         "minor",
@@ -98,16 +97,6 @@
         "digest"
       ],
       "groupName": "GitHub Actions"
-    },
-    {
-      "description": "rumblestrip.yml's and approval.yml's pin follow Rumblestrip's releases as soon as the owner tags one.",
-      "matchManagers": [
-        "github-actions"
-      ],
-      "matchDepNames": [
-        "McReaper/rumblestrip-go"
-      ],
-      "minimumReleaseAge": "0 days"
     }
   ],
   "customManagers": [
