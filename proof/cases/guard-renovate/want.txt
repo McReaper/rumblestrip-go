@@ -1,0 +1,4 @@
+# T2: the dependency updates' settings are the owner's: an agent that set Renovate to merge its updates by
+# itself, or to skip some, would change what reaches the code without a check saying so.
+!isolated
+guard/protected-harness renovate.json:0 the dependency updates' settings added

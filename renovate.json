@@ -1,0 +1,132 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Rumblestrip's updates, each a week after its release and a vulnerability fix at once (#50). The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
+  "enabledManagers": [
+    "gomod",
+    "github-actions",
+    "dockerfile",
+    "custom.regex"
+  ],
+  "ignorePaths": [
+    "proof/cases/**",
+    "**/testdata/**"
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "postUpdateOptions": [
+    "gomodTidy"
+  ],
+  "prConcurrentLimit": 5,
+  "prHourlyLimit": 2,
+  "packageRules": [
+    {
+      "description": "The go line moves with golangci-lint, by hand (ADR 1).",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "golang"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Go's toolchain line takes its patches: a new minor waits for a golangci-lint that supports it (ADR 1).",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "toolchain"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "rumblestrip.yml's pin on main moves by hand until the owner decides how: each bump on main would make the next one.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchDepNames": [
+        "McReaper/rumblestrip-go"
+      ],
+      "enabled": false
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "The Go tools in tools.txt, as package@version: the module is the path before /cmd/, if any.",
+      "managerFilePatterns": [
+        "/^tools\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)(?<depName>(?<packageName>[a-z0-9.-]+\\.[a-z]+/[^\\s@]+?)(?:/cmd/[^\\s@]+)?)@(?<currentValue>v\\S+)"
+      ],
+      "datasourceTemplate": "go"
+    },
+    {
+      "customType": "regex",
+      "description": "zizmor in tools.txt, from PyPI.",
+      "managerFilePatterns": [
+        "/^tools\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)zizmor (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "zizmor",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "shellcheck in tools.txt, from its GitHub releases.",
+      "managerFilePatterns": [
+        "/^tools\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)shellcheck (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "koalaman/shellcheck",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "gh in tools.txt, from its GitHub releases.",
+      "managerFilePatterns": [
+        "/^tools\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)gh (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "cli/cli",
+      "datasourceTemplate": "github-releases",
+      "extractVersionTemplate": "^v(?<version>.+)$"
+    },
+    {
+      "customType": "regex",
+      "description": "PSScriptAnalyzer in tools.txt, from the PowerShell Gallery.",
+      "managerFilePatterns": [
+        "/^tools\\.txt$/"
+      ],
+      "matchStrings": [
+        "(?:^|\\n)PSScriptAnalyzer (?<currentValue>\\S+)"
+      ],
+      "depNameTemplate": "PSScriptAnalyzer",
+      "datasourceTemplate": "nuget",
+      "registryUrlTemplate": "https://www.powershellgallery.com/api/v2/"
+    },
+    {
+      "customType": "regex",
+      "description": "The Dockerfile's versions, each under a renovate: comment.",
+      "managerFilePatterns": [
+        "/^Dockerfile$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)(?: extractVersion=(?<extractVersion>\\S+))?\\nARG [A-Z_]+_VERSION=(?<currentValue>\\S+)"
+      ]
+    }
+  ]
+}

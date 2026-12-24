@@ -33,7 +33,7 @@ Besides the spec, these are yours:
 - a step, the code that checks a phrase of a scenario: the comment names the phrase. A spec's pull request holds nothing else, so no code merges on your approval;
 - a new dependency, or a change to Go's version;
 - a change that gives the app a new power over the outside world, like reaching the network. The comment says which part gains which power;
-- the agent's instructions and the CI: `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`, `.rumblestrip/`, the ADRs;
+- the agent's instructions and the CI: `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`, `.rumblestrip/`, `renovate.json`, the ADRs;
 - a doc the agent would stop rereading. Rereading one is the agent's: the Docs check makes it reread each doc once a quarter of the code has changed;
 - an incompatible change to a library's API (`pkg/`);
 - a change of more than 400 lines of code.

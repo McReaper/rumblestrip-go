@@ -1,0 +1,147 @@
+package proof_test
+
+import (
+	"encoding/json"
+	"os/exec"
+	"path"
+	"regexp"
+	"slices"
+	"strings"
+	"testing"
+)
+
+// WHY: Renovate moves only what its config reads (#50). A tool added to
+// tools.txt, or a version to the Dockerfile, that no manager reads would
+// stay where it is, and its updates would never come.
+func TestRenovateReadsEveryPinnedTool(t *testing.T) {
+	managers := renovateManagers(t)
+	tools := readFile(t, "../tools.txt")
+	for line := range strings.Lines(tools) {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		read := managers.reading("tools.txt", "\n"+line+"\n")
+		if len(read) != 1 {
+			t.Errorf("tools.txt: %d of Renovate's managers read %q, want 1", len(read), line)
+			continue
+		}
+		name, version, _ := strings.Cut(strings.ReplaceAll(line, "@", " "), " ")
+		if read[0]["currentValue"] != version {
+			t.Errorf("tools.txt: Renovate reads %q's version as %q, want %q", name, read[0]["currentValue"], version)
+		}
+		if strings.Contains(line, "@") {
+			checkModule(t, name, read[0]["packageName"])
+		}
+	}
+	dockerfile := readFile(t, "../Dockerfile")
+	for _, block := range regexp.MustCompile(`# renovate: [^\n]*\nARG ([A-Z_]+)=[^\n]*\n`).FindAllStringSubmatch(dockerfile, -1) {
+		if len(managers.reading("Dockerfile", block[0])) == 0 && !strings.Contains(dockerfile, "FROM ${"+block[1]+"}") {
+			t.Errorf("Dockerfile: no manager of Renovate reads %s", block[1])
+		}
+	}
+}
+
+// WHY: the cases pin what they prove on purpose, m8-vulnerable-dep a
+// vulnerable version: an update would "fix" the case and the proof would
+// lose its violation.
+func TestRenovateLeavesTheCasesAlone(t *testing.T) {
+	var config struct {
+		IgnorePaths []string `json:"ignorePaths"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(config.IgnorePaths, "proof/cases/**") {
+		t.Errorf("renovate.json's ignorePaths %q leave proof/cases/ to Renovate", config.IgnorePaths)
+	}
+}
+
+// WHY: Renovate's go datasource looks a module up, not a package: the
+// module tools.txt's line names must be the one the installed tool was
+// built from.
+func checkModule(t *testing.T, pkg, module string) {
+	t.Helper()
+	bin, err := exec.LookPath(binary(pkg))
+	if err != nil {
+		t.Errorf("%s isn't on the PATH: %v", binary(pkg), err)
+		return
+	}
+	out, err := exec.CommandContext(t.Context(), "go", "version", "-m", bin).Output()
+	if err != nil {
+		t.Errorf("go version -m %s: %v", bin, err)
+		return
+	}
+	if !strings.Contains(string(out), "\tmod\t"+module+"\t") {
+		t.Errorf("Renovate looks %s up as the module %q, but it was built from another:\n%s", pkg, module, out)
+	}
+}
+
+// WHY: go install names a binary after its package's last element, less a
+// major version's /vN.
+func binary(pkg string) string {
+	if regexp.MustCompile(`/v[0-9]+$`).MatchString(pkg) {
+		pkg = path.Dir(pkg)
+	}
+	return path.Base(pkg)
+}
+
+type renovateManager struct {
+	files   []*regexp.Regexp
+	matches []*regexp.Regexp
+}
+
+type renovateConfig []renovateManager
+
+// WHY: Renovate's patterns are JavaScript's, and the ones its config holds
+// read the same in Go: /…/ around a file pattern, named groups as (?<…>).
+func renovateManagers(t *testing.T) renovateConfig {
+	t.Helper()
+	var config struct {
+		CustomManagers []struct {
+			ManagerFilePatterns []string `json:"managerFilePatterns"`
+			MatchStrings        []string `json:"matchStrings"`
+		} `json:"customManagers"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
+		t.Fatal(err)
+	}
+	var out renovateConfig
+	for _, m := range config.CustomManagers {
+		var r renovateManager
+		for _, f := range m.ManagerFilePatterns {
+			r.files = append(r.files, regexp.MustCompile(strings.Trim(f, "/")))
+		}
+		for _, s := range m.MatchStrings {
+			r.matches = append(r.matches, regexp.MustCompile(s))
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// WHY: what each manager that reads file captures from text, by group.
+func (c renovateConfig) reading(file, text string) []map[string]string {
+	var out []map[string]string
+	for _, m := range c {
+		if !slices.ContainsFunc(m.files, func(f *regexp.Regexp) bool { return f.MatchString(file) }) {
+			continue
+		}
+		for _, re := range m.matches {
+			if got := re.FindStringSubmatch(text); got != nil {
+				out = append(out, groups(re, got))
+			}
+		}
+	}
+	return out
+}
+
+func groups(re *regexp.Regexp, match []string) map[string]string {
+	out := map[string]string{}
+	for i, name := range re.SubexpNames() {
+		if name != "" {
+			out[name] = match[i]
+		}
+	}
+	return out
+}

@@ -24,7 +24,10 @@ var (
 // Held for the owner, a fix to it would make a change that needs nothing
 // else of them wait for them.
 func Harness() []string {
-	return []string{".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/"}
+	return []string{
+		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/",
+		"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
+	}
 }
 
 // Free lists the files of the harness the agent changes without the
@@ -93,6 +96,8 @@ func harnessKind(p string) string {
 		return "the agent's settings"
 	case p == "AGENTS.md" || p == "CLAUDE.md":
 		return "the agent's instructions"
+	case strings.HasPrefix(p, "renovate.json") || strings.HasPrefix(p, ".renovaterc"):
+		return "the dependency updates' settings"
 	}
 	return "a decision record"
 }
