@@ -45,14 +45,14 @@
       "enabled": false
     },
     {
-      "description": "rumblestrip.yml's pin on main moves by hand until the owner decides how: each bump on main would make the next one.",
+      "description": "rumblestrip.yml's and approval.yml's pin follow Rumblestrip's releases as soon as the owner tags one.",
       "matchManagers": [
         "github-actions"
       ],
       "matchDepNames": [
         "McReaper/rumblestrip-go"
       ],
-      "enabled": false
+      "minimumReleaseAge": "0 days"
     }
   ],
   "customManagers": [

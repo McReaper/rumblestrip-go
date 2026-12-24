@@ -1,0 +1,20 @@
+name: Rumblestrip approval
+
+# The owner's approval re-runs the review sheet's job of rumblestrip.yml's
+# run on the approved commit, then Check and Merge after it. Rumblestrip's
+# own rumblestrip-approval.yml is the workflow apps call, so this caller
+# has another name. Its pin moves with rumblestrip.yml's.
+
+on:
+  pull_request_review:
+    types: [submitted]
+
+permissions: {}
+
+jobs:
+  approval:
+    name: Approval
+    permissions:
+      actions: write # re-run the review sheet's job
+      statuses: read # the owner's approval status
+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-approval.yml@3832a0c6d24a0f1bf9b594015fa6a58e6f8e4e3b # v0.9.0
