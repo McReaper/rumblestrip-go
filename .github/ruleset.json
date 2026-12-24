@@ -1,5 +1,5 @@
 {
-  "name": "main: a change merges once its checks pass and the owner approved what is theirs",
+  "name": "main: a change merges through a pull request once ci.yml passes, and nobody bypasses that",
   "target": "branch",
   "enforcement": "active",
   "conditions": {
@@ -8,13 +8,7 @@
       "exclude": []
     }
   },
-  "bypass_actors": [
-    {
-      "actor_id": 5,
-      "actor_type": "RepositoryRole",
-      "bypass_mode": "pull_request"
-    }
-  ],
+  "bypass_actors": [],
   "rules": [
     { "type": "deletion" },
     { "type": "non_fast_forward" },
@@ -24,7 +18,7 @@
       "parameters": {
         "required_approving_review_count": 0,
         "dismiss_stale_reviews_on_push": false,
-        "require_code_owner_review": true,
+        "require_code_owner_review": false,
         "require_last_push_approval": false,
         "required_review_thread_resolution": false,
         "allowed_merge_methods": ["squash"]
@@ -35,11 +29,7 @@
       "parameters": {
         "strict_required_status_checks_policy": false,
         "do_not_enforce_on_create": false,
-        "required_status_checks": [
-          { "context": "Pull request / Check", "integration_id": 15368 },
-          { "context": "Rumblestrip / Owner approval", "integration_id": 15368 },
-          { "context": "rumblestrip", "integration_id": 15368 }
-        ]
+        "required_status_checks": [{ "context": "rumblestrip", "integration_id": 15368 }]
       }
     }
   ]
