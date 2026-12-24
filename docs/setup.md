@@ -1,12 +1,12 @@
 # Setup in detail
 
-`rumblestrip init` takes three steps, in the repository's clone, and skips each one already done: run it again after each step it leaves you. You run it; the agent can't undo what it sets.
+`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: run it again after each step it leaves you. You run it; the agent can't undo what it sets.
 
 ## 1. The agent's identity: a GitHub App
 
-The App the repository names, or the one whose key your machine keeps. Otherwise init creates one from Rumblestrip's manifest in your browser. Its private key goes to your configuration directory, never into a repository. An App of yours will do: `--client-id <its Client ID>`.
+The App the repository names, or whose key your machine keeps. Otherwise init creates one from Rumblestrip's manifest in your browser. Its private key goes to your configuration directory, never into a repository. An App of yours will do: `--client-id <its Client ID>`.
 
-It may write code and pull requests. It may not touch the workflows or the repository's settings, so it can't change the rules that judge it, even through a pull request. In Claude Code, the agent's `gh` acts as it, so you can approve what it opens.
+It may write code and pull requests, never the workflows or the repository's settings, so it can't change the rules that judge it, even through a pull request. In Claude Code, the agent's `gh` acts as it, so you can approve what it opens.
 
 ## 2. The files the repository keeps
 
@@ -22,12 +22,13 @@ Once Rumblestrip's workflow is on the default branch:
 
 - **The default branch** takes changes only through a pull request, squash-merged. It needs two checks, both from GitHub Actions: `Pull request / Check`, every check passed, and `Rumblestrip / Owner approval`, your approval of what is yours.
 - **Tags and releases**: only you create or move a tag, and a published release can't change.
-- **The App's secrets**: its Client ID and key, so Rumblestrip merges as the App. A merge by the workflow's own token would leave a stack's next pull request behind.
+- **A push holding a known secret** is refused, where GitHub offers it: public repositories, or with Secret Protection.
+- **The App's secrets**: its Client ID and key, so Rumblestrip merges as the App: the workflow's own token would leave a stack's next pull request behind.
 - Merged branches are deleted, and a pull request behind its base shows GitHub's Update branch button.
 
 ## The agent's machine
 
-The plugin runs the agent's checks in Rumblestrip's image, through Docker: every tool they need, at the versions CI runs. On its first call for a pin, it installs `rumblestrip` at that version, through Go. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
+The plugin runs the agent's checks in Rumblestrip's image, through Docker, with the tools CI runs. On first use, it installs the pinned `rumblestrip` through Go. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
 
 ## Harder to undo: managed settings
 

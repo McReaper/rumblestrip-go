@@ -122,16 +122,25 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 }
 
 type fakeAPI struct {
-	calls []string
-	reply map[string]string
+	calls  []string
+	reply  map[string]string
+	refuse string // WHY: GitHub refuses a setting a repository can't have, push protection on a private one
 }
 
 func (f *fakeAPI) Call(_ context.Context, r initrepo.Request) ([]byte, error) {
 	f.calls = append(f.calls, r.Method+" "+r.Path)
-	if r.Method == "PATCH" && !strings.Contains(string(r.Body), `"delete_branch_on_merge": true`) {
+	body := string(r.Body)
+	switch {
+	case f.refuse != "" && strings.Contains(body, f.refuse):
+		return nil, errors.New("HTTP 422: Secret scanning is not available for this repository")
+	case r.Method != "PATCH":
+	case strings.Contains(body, "security_and_analysis"):
+		if !strings.Contains(body, `"secret_scanning_push_protection": {"status": "enabled"}`) {
+			return nil, errors.New("push protection not asked")
+		}
+	case !strings.Contains(body, `"delete_branch_on_merge": true`):
 		return nil, errors.New("the deletion of merged branches not asked")
-	}
-	if r.Method == "PATCH" && !strings.Contains(string(r.Body), `"allow_update_branch": true`) {
+	case !strings.Contains(body, `"allow_update_branch": true`):
 		return nil, errors.New("the Update branch button not asked")
 	}
 	return []byte(f.reply[r.Method+" "+r.Path]), nil
@@ -149,9 +158,25 @@ func TestProtectBringsAnExistingRulesetToRumblestripsAndCreatesTheOther(t *testi
 	if _, err := initrepo.Protect(t.Context(), api, "o/r"); err != nil {
 		t.Fatal(err)
 	}
-	want := []string{"GET repos/o/r/rulesets", "POST repos/o/r/rulesets", "PUT repos/o/r/rulesets/7", "PATCH repos/o/r", "PUT repos/o/r/immutable-releases"}
+	want := []string{"GET repos/o/r/rulesets", "POST repos/o/r/rulesets", "PUT repos/o/r/rulesets/7", "PATCH repos/o/r", "PATCH repos/o/r", "PUT repos/o/r/immutable-releases"}
 	if diff := cmp.Diff(want, api.calls); diff != "" {
 		t.Errorf("calls (-want +got):\n%s", diff)
+	}
+}
+
+// WHY: GitHub refuses a push that holds a secret only on a public
+// repository or one with Secret Protection: elsewhere init says so and
+// sets the rest, since gitleaks still holds.
+func TestProtectTurnsOnPushProtectionOrSaysWhyNot(t *testing.T) {
+	for refuse, want := range map[string]string{
+		"":                      "pushes holding a known secret refused",
+		"security_and_analysis": "pushes holding a secret not refused by GitHub, which a private repository needs GitHub Secret Protection for: gitleaks still holds (HTTP 422: Secret scanning is not available for this repository)",
+	} {
+		api := &fakeAPI{reply: map[string]string{"GET repos/o/r/rulesets": `[]`}, refuse: refuse}
+		lines, err := initrepo.Protect(t.Context(), api, "o/r")
+		if err != nil || !slices.Contains(lines, want) || api.calls[len(api.calls)-1] != "PUT repos/o/r/immutable-releases" {
+			t.Errorf("refusing %q: %q, %v after %v, want %q and the releases made immutable", refuse, lines, err, api.calls, want)
+		}
 	}
 }
 
