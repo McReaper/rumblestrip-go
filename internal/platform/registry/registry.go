@@ -36,7 +36,8 @@ func (c Client) Published(ctx context.Context, repo, tag string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	status, _, err := c.do(ctx, call{http.MethodHead, []string{"v2", repo, "manifests", tag}, nil, token})
+	owner, name, _ := strings.Cut(repo, "/")
+	status, _, err := c.do(ctx, call{http.MethodHead, []string{"v2", owner, name, "manifests", tag}, nil, token})
 	switch {
 	case err != nil:
 		return false, err
@@ -68,7 +69,7 @@ func (c Client) token(ctx context.Context, repo string) (string, error) {
 }
 
 // WHY: the request is built where it's sent, from its parts: its path
-// under the base as segments, its query, and its pull token.
+// under the base as segments, each escaped, its query, and its pull token.
 type call struct {
 	method string
 	path   []string
@@ -77,14 +78,7 @@ type call struct {
 }
 
 func (c Client) do(ctx context.Context, k call) (int, []byte, error) {
-	u, err := url.JoinPath(c.Base, k.path...)
-	if err != nil {
-		return 0, nil, err
-	}
-	if k.query != nil {
-		u += "?" + k.query.Encode()
-	}
-	req, err := http.NewRequestWithContext(ctx, k.method, u, http.NoBody)
+	req, err := http.NewRequestWithContext(ctx, k.method, c.url(k), http.NoBody)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -106,4 +100,18 @@ func (c Client) do(ctx context.Context, k call) (int, []byte, error) {
 	}
 	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	return resp.StatusCode, body, errors.Join(rerr, resp.Body.Close())
+}
+
+// WHY: each segment is escaped, so none can climb out of the base or add
+// a segment of its own.
+func (c Client) url(k call) string {
+	segments := make([]string, len(k.path))
+	for i, p := range k.path {
+		segments[i] = url.PathEscape(p)
+	}
+	u := strings.TrimSuffix(c.Base, "/") + "/" + strings.Join(segments, "/")
+	if k.query != nil {
+		u += "?" + k.query.Encode()
+	}
+	return u
 }
