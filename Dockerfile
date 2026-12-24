@@ -80,7 +80,7 @@ RUN --mount=type=secret,id=github_token,required=false \
 # PowerShell, and the PSScriptAnalyzer tools.txt pins.
 FROM fetch AS pwsh
 # renovate: datasource=github-releases depName=PowerShell/PowerShell extractVersion=^v(?<version>.+)$
-ARG PWSH_VERSION=7.7.0
+ARG PWSH_VERSION=7.7.1
 ENV DOTNET_SYSTEM_GLOBALIZATION_INVARIANT=1 POWERSHELL_TELEMETRY_OPTOUT=1
 WORKDIR /tmp/pwsh
 RUN --mount=type=secret,id=github_token,required=false \
