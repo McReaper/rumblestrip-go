@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	gherkin "github.com/cucumber/gherkin/go/v42"
+	gherkin "github.com/cucumber/gherkin/go/v43"
 	messages "github.com/cucumber/messages/go/v34"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
