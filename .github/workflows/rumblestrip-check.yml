@@ -139,7 +139,7 @@ jobs:
           fi
           if [ "$UPDATE" = true ]; then
             only='dependencies go-test spec'
-          elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -qv '^features/'; then
+          elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -v '^features/' > /dev/null; then
             only='golangci-lint-linux rumblestrip-vet-linux golangci-lint-windows rumblestrip-vet-windows spec guard gitleaks title'
           else
             only=''

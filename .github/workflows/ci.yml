@@ -143,7 +143,7 @@ jobs:
           # its code and its words.
           guard "$app"
           expect 0 "" "guard on the app as committed"
-          docker ps --filter name=rumblestrip- --format '{{.Image}}' | grep -qx "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA" ||
+          docker ps --filter name=rumblestrip- --format '{{.Image}}' | grep -x "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA" > /dev/null ||
             fail "guard's container doesn't run the image of the pin."
           echo '//nolint:all' >> internal/notes/internal/add/add.go
           guard "$app"

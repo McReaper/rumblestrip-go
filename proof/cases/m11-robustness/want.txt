@@ -9,7 +9,7 @@ golangci/errcheck internal/notes/internal/m11case/m11.go:141 Error return value 
 golangci/errcheck internal/notes/internal/m11case/m11.go:40 Error return value of `os\.Remove` is not checked
 golangci/errcheck internal/notes/internal/m11case/m11.go:41 Error return value of `os\.Remove` is not checked
 golangci/errcheck internal/notes/internal/m11case/m11.go:45 Error return value is not checked
-golangci/exhaustive internal/notes/internal/m11case/m11.go:154 missing cases in switch of type m11case\.Color: m11case\.Blue
+golangci/exhaustive internal/notes/internal/m11case/m11.go:154 missing cases in expression switch: Blue
 golangci/fatcontext internal/notes/internal/m11case/m11.go:90 nested context in loop
 golangci/forbidigo internal/notes/internal/m11case/m11.go:112 use of `http\.Get` forbidden because "S8/M11: build an http\.Client with
 golangci/forcetypeassert internal/notes/internal/m11case/m11.go:45 type assertion must be checked
