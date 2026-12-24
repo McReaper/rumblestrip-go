@@ -1,5 +1,5 @@
 # T2/C2: one change for the owner to review. Listed: a scenario added to the spec, a step weakened,
-# the agent's instructions changed, a new dependency, a library function whose signature breaks its
+# the agent's instructions changed, two new dependencies with their licenses, a library function whose signature breaks its
 # callers. Not
 # listed, the machines': two tests changed and a subtest removed, a golden rewritten, a new module, a
 # library function added, a dependency made direct. The signature change breaks the build, so capslock
@@ -7,7 +7,8 @@
 !isolated
 review/spec-added features/notes.feature:21 ^The notes export as Markdown$
 review/approval AGENTS.md:0 ^the agent's instructions changed$
-review/approval go.mod:17 ^a new dependency, example\.com/newdep$
+review/approval go.mod:17 ^a new dependency, example\.com/newdep \(its license couldn't be read\)$
+review/approval go.mod:18 ^a new dependency, github\.com/BurntSushi/toml \(MIT\)$
 review/approval features/notes_test.go:69 ^the step `it is refused with "…"` changes$
 review/approval pkg/slug:0 ^an incompatible change to the library's API, Make: changed from func\(string\) string to func\(string, string\) string$
 review/approval :0 ^the program's powers over the world can't be read \(internal/notes/internal/domain/note\.go:50:16: not enough arguments in call to slug\.Make\)$

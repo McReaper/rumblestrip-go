@@ -4,9 +4,12 @@ package gomod
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -21,9 +24,30 @@ func Commit(ctx context.Context, module, version string) (string, error) {
 }
 
 type downloaded struct {
+	Dir    string `json:"Dir"`
 	Origin struct {
 		Hash string `json:"Hash"`
 	} `json:"Origin"`
+}
+
+// License returns the text of the license file at the root of module at
+// version, or "" when it has none.
+func License(ctx context.Context, module, version string) (string, error) {
+	m, err := download(ctx, module, version)
+	if err != nil {
+		return "", err
+	}
+	for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "COPYING.md", "LICENSE-MIT", "LICENSE-APACHE"} {
+		data, err := files.ReadIn(m.Dir, name)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return "", fmt.Errorf("the license of %s@%s: %w", module, version, err)
+		}
+		return string(data), nil
+	}
+	return "", nil
 }
 
 func download(ctx context.Context, module, version string) (downloaded, error) {

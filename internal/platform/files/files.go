@@ -1,5 +1,6 @@
 // Package files holds the file plumbing Rumblestrip's packages share: a
-// temporary file for a tool to read, and a path relative to a root.
+// temporary file for a tool to read, a file read under a root, and a path
+// relative to a root.
 package files
 
 import (
@@ -9,6 +10,17 @@ import (
 	"path/filepath"
 	"strings"
 )
+
+// ReadIn returns the content of the file name under dir. A name that
+// leaves dir, through .. or a link, is refused.
+func ReadIn(dir, name string) ([]byte, error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, err
+	}
+	data, err := root.ReadFile(name)
+	return data, errors.Join(err, root.Close())
+}
 
 // WriteTemp writes data to a new temporary file named after pattern, as
 // os.CreateTemp names it, and returns its path. The caller removes it.

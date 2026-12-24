@@ -56,10 +56,18 @@ func Build(ctx context.Context, dir, base string) (Sheet, error) {
 		s.theirs = append(s.theirs, f)
 		s.State = Waiting
 		if f.Rule != "protected-spec" {
-			s.Approval = append(s.Approval, Item{File: f.File, Line: f.Line, Text: f.Subject()})
+			s.Approval = append(s.Approval, item(ctx, dir, f))
 		}
 	}
 	return s, nil
+}
+
+func item(ctx context.Context, dir string, f guard.Finding) Item {
+	text := f.Subject()
+	if f.Rule == "protected-dependency" {
+		text += " (" + dependencyLicense(ctx, dir, f) + ")"
+	}
+	return Item{File: f.File, Line: f.Line, Text: text}
 }
 
 // Approve returns the sheet with its State Approved once a, what a code

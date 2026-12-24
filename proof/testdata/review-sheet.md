@@ -12,7 +12,8 @@
 **Also yours to approve:**
 
 - the agent's instructions changed (`AGENTS.md`)
-- a new dependency, example.com/newdep (`go.mod:17`)
+- a new dependency, example.com/newdep (its license couldn't be read) (`go.mod:17`)
+- a new dependency, github.com/BurntSushi/toml (MIT) (`go.mod:18`)
 - the step `it is refused with "…"` changes (`features/notes_test.go:69`)
 - an incompatible change to the library's API, Make: changed from func(string) string to func(string, string) string (`pkg/slug`)
 - the program's powers over the world can't be read (internal/notes/internal/domain/note.go:50:16: not enough arguments in call to slug.Make) (`the change`)
