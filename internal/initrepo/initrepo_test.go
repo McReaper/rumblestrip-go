@@ -124,7 +124,7 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 type fakeAPI struct {
 	calls  []string
 	reply  map[string]string
-	refuse string // a body holding it is refused
+	refuse string // WHY: GitHub refuses a setting a repository can't have, push protection on a private one
 }
 
 func (f *fakeAPI) Call(_ context.Context, r initrepo.Request) ([]byte, error) {
