@@ -10,6 +10,7 @@ package initrepo
 import (
 	"bytes"
 	"embed"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -178,6 +179,57 @@ var (
 	pin       = regexp.MustCompile(`rumblestrip-check\.yml@([0-9a-f]{40}) # (\S+)`)
 	ownerLine = regexp.MustCompile(`(?m)^      owner: (\S+)$`)
 )
+
+// Pinned returns the Rumblestrip commit rumblestripYML, a repository's
+// rumblestrip.yml, pins.
+func Pinned(rumblestripYML []byte) (string, error) {
+	m := pin.FindSubmatch(rumblestripYML)
+	if m == nil {
+		return "", errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
+	}
+	return string(m[1]), nil
+}
+
+// Required returns the name of the ruleset init applies to the default
+// branch, and the checks it requires.
+func Required() (name string, checks []string, err error) {
+	data, err := files.ReadFile("files/ruleset.json")
+	if err != nil {
+		return "", nil, err
+	}
+	var r struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(data, &r); err != nil {
+		return "", nil, fmt.Errorf("rumblestrip init: its ruleset: %w", err)
+	}
+	checks, err = RequiredChecks(data)
+	return r.Name, checks, err
+}
+
+// RequiredChecks returns the status checks a ruleset, as GitHub's API
+// writes it, requires.
+func RequiredChecks(ruleset []byte) ([]string, error) {
+	var r struct {
+		Rules []struct {
+			Parameters struct {
+				Checks []struct {
+					Context string `json:"context"`
+				} `json:"required_status_checks"`
+			} `json:"parameters"`
+		} `json:"rules"`
+	}
+	if err := json.Unmarshal(ruleset, &r); err != nil {
+		return nil, fmt.Errorf("a ruleset: %w", err)
+	}
+	var out []string
+	for _, rule := range r.Rules {
+		for _, c := range rule.Parameters.Checks {
+			out = append(out, c.Context)
+		}
+	}
+	return out, nil
+}
 
 // WorkflowsFor returns the workflows rumblestrip init writes for the pin and the
 // owner rumblestripYML, a repository's rumblestrip.yml, holds: what its rumblestrip.yml and

@@ -1,6 +1,6 @@
 # Setup in detail
 
-`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: run it again after each step it leaves you. You run it; the agent can't undo what it sets.
+`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: run it again after each step it leaves you. You run it; the agent can't undo what it sets. `rumblestrip doctor` says what's left, changing nothing.
 
 ## 1. The agent's identity: a GitHub App
 
@@ -13,8 +13,8 @@ It may write code and pull requests, never the workflows or the repository's set
 - `.github/workflows/rumblestrip.yml` and `rumblestrip-approval.yml`: they call Rumblestrip's checks at the version they pin. Dependabot moves that pin to each new release.
 - `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval on them.
 - `.github/dependabot.yml`: the pin, and the Go dependencies, kept up to date.
-- `.claude/settings.json`: turns Rumblestrip's plugin on for Claude Code, refuses the gestures that reach past it (merging, a force push to `main`, skipping hooks, editing `.github/`), and makes the agent's commits name you as co-author.
-- `.rumblestrip/app.json`: the App the agent acts as here, by its Client ID, no secret. It's yours: the agent can't change who it is.
+- `.claude/settings.json`: turns Rumblestrip's plugin on for Claude Code, refuses the gestures that reach past it (merging, a force push, skipping hooks, editing `.github/`), and makes the agent's commits name you as co-author.
+- `.rumblestrip/app.json`: the App the agent acts as here, by its Client ID, no secret. It's yours.
 
 ## 3. The rules GitHub enforces
 
