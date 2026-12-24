@@ -58,6 +58,20 @@
       "groupName": "Go modules"
     },
     {
+      "description": "gherkin's majors require messages' next: both move in one pull request, or neither builds.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchPackageNames": [
+        "github.com/cucumber/gherkin/go/**",
+        "github.com/cucumber/messages/go/**"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "groupName": "cucumber gherkin and messages"
+    },
+    {
       "description": "The tools of tools.txt and the Dockerfile's image and PowerShell: one pull request, one rebuild of the image and one pass of the proofs.",
       "matchManagers": [
         "custom.regex",
