@@ -393,3 +393,32 @@ func stepRun(t *testing.T, path, step string) string {
 	}
 	return b.String()
 }
+
+// WHY: a change to the workflows, Rumblestrip's pin say, is the owner's to
+// merge, as Rumblestrip's App may not change the CI: Check tells them so,
+// before and after their approval, and Merge doesn't try.
+func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
+	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Did every gate pass?")
+	fake := `gh() { :; }
+rumblestrip() {
+  while [ $# -gt 0 ]; do
+    case $1 in --status) printf '%s' "$2" > "$RUNNER_TEMP/status"; shift ;; esac
+    shift
+  done
+}
+`
+	for approval, want := range map[string]string{
+		"waiting":  "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.",
+		"approved": "✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not.",
+	} {
+		tmp := t.TempDir()
+		out, code, _ := runStep(t, fake+script, "PR=7", "RUN=5", "JOBS=", "NEEDS=success success success", "APPROVAL="+approval, "CHANGES_CI=true",
+			"BASE=main", "DEFAULT=main", "OFF=[]", "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
+		if got := readFile(t, filepath.Join(tmp, "status")); code != 0 || got != want {
+			t.Errorf("%s: exit %d, status %q, want %q\n%s", approval, code, got, want, out)
+		}
+	}
+	if merge := jobs(t, "../.github/workflows/rumblestrip-check.yml")["merge"]; !strings.Contains(merge, "needs.review.outputs.ci != 'true'") {
+		t.Errorf("Merge runs on a change to the CI:\n%s", merge)
+	}
+}

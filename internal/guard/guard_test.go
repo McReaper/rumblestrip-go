@@ -3,6 +3,7 @@ package guard_test
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/capslock"
@@ -151,5 +152,30 @@ func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T
 	want = []string{"internal/analyzers/x can now bypass Go's type safety", "internal/notes/internal/infra can now reach the network"}
 	if !slices.Equal(subjects, want) {
 		t.Errorf("the code changed: %q, want %q", subjects, want)
+	}
+}
+
+// WHY: a change that only moves Rumblestrip's pin tells the owner which
+// version they approve and merge; one that also changes anything else in
+// the caller reads as any change to the CI.
+func TestAPinMoveSaysWhichRumblestripTheOwnerApproves(t *testing.T) {
+	pin := "      uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@"
+	moved := guard.File{
+		Path: ".github/workflows/rumblestrip.yml", Status: 'M',
+		Gone:  []string{pin + strings.Repeat("a", 40) + " # v0.9.0"},
+		Added: []guard.Line{{N: 20, Text: pin + strings.Repeat("b", 40) + " # v0.10.0"}},
+	}
+	more := moved
+	more.Added = append(slices.Clone(moved.Added), guard.Line{N: 21, Text: "      contents: write"})
+	var subjects []string
+	for _, f := range guard.Check(guard.Diff{Files: []guard.File{moved}}) {
+		subjects = append(subjects, f.Rule+" "+f.Subject())
+	}
+	for _, f := range guard.Check(guard.Diff{Files: []guard.File{more}}) {
+		subjects = append(subjects, f.Rule+" "+f.Subject())
+	}
+	want := []string{"protected-harness Rumblestrip moves to v0.10.0", "protected-harness the CI or the code owners changed"}
+	if !slices.Equal(subjects, want) {
+		t.Errorf("subjects %q, want %q", subjects, want)
 	}
 }

@@ -10,9 +10,9 @@ It may write code and pull requests, never the workflows or the repository's set
 
 ## 2. The files the repository keeps
 
-- `.github/workflows/rumblestrip.yml` and `rumblestrip-approval.yml`: they call Rumblestrip's checks at the version they pin. Dependabot moves that pin to each new release.
+- `.github/workflows/rumblestrip.yml` and `rumblestrip-approval.yml`: they call Rumblestrip's checks at the version they pin. You approve and merge each new release Dependabot proposes.
 - `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval on them.
-- `.github/dependabot.yml`: the pin, and the Go dependencies, kept up to date.
+- `.github/dependabot.yml`: keeps the pin and the Go dependencies current.
 - `.claude/settings.json`: turns Rumblestrip's plugin on for Claude Code, refuses the gestures that reach past it (merging, a force push, skipping hooks, editing `.github/`), and makes the agent's commits name you as co-author.
 - `.rumblestrip/app.json`: the App the agent acts as here, by its Client ID, no secret. It's yours.
 

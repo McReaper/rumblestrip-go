@@ -1,7 +1,9 @@
 # Dependabot moves Rumblestrip's pin (the github-actions ecosystem, rumblestrip.yml's
 # uses line) and the module's dependencies, a week after each release: a
-# pull request each, which merges by itself once green. A new dependency, or
-# the go line, waits for the owner.
+# pull request each. A dependency's merges by itself once green; a new one,
+# or the go line, waits for the owner. The pin's waits for them too, and
+# they merge it: a new Rumblestrip changes the rules that judge the app, and
+# Rumblestrip's App may not change the CI.
 version: 2
 updates:
   - package-ecosystem: github-actions
