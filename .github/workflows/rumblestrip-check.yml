@@ -422,6 +422,7 @@ jobs:
           DEFAULT: ${{ github.event.repository.default_branch }}
           APPROVAL: ${{ needs.review.outputs.approval }}
           CHANGES_CI: ${{ needs.review.outputs.ci }}
+          HAS_APP: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID != '' && secrets.RUMBLESTRIP_APP_KEY != '' }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
           OFF: ${{ needs.version.outputs.off }}
           WAITED_NAME: ${{ steps.wait.outputs.name }}
@@ -450,6 +451,9 @@ jobs:
             status="✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not."
           elif [ "${CHANGES_CI:-}" = true ]; then
             status="✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not."
+          elif [ "${HAS_APP:-true}" != true ] && [ "$BASE" = "$DEFAULT" ]; then
+            # Merge would stop on "No App to merge as", and can't say so here.
+            status="✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run \`rumblestrip init\` again in its clone."
           elif [ "$APPROVAL" = waiting ]; then
             status="✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."
           elif [ "$BASE" != "$DEFAULT" ]; then

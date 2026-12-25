@@ -422,3 +422,32 @@ rumblestrip() {
 		t.Errorf("Merge runs on a change to the CI:\n%s", merge)
 	}
 }
+
+// WHY: with no App's secrets, Merge stops on "No App to merge as" and can't
+// rewrite the comment, so Check says it, as the guide reads it, rather than
+// "Rumblestrip merges it now" (#129).
+func TestCheckSaysWhenTheRepositoryGivesNoAppToMergeAs(t *testing.T) {
+	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Did every gate pass?")
+	fake := `gh() { :; }
+rumblestrip() {
+  while [ $# -gt 0 ]; do
+    case $1 in --status) printf '%s' "$2" > "$RUNNER_TEMP/status"; shift ;; esac
+    shift
+  done
+}
+`
+	for hasApp, want := range map[string]string{
+		"false": "✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.",
+		"true":  "✅ Every check passes. Rumblestrip merges it now.",
+	} {
+		tmp := t.TempDir()
+		out, code, _ := runStep(t, fake+script, "PR=7", "RUN=5", "JOBS=", "NEEDS=success success success", "APPROVAL=none", "HAS_APP="+hasApp,
+			"BASE=main", "DEFAULT=main", "OFF=[]", "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
+		if got := readFile(t, filepath.Join(tmp, "status")); code != 0 || got != want {
+			t.Errorf("an App %s: exit %d, status %q, want %q\n%s", hasApp, code, got, want, out)
+		}
+	}
+	if !strings.Contains(readFile(t, "../docs/guide.md"), `**"No App to merge as"**`) {
+		t.Error("the guide no longer explains the comment's \"No App to merge as\"")
+	}
+}
