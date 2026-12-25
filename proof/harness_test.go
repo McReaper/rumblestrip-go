@@ -294,6 +294,24 @@ func versioned(line string) []string {
 	return goLine.FindStringSubmatch(line)
 }
 
+// WHY: every case's go and toolchain lines equal the template's until
+// Renovate moves them, so only a version no case has shows they follow it.
+func TestACaseTakesTheTemplatesToolchainUnlessItPinsIt(t *testing.T) {
+	var toolchain string
+	for line := range strings.Lines(readFile(t, filepath.Join(cleanDir, "go.mod"))) {
+		if strings.HasPrefix(line, "toolchain ") {
+			toolchain = line
+		}
+	}
+	if got := string(alignGoMod(t, []byte("toolchain go1.0.0\n"))); toolchain == "" || got != toolchain {
+		t.Errorf("alignGoMod(toolchain go1.0.0) = %q, want the template's %q", got, toolchain)
+	}
+	pinned := "go 1.0.0 // proof: x\n"
+	if got := string(alignGoMod(t, []byte(pinned))); got != pinned {
+		t.Errorf("alignGoMod(%q) = %q, want it kept", pinned, got)
+	}
+}
+
 // WHY: a case's go.sum holds only the lines of what it pins on purpose; the
 // template's go.sum holds the rest, which Renovate keeps current. Each line
 // goes where go mod tidy puts it: by module, then by version.
