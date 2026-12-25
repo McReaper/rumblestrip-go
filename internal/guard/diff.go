@@ -4,11 +4,11 @@
 package guard
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -86,19 +86,15 @@ func Read(ctx context.Context, dir, base string) (Diff, error) {
 }
 
 func readTracked(ctx context.Context, dir, from string) (Diff, error) {
-	status, err := git.Run(ctx, dir, "diff", "--name-status", "-M", from)
+	status, err := git.Diff(ctx, dir, "--name-status", "-z", "-M", from)
 	if err != nil {
 		return Diff{}, err
 	}
-	numstat, err := git.Run(ctx, dir, "diff", "--numstat", "-M", from)
+	patch, err := git.Diff(ctx, dir, "-U0", "--no-prefix", "-M", from)
 	if err != nil {
 		return Diff{}, err
 	}
-	patch, err := git.Run(ctx, dir, "diff", "-U0", "--no-color", "--no-prefix", "-M", from)
-	if err != nil {
-		return Diff{}, err
-	}
-	return Parse(status, numstat, patch)
+	return Parse(status, patch)
 }
 
 func readUntracked(ctx context.Context, dir string) (files []File, err error) {
@@ -132,14 +128,10 @@ func linesOf(text string) []Line {
 	return out
 }
 
-// Parse builds a Diff from the output of git diff --name-status, --numstat
-// and -U0 --no-prefix, all with -M.
-func Parse(status, numstat, patch string) (Diff, error) {
+// Parse builds a Diff from the output of git diff --name-status -z and
+// -U0 --no-prefix, both with -M, as git.Diff runs them.
+func Parse(status, patch string) (Diff, error) {
 	files, err := parseStatus(status)
-	if err != nil {
-		return Diff{}, err
-	}
-	removed, err := parseNumstat(numstat)
 	if err != nil {
 		return Diff{}, err
 	}
@@ -150,117 +142,163 @@ func Parse(status, numstat, patch string) (Diff, error) {
 	for i := range files {
 		files[i].Added = p.added[files[i].Path]
 		files[i].Gone = p.gone[files[i].Path]
-		files[i].Removed = removed[files[i].Path]
+		files[i].Removed = len(files[i].Gone)
 	}
 	return Diff{Files: files}, nil
 }
 
+// WHY: with -z, git gives each name as it is, whatever it holds: a status,
+// then the path, or for a rename or a copy the path before and after.
 func parseStatus(out string) ([]File, error) {
+	if out == "" {
+		return nil, nil
+	}
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	var files []File
-	for line := range strings.Lines(out) {
-		fields := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
-		if len(fields) < 2 || fields[0] == "" {
-			return nil, fmt.Errorf("git diff --name-status: unexpected line %q", line)
+	for len(fields) > 0 {
+		f, n, err := statusEntry(fields)
+		if err != nil {
+			return nil, err
 		}
-		f := File{Status: fields[0][0], Path: fields[len(fields)-1]}
-		if f.Status == 'R' && len(fields) == 3 {
-			f.OldPath = fields[1]
-		}
-		files = append(files, f)
+		files, fields = append(files, f), fields[n:]
 	}
 	return files, nil
 }
 
-func parseNumstat(out string) (map[string]int, error) {
-	removed := map[string]int{}
-	for line := range strings.Lines(out) {
-		fields := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("git diff --numstat: unexpected line %q", line)
-		}
-		n, err := count(fields[1])
-		if err != nil {
-			return nil, fmt.Errorf("git diff --numstat: %w", err)
-		}
-		removed[renamedTo(fields[2])] = n
+func statusEntry(fields []string) (File, int, error) {
+	status := fields[0]
+	paths := 1
+	if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+		paths = 2
 	}
-	return removed, nil
+	if status == "" || len(fields) <= paths {
+		return File{}, 0, fmt.Errorf("git diff --name-status: status %q names no path", status)
+	}
+	f := File{Status: status[0], Path: fields[paths]}
+	if f.Status == 'R' {
+		f.OldPath = fields[1]
+	}
+	return f, paths + 1, nil
 }
 
-// WHY: numstat prints "-" for a binary file, whose lines don't count.
-func count(field string) (int, error) {
-	if field == "-" {
-		return 0, nil
-	}
-	n, err := strconv.Atoi(field)
-	if err != nil {
-		return 0, fmt.Errorf("line count %q: %w", field, err)
-	}
-	return n, nil
-}
-
-// WHY: numstat names a rename "dir/{old => new}/f" or "old => new"; the
-// rules want the new path, as name-status gives it.
-func renamedTo(path string) string {
-	before, rest, ok := strings.Cut(path, "{")
-	if !ok {
-		_, after, renamed := strings.Cut(path, " => ")
-		if renamed {
-			return after
-		}
-		return path
-	}
-	inner, after, _ := strings.Cut(rest, "}")
-	_, to, _ := strings.Cut(inner, " => ")
-	return strings.ReplaceAll(before+to+after, "//", "/")
-}
-
+// WHY: a deleted file's lines are under its path before, which only its
+// "--- " line names.
 type patchReader struct {
-	added map[string][]Line
-	gone  map[string][]string
-	file  string
-	next  int
+	added           map[string][]Line
+	gone            map[string][]string
+	before, file    string
+	next            int
+	toRemove, toAdd int
 }
 
+// WHY: a hunk's header counts its lines, and only those are its own. An
+// added line reading "++ x" is printed "+++ x": taken for a file's
+// header, it would hand the lines after it to a file named x.
 func parsePatch(out string) (patchReader, error) {
 	r := patchReader{added: map[string][]Line{}, gone: map[string][]string{}}
-	sc := bufio.NewScanner(strings.NewReader(out))
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
-		if err := r.line(sc.Text()); err != nil {
+	for line := range strings.Lines(out) {
+		if err := r.line(strings.TrimSuffix(strings.TrimSuffix(line, "\n"), "\r")); err != nil {
 			return patchReader{}, err
 		}
-	}
-	if err := sc.Err(); err != nil {
-		return patchReader{}, fmt.Errorf("git diff: %w", err)
 	}
 	return r, nil
 }
 
 func (r *patchReader) line(line string) error {
+	if r.toRemove > 0 || r.toAdd > 0 {
+		r.hunkLine(line)
+		return nil
+	}
 	switch {
+	case strings.HasPrefix(line, "--- "):
+		r.before = headerPath(line[len("--- "):])
 	case strings.HasPrefix(line, "+++ "):
-		r.file, r.next = strings.TrimPrefix(line, "+++ "), 0
+		r.file = headerPath(line[len("+++ "):])
+		if r.file == "/dev/null" {
+			r.file = r.before
+		}
 	case strings.HasPrefix(line, "@@ "):
-		n, err := hunkStart(line)
-		r.next = n
-		return err
-	case strings.HasPrefix(line, "+") && r.file != "/dev/null":
-		r.added[r.file] = append(r.added[r.file], Line{N: r.next, Text: line[1:]})
-		r.next++
-	case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "--- ") && r.file != "/dev/null":
-		r.gone[r.file] = append(r.gone[r.file], line[1:])
+		return r.hunk(line)
 	}
 	return nil
 }
 
-func hunkStart(header string) (int, error) {
-	_, plus, _ := strings.Cut(header, " +")
-	start, _, _ := strings.Cut(plus, " ")
-	start, _, _ = strings.Cut(start, ",")
-	n, err := strconv.Atoi(start)
-	if err != nil {
-		return 0, fmt.Errorf("git diff: hunk header %q: %w", header, err)
+// WHY: GIT_DIFF_OPTS can add context lines despite -U0, and
+// diff.suppressBlankEmpty prints a blank one empty. A context line counts
+// for both sides, and "\ No newline at end of file" for neither.
+func (r *patchReader) hunkLine(line string) {
+	switch {
+	case strings.HasPrefix(line, "+"):
+		r.added[r.file] = append(r.added[r.file], Line{N: r.next, Text: line[1:]})
+		r.next++
+		r.toAdd--
+	case strings.HasPrefix(line, "-"):
+		r.gone[r.file] = append(r.gone[r.file], line[1:])
+		r.toRemove--
+	case line == "" || strings.HasPrefix(line, " "):
+		r.next++
+		r.toRemove--
+		r.toAdd--
 	}
-	return n, nil
+}
+
+var hunkHeader = regexp.MustCompile(`^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@`)
+
+func (r *patchReader) hunk(header string) error {
+	m := hunkHeader.FindStringSubmatch(header)
+	if m == nil {
+		return fmt.Errorf("git diff: unexpected hunk header %q", header)
+	}
+	removed, errRemoved := hunkLength(m[1])
+	start, errStart := strconv.Atoi(m[2])
+	added, errAdded := hunkLength(m[3])
+	if err := errors.Join(errRemoved, errStart, errAdded); err != nil {
+		return fmt.Errorf("git diff: hunk header %q: %w", header, err)
+	}
+	r.next, r.toRemove, r.toAdd = start, removed, added
+	return nil
+}
+
+// WHY: a hunk's header leaves out a length of one.
+func hunkLength(field string) (int, error) {
+	if field == "" {
+		return 1, nil
+	}
+	return strconv.Atoi(field)
+}
+
+// WHY: git ends a name holding a space with a tab, and quotes C-style one
+// holding a control character, a quote or a backslash, even with
+// core.quotePath off.
+func headerPath(label string) string {
+	label = strings.TrimSuffix(label, "\t")
+	quoted, ok := strings.CutPrefix(label, `"`)
+	if !ok {
+		return label
+	}
+	quoted = strings.TrimSuffix(quoted, `"`)
+	var b strings.Builder
+	for len(quoted) > 0 {
+		c, n := unescape(quoted)
+		b.WriteByte(c)
+		quoted = quoted[n:]
+	}
+	return b.String()
+}
+
+// WHY: git escapes \a, \b, \t, \n, \v, \f, \r, \" and \\ by name, and any
+// other byte it quotes as three octal digits.
+func unescape(s string) (byte, int) {
+	const names, values = `abtnvfr"\`, "\a\b\t\n\v\f\r\"\\"
+	if s[0] != '\\' || len(s) == 1 {
+		return s[0], 1
+	}
+	if i := strings.IndexByte(names, s[1]); i >= 0 {
+		return values[i], 2
+	}
+	n, err := strconv.ParseUint(s[1:min(4, len(s))], 8, 8)
+	if err != nil || len(s) < 4 {
+		return s[1], 2
+	}
+	return byte(n), 4
 }

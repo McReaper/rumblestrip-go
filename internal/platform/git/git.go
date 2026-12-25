@@ -27,6 +27,20 @@ func Run(ctx context.Context, dir string, args ...string) (string, error) {
 	return string(out), nil
 }
 
+// Diff runs git diff with args in dir and returns its standard output,
+// alike whatever the repository holds: every file compared as text, with
+// no external diff and no text conversion, uncolored, and a name with a
+// non-ASCII letter left unquoted.
+//
+// WHY: a committed .gitattributes line like "*.go -diff" makes git print
+// "Binary files differ" for every Go file, and git quotes a non-ASCII name
+// by default: a check reading either would miss the lines it judges.
+func Diff(ctx context.Context, dir string, args ...string) (string, error) {
+	return Run(ctx, dir, append([]string{
+		"-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color",
+	}, args...)...)
+}
+
 var githubRemote = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$`)
 
 // OriginRepo returns the "owner/name" of the GitHub repository the origin

@@ -30,9 +30,13 @@ var (
 // are, a test checks it names each one, and the Docs check has it reread.
 // Held for the owner, a fix to it would make a change that needs nothing
 // else of them wait for them.
+//
+// WHY: .gitattributes tells git, and each tool that reads the repository
+// through it, how to read a file: a line like "*.go -diff" hides the code
+// from every diff but the guard's.
 func Harness() []string {
 	return []string{
-		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/",
+		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/", ".gitattributes",
 		"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
 	}
 }
@@ -140,6 +144,8 @@ func harnessKind(p string) string {
 		return "the agent's instructions"
 	case strings.HasPrefix(p, "renovate.json") || strings.HasPrefix(p, ".renovaterc"):
 		return "the dependency updates' settings"
+	case p == ".gitattributes":
+		return "how git reads each file"
 	}
 	return "a decision record"
 }
