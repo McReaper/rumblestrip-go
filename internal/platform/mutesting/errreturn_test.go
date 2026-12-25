@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/mutesting"
@@ -72,4 +73,53 @@ func TestAMutantThatOnlyDropsAnErrorReturnIsMarked(t *testing.T) {
 			t.Errorf("%s: DropsErrorReturn = %v, want %v", c.name, got, c.drops)
 		}
 	}
+}
+
+type withSource struct {
+	name, diff, src string
+	line            int
+	drops           bool
+}
+
+// WHY: the nil check nilaway asks for right after a call's error check is
+// a mutant no test can kill (#128): it's left out, but only there.
+func TestANilCheckRightAfterTheErrorsIsMarked(t *testing.T) {
+	answer := "package a\n\nfunc get(c client) error {\n\tresp, err := c.Do()\n\tif err != nil {\n\t\treturn fmt.Errorf(\"get: %w\", err)\n\t}\n" +
+		"\t// WHY: Do answers whenever err is nil.\n\tif resp == nil {\n\t\treturn errors.New(\"no answer\")\n\t}\n\treturn nil\n}\n"
+	nilAnswer := hunk + " \tif resp == nil {\n-\t\treturn errors.New(\"no answer\")\n+\t\t_ = errors.New\n \t}\n"
+	key := "package a\n\nfunc key(data []byte) error {\n\tblock, _ := pem.Decode(data)\n\tif block == nil {\n\t\treturn ErrNoKey\n\t}\n\treturn nil\n}\n"
+	for _, c := range []withSource{
+		{"after the call's error check", nilAnswer, answer, 9, true},
+		{"on another value than the call's", nilAnswer, strings.Replace(answer, "resp, err", "body, err", 1), 9, false},
+		{"with no error check above", hunk + " \tif block == nil {\n-\t\treturn ErrNoKey\n+\t\t_ = ErrNoKey\n \t}\n", key, 5, false},
+		{"at a line the source doesn't hold", nilAnswer, answer, 4, false},
+	} {
+		if got := escapedIn(t, c).DropsErrorReturn; got != c.drops {
+			t.Errorf("%s: DropsErrorReturn = %v, want %v", c.name, got, c.drops)
+		}
+	}
+}
+
+func escapedIn(t *testing.T, c withSource) mutesting.Mutant {
+	t.Helper()
+	var e reportEntry
+	e.Mutator.Name, e.Mutator.File, e.Mutator.Line, e.Diff = "branch/if", "a/a.go", c.line, c.diff
+	data, err := json.Marshal(map[string][]reportEntry{"escaped": {e}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "a"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string][]byte{"report.json": data, "a/a.go": []byte(c.src)} {
+		if err := os.WriteFile(filepath.Join(dir, filepath.FromSlash(name)), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ms, err := mutesting.Read(dir)
+	if err != nil || len(ms) != 1 {
+		t.Fatalf("Read = %v, %v", ms, err)
+	}
+	return ms[0]
 }

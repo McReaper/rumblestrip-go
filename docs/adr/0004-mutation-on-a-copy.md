@@ -5,7 +5,7 @@
 `rumblestrip mutate` runs go-mutesting on a copy of the module, in the packages a change touches. The copy holds the files git sees, tracked or new, so build outputs aren't copied.
 
 - A mutant counts only if it starts on a line the change adds, so old code's survivors never fail a new change.
-- A mutant that only removes the return of an `if err != nil` block isn't counted, and the report says how many there were.
+- A mutant that only removes the return of an `if err != nil` block isn't counted, and the report says how many there were. Nor is one that removes the return of the nil check right after it, on the value the same call returned: nilaway asks for that check, and no test can make the call answer nil without an error (#128).
 - The gate fails under `--min`, 0.8, which the template calibrates (`docs/rules.md`, M6). It's a score rather than zero survivors, because some mutants change nothing a test could see.
 
 ## Why

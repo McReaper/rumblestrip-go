@@ -134,9 +134,9 @@ Every gate wants zero findings on every change, the template included. Proof: ev
 Drift: hollow tests, written to pass or changed to pass.
 
 - **Mutation runs on changed lines.**
-  - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds, and the gate fails under a score of 0.8.
-  - The threshold is the template's score. Its living mutants change nothing a test could see.
-  - Mutants that only drop an `if err != nil` return are listed apart (ADR 4).
+  - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds. The gate fails under 0.8.
+  - The threshold is the template's score, whose living mutants no test could see.
+  - Mutants that only drop an `if err != nil` return, or the nil check right after it, are listed apart (ADR 4).
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
