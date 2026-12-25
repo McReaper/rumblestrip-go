@@ -294,13 +294,17 @@ jobs:
           set -eu
           review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" "$@"; }
           state=$(review --approval)
-          # A bot's dependency update gets no comment and no label: what it
-          # changes of the owner's, a pin in .github/ say, still waits for them.
+          # A bot's dependency update gets a comment and labels only when
+          # something of the owner's waits, or waited: the sheet says what.
+          # One that changes nothing of theirs merges without a word.
           url="https://github.com/$REPO/pull/$PR"
           read_what="Rumblestrip's comment says what to read"
-          if [ "$UPDATE" = true ]; then
-            read_what="the update changes what is theirs"
-          else
+          quiet=false
+          if [ "$UPDATE" = true ] && [ "$state" = none ] && [ -z "$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
+            --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)" ]; then
+            quiet=true
+          fi
+          if [ "$quiet" = false ]; then
             sheet="$RUNNER_TEMP/sheet.md"
             review > "$sheet"
             url=$(rumblestrip comment --repo "$REPO" --pr "$PR" --sheet "$sheet")
