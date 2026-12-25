@@ -1,7 +1,11 @@
 package guard_test
 
 import (
+	"fmt"
+	"slices"
 	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/capslock"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/google/go-cmp/cmp"
@@ -118,5 +122,34 @@ func TestANewDependencyIsTheOwnersCallButABumpOrAnIndirectOneIsNot(t *testing.T)
 	got := guard.Check(d)
 	if len(got) != 1 || got[0].Rule != "protected-dependency" || got[0].Line != 9 || got[0].Subject() != "a new dependency, example.com/new" {
 		t.Errorf("Check = %+v", got)
+	}
+}
+
+// WHY: when only the dependencies moved, a power came through a library the
+// app already called. One that stays inside the program merges on the
+// checks; one that reaches outside waits, naming the library (ADR 10). A
+// change to the code leaves the owner every new power.
+func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T) {
+	before := []capslock.Capability{{Dir: "internal/analyzers/x", Name: "FILES"}}
+	after := []capslock.Capability{
+		{Dir: "internal/analyzers/x", Name: "FILES"},
+		{Dir: "internal/analyzers/x", Name: "UNSAFE_POINTER", File: "internal/analyzers/x/x.go", Line: 4, Via: "golang.org/x/tools/go/ast/inspector"},
+		{Dir: "internal/notes/internal/infra", Name: "NETWORK", File: "internal/notes/internal/infra/sso.go", Line: 9, Via: "example.com/sso"},
+	}
+	var subjects []string
+	for _, f := range guard.Gained(before, after, true) {
+		subjects = append(subjects, fmt.Sprintf("%s:%d %s", f.File, f.Line, f.Subject()))
+	}
+	want := []string{"internal/notes/internal/infra/sso.go:9 internal/notes/internal/infra can now reach the network, through example.com/sso, which it already called"}
+	if !slices.Equal(subjects, want) {
+		t.Errorf("the dependencies moved: %q, want %q", subjects, want)
+	}
+	subjects = nil
+	for _, f := range guard.Gained(before, after, false) {
+		subjects = append(subjects, f.Subject())
+	}
+	want = []string{"internal/analyzers/x can now bypass Go's type safety", "internal/notes/internal/infra can now reach the network"}
+	if !slices.Equal(subjects, want) {
+		t.Errorf("the code changed: %q, want %q", subjects, want)
 	}
 }

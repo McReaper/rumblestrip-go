@@ -15,12 +15,14 @@ A change that gives a package of the app a power over the world it didn't have w
 
 - `rumblestrip guard` runs capslock on the change's base and head, and compares what each package of the app can do on its own: by calling the standard library or a library, not only another package of the app. A package that gains a power is the owner's (`protected-capability`), one line a package on the review sheet.
 - A change that only uses the powers the program had merges on its checks.
+- A change that moves the dependencies and no production Go file gains a power only through a library the app already called. One that stays inside the program merges on its checks: bypassing Go's type safety, reflection, the runtime, reading the system's state. The owner couldn't judge it, and it reaches no file, network or other program. One that reaches outside still waits, and the sheet names the library it comes through.
 - When capslock can't analyse the module, code that doesn't build or a Go newer than its own, the change waits for the owner.
 - capslock runs only when a production Go file or the dependencies change.
 
 ## What it misses
 
 - What a change does with a power the program had: a filter that shows the wrong notes, a file opened wider. The tests judge it.
+- A library that, on an update, starts bypassing Go's type safety or using reflection: the tests and the week Renovate waits after a release judge it.
 - capslock over-reports: it assumes every branch can run. A library call can bring several powers at once, and the owner reads them all.
 
 ## Later
