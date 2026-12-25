@@ -11,7 +11,9 @@ import (
 )
 
 var (
-	goLine      = regexp.MustCompile(`^(go|toolchain) \S+$`)
+	// WHY: go.mod allows a comment at the end of a line. Without room for
+	// it, "go 1.27.0 // needed" would move the compiler unseen.
+	goLine      = regexp.MustCompile(`^(go|toolchain)\s+([^\s/]+)\s*(?://.*)?$`)
 	requirement = regexp.MustCompile(`^(?:require\s+)?([\w.~/-]+\.[\w.~/-]+)\s+v\S+`)
 	// WHY: past v1, a module's major version is part of its path: /v43, or
 	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
@@ -168,10 +170,10 @@ func goModChanges(f File) []Finding {
 	var out []Finding
 	for _, l := range f.Added {
 		t := strings.TrimSpace(l.Text)
-		if goLine.MatchString(t) {
+		if g := goLine.FindStringSubmatch(t); g != nil {
 			out = append(out, Finding{
 				"protected-gomod", f.Path, l.N,
-				"M8: the " + strings.Fields(t)[0] + " line moves to " + strings.Fields(t)[1] +
+				"M8: the " + g[1] + " line moves to " + g[2] +
 					": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself",
 			})
 		}

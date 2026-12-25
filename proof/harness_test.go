@@ -259,20 +259,20 @@ func relTo(t *testing.T, dir, path string) string {
 }
 
 // WHY: a case's go.mod is the template's with the case's one change in it,
-// and Renovate moves the template's versions. A case takes them, so its
-// go.mod matches the template's go.sum; a line that says "// proof:"
-// pins its version on purpose and keeps it.
+// and Renovate moves the template's versions and toolchain. A case takes
+// them, so its go.mod matches the template's go.sum and its Go; a line that
+// says "// proof:" pins its version on purpose and keeps it.
 func alignGoMod(t *testing.T, caseMod []byte) []byte {
 	t.Helper()
 	versions := map[string]string{}
 	for line := range strings.Lines(readFile(t, filepath.Join(cleanDir, "go.mod"))) {
-		if m := requireLine.FindStringSubmatch(line); m != nil {
+		if m := versioned(line); m != nil {
 			versions[m[2]] = m[3]
 		}
 	}
 	var b strings.Builder
 	for line := range strings.Lines(string(caseMod)) {
-		if m := requireLine.FindStringSubmatch(line); m != nil && versions[m[2]] != "" && !strings.Contains(line, "// proof:") {
+		if m := versioned(line); m != nil && versions[m[2]] != "" && !strings.Contains(line, "// proof:") {
 			line = m[1] + m[2] + " " + versions[m[2]] + m[4]
 		}
 		b.WriteString(line)
@@ -280,7 +280,19 @@ func alignGoMod(t *testing.T, caseMod []byte) []byte {
 	return []byte(b.String())
 }
 
-var requireLine = regexp.MustCompile(`^(\s*(?:require\s+)?)([^\s/]+\.[^\s/]+(?:/\S+)?)\s+(v\S+)(.*\n?)$`)
+var (
+	requireLine = regexp.MustCompile(`^(\s*(?:require\s+)?)([^\s/]+\.[^\s/]+(?:/\S+)?)\s+(v\S+)(.*\n?)$`)
+	goLine      = regexp.MustCompile(`^()(go|toolchain)\s+(\S+)(.*\n?)$`)
+)
+
+// WHY: a requirement and the go and toolchain lines split alike: what
+// comes before, the module or the line's name, its version, what follows.
+func versioned(line string) []string {
+	if m := requireLine.FindStringSubmatch(line); m != nil {
+		return m
+	}
+	return goLine.FindStringSubmatch(line)
+}
 
 // WHY: a case's go.sum holds only the lines of what it pins on purpose; the
 // template's go.sum holds the rest, which Renovate keeps current. Each line
