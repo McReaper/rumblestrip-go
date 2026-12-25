@@ -159,37 +159,41 @@ func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 	}
 }
 
-// WHY: Rumblestrip posts no comment and no label on a bot's dependency
-// update, yet what it changes of the owner's, a pin in .github/ say, still
-// waits for their approval.
-func TestABotsDependencyUpdateGetsNoCommentButStillWaitsForTheOwner(t *testing.T) {
+// WHY: a bot's dependency update gets Rumblestrip's comment and labels
+// only when something of the owner's waits, or waited, so the owner reads
+// what they approve: a pin in .github/, a new power. One that changes
+// nothing of theirs merges without a word.
+func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *testing.T) {
 	sheet := stepRun(t, checkWorkflow, "Post the review sheet and the owner's approval status")
 	fake := `gh() {
   echo "gh $*" >> "$LOG"
-  case "$*" in *comments*--jq*) echo "https://x/c" ;; esac
+  case "$*" in *issues/7/comments*) [ -z "$COMMENTED" ] || echo 42 ;; esac
 }
 rumblestrip() {
   echo "rumblestrip $*" >> "$LOG"
   case "$*" in
   *--approval*) echo "$STATE" ;;
   *--labels*) echo "+human-review" ;;
+  *comment*) echo "https://x/c" ;;
   *) echo "the sheet" ;;
   esac
 }
 `
 	for _, c := range []struct {
-		update, state, status string
-		comments              bool
+		update, state, before, status string
+		comments                      bool
 	}{
-		{"true", "none", "state=success", false},
-		{"true", "waiting", "state=pending", false},
-		{"false", "waiting", "state=pending", true},
+		{"true", "none", "", "state=success", false},
+		{"true", "none", "yes", "state=success", true},
+		{"true", "waiting", "", "state=pending", true},
+		{"true", "approved", "yes", "state=success", true},
+		{"false", "waiting", "", "state=pending", true},
 	} {
 		out := filepath.Join(t.TempDir(), "output")
-		_, code, log := runStep(t, fake+sheet, "UPDATE="+c.update, "STATE="+c.state, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED=false", "GITHUB_OUTPUT="+out)
-		commented := strings.Contains(log, "rumblestrip comment") || strings.Contains(log, "label")
+		_, code, log := runStep(t, fake+sheet, "UPDATE="+c.update, "STATE="+c.state, "COMMENTED="+c.before, "REPO=o/r", "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED=false", "GITHUB_OUTPUT="+out)
+		commented := strings.Contains(log, "rumblestrip comment")
 		if code != 0 || commented != c.comments || !strings.Contains(log, c.status) {
-			t.Errorf("update %s, approval %s: exit %d, commented %v, want %v, and %s:\n%s", c.update, c.state, code, commented, c.comments, c.status, log)
+			t.Errorf("update %s, approval %s, commented before %q: exit %d, commented %v, want %v, and %s:\n%s", c.update, c.state, c.before, code, commented, c.comments, c.status, log)
 		}
 	}
 }
