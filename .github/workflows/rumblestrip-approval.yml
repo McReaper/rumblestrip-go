@@ -39,17 +39,19 @@ jobs:
             echo "the owner's approval status is already success: nothing to re-run"
             exit 0
           fi
-          run=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request" \
-            --jq "[.workflow_runs[] | select(.path == \"$WORKFLOW\")] | first | .id // empty")
-          if [ -z "$run" ]; then
-            echo "::error::no run of $WORKFLOW for $HEAD"
-            exit 1
-          fi
-          gh run watch "$run" --repo "$REPO" > /dev/null || true
-          job=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest" \
-            --jq '.jobs[] | select(.name | endswith("/ Review sheet")) | .id' | head -n 1)
+          # The newest run with a review sheet: an edit that changes neither
+          # the title nor the base starts a run whose jobs all skip (#156).
+          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request" \
+            --jq ".workflow_runs[] | select(.path == \"$WORKFLOW\") | .id")
+          job=
+          for run in $runs; do
+            gh run watch "$run" --repo "$REPO" > /dev/null || true
+            job=$(gh api "repos/$REPO/actions/runs/$run/jobs?filter=latest" \
+              --jq '.jobs[] | select(.name | endswith("/ Review sheet")) | .id' | head -n 1)
+            [ -z "$job" ] || break
+          done
           if [ -z "$job" ]; then
-            echo "::error::run $run has no review sheet job"
+            echo "::error::no run of $WORKFLOW for $HEAD has a review sheet job"
             exit 1
           fi
           echo "re-running job $job of run $run"
