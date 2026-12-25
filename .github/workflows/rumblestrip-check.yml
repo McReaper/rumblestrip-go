@@ -242,6 +242,7 @@ jobs:
       statuses: write # the owner's approval
     outputs:
       approval: ${{ steps.sheet.outputs.approval }}
+      ci: ${{ steps.sheet.outputs.ci }}
       release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -325,6 +326,10 @@ jobs:
           gh api "repos/$REPO/statuses/$HEAD" --method POST -f state="$status" -f context="Rumblestrip / Owner approval" \
             -f description="$description" -f target_url="$url" > /dev/null
           echo "approval=$state" >> "$GITHUB_OUTPUT"
+          # A change to the workflows, Rumblestrip's pin say, is the owner's
+          # to merge: the App may not change the CI.
+          ci=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --jq 'any(.[]; .filename | startswith(".github/workflows/"))')
+          echo "ci=${ci:-false}" >> "$GITHUB_OUTPUT"
 
   check:
     # The job the ruleset requires: every gate passed. It runs whatever the
@@ -416,6 +421,7 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           DEFAULT: ${{ github.event.repository.default_branch }}
           APPROVAL: ${{ needs.review.outputs.approval }}
+          CHANGES_CI: ${{ needs.review.outputs.ci }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
           OFF: ${{ needs.version.outputs.off }}
           WAITED_NAME: ${{ steps.wait.outputs.name }}
@@ -440,6 +446,10 @@ jobs:
             what="a job of Rumblestrip did not finish"
             names=$what
             status="❌ A job of Rumblestrip did not finish: re-run the failed jobs. That is Rumblestrip's or the runner's fault, not the change's."
+          elif [ "${CHANGES_CI:-}" = true ] && [ "$APPROVAL" = waiting ]; then
+            status="✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not."
+          elif [ "${CHANGES_CI:-}" = true ]; then
+            status="✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not."
           elif [ "$APPROVAL" = waiting ]; then
             status="✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."
           elif [ "$BASE" != "$DEFAULT" ]; then
@@ -485,7 +495,7 @@ jobs:
     # co-author.
     name: Merge
     needs: [version, check, review]
-    if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting'
+    if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting' && needs.review.outputs.ci != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:

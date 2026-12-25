@@ -1,6 +1,7 @@
 package guard
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -15,6 +16,7 @@ var (
 	// WHY: past v1, a module's major version is part of its path: /v43, or
 	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
 	majorSuffix = regexp.MustCompile(`[/.]v[0-9]+$`)
+	pinLine     = regexp.MustCompile(`^\s*uses: McReaper/rumblestrip-go/\.github/workflows/rumblestrip-[a-z]+\.yml@([0-9a-f]{40})(?:\s+#\s*(\S+))?\s*$`)
 )
 
 // Harness is what tells the agent how to work and the merge check how to
@@ -60,10 +62,7 @@ func isHarness(p string) bool {
 func protected(f File) []Finding {
 	var out []Finding
 	if isHarness(f.Path) || f.OldPath != "" && isHarness(f.OldPath) {
-		out = append(out, Finding{
-			"protected-harness", f.Path, 0,
-			"T2: " + harnessKind(f.Path) + " " + statusWord(f.Status) + ": the harness tells the agent how to work and the CI how to judge, so the owner approves a change to it before merge",
-		})
+		out = append(out, harnessChange(f))
 	}
 	if path.Base(f.Path) == "go.mod" && f.Status != 'D' {
 		out = append(out, goModChanges(f)...)
@@ -72,6 +71,44 @@ func protected(f File) []Finding {
 		out = append(out, rereadSkips(f)...)
 	}
 	return out
+}
+
+// WHY: a change that only moves Rumblestrip's pin is a new version of the
+// rules that judge the app: the owner reads which, approves it, and merges
+// it, as Rumblestrip's App may not change the CI.
+func harnessChange(f File) Finding {
+	if v := pinnedRelease(f); v != "" {
+		return Finding{
+			"protected-harness", f.Path, 0,
+			"T2: Rumblestrip moves to " + v + ": a new version changes the rules that judge the app, so the owner approves it and merges it, as Rumblestrip may not change the CI",
+		}
+	}
+	return Finding{
+		"protected-harness", f.Path, 0,
+		"T2: " + harnessKind(f.Path) + " " + statusWord(f.Status) + ": the harness tells the agent how to work and the CI how to judge, so the owner approves a change to it before merge",
+	}
+}
+
+// WHY: Dependabot moves the pin and the release its comment names; a
+// change that does anything else to the caller is read as any other.
+func pinnedRelease(f File) string {
+	if f.Status != 'M' || !strings.HasPrefix(f.Path, ".github/workflows/rumblestrip") || len(f.Added) == 0 {
+		return ""
+	}
+	for _, l := range f.Gone {
+		if !pinLine.MatchString(l) {
+			return ""
+		}
+	}
+	version := ""
+	for _, l := range f.Added {
+		m := pinLine.FindStringSubmatch(l.Text)
+		if m == nil {
+			return ""
+		}
+		version = cmp.Or(m[2], m[1][:12])
+	}
+	return version
 }
 
 // WHY: what the agent stops rereading would rot unseen, so leaving a doc
