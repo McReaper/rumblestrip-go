@@ -26,6 +26,9 @@ type Capability struct {
 	Name string
 	File string
 	Line int
+	// Via is the package the call leaves the module through: the standard
+	// library's, or a library's.
+	Via string
 }
 
 // Unreadable is capslock failing to analyse the module: code that doesn't
@@ -122,7 +125,7 @@ func own(module string, i info) (Capability, bool) {
 		if s.Package == module || strings.HasPrefix(s.Package, module+"/") {
 			return Capability{}, false
 		}
-		return Capability{Dir: dir, Name: i.CapabilityName, File: path.Join(dir, s.Site.Filename), Line: lineOf(s)}, true
+		return Capability{Dir: dir, Name: i.CapabilityName, File: path.Join(dir, s.Site.Filename), Line: lineOf(s), Via: s.Package}, true
 	}
 	return Capability{}, false
 }

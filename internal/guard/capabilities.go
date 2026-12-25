@@ -38,7 +38,7 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 	if err == nil {
 		var after []capslock.Capability
 		after, err = capslock.Own(ctx, dir, module)
-		out = gained(before, after)
+		out = Gained(before, after, !codeChanged(d))
 	}
 	if u, ok := errors.AsType[*capslock.Unreadable](err); ok {
 		return []Finding{unreadable(u)}, nil
@@ -55,9 +55,12 @@ func unreadable(u *capslock.Unreadable) Finding {
 	}
 }
 
-// WHY: one library call can bring several powers, so the owner reads one
-// line a package, the weightiest power first, at a call that brings one.
-func gained(before, after []capslock.Capability) []Finding {
+// Gained returns the powers each package of the app has after the change
+// and lacked before, one finding a package. byDeps says the change moved
+// the dependencies, not the code: each power then came through a library
+// the app already called, and one that stays inside the program merges on
+// the checks, since the owner couldn't judge it (ADR 10).
+func Gained(before, after []capslock.Capability, byDeps bool) []Finding {
 	had := map[[2]string]bool{}
 	for _, c := range before {
 		had[[2]string{c.Dir, c.Name}] = true
@@ -65,7 +68,7 @@ func gained(before, after []capslock.Capability) []Finding {
 	byDir := map[string][]capslock.Capability{}
 	var dirs []string
 	for _, c := range after {
-		if had[[2]string{c.Dir, c.Name}] {
+		if had[[2]string{c.Dir, c.Name}] || (byDeps && inside(c.Name)) {
 			continue
 		}
 		if byDir[c.Dir] == nil {
@@ -75,19 +78,38 @@ func gained(before, after []capslock.Capability) []Finding {
 	}
 	out := make([]Finding, 0, len(dirs))
 	for _, dir := range dirs {
-		caps := slices.SortedStableFunc(slices.Values(byDir[dir]), func(a, b capslock.Capability) int {
-			return cmp.Compare(weight(a.Name), weight(b.Name))
-		})
-		at := caps[max(0, slices.IndexFunc(caps, func(c capslock.Capability) bool { return c.Line > 0 }))]
-		words := make([]string, 0, len(caps))
-		for _, c := range caps {
-			words = append(words, power(c.Name))
-		}
-		out = append(out, Finding{"protected-capability", at.File, at.Line, fmt.Sprintf(
-			"T2: %s can now %s: a new power over the world outside the program, so the owner approves it before merge",
-			dir, listed(words))})
+		out = append(out, gainedBy(dir, byDir[dir], byDeps))
 	}
 	return out
+}
+
+// WHY: one library call can bring several powers, so the owner reads one
+// line a package, the weightiest power first, at a call that brings one,
+// and, when the dependencies moved alone, the library it comes through.
+func gainedBy(dir string, caps []capslock.Capability, byDeps bool) Finding {
+	caps = slices.SortedStableFunc(slices.Values(caps), func(a, b capslock.Capability) int {
+		return cmp.Compare(weight(a.Name), weight(b.Name))
+	})
+	at := caps[max(0, slices.IndexFunc(caps, func(c capslock.Capability) bool { return c.Line > 0 }))]
+	words := make([]string, 0, len(caps))
+	for _, c := range caps {
+		words = append(words, power(c.Name))
+	}
+	if byDeps {
+		return Finding{"protected-capability", at.File, at.Line, fmt.Sprintf(
+			"T2: %s can now %s, through %s, which it already called: the dependencies moved, not the code, so the owner approves the library's new power over the world before merge",
+			dir, listed(words), at.Via)}
+	}
+	return Finding{"protected-capability", at.File, at.Line, fmt.Sprintf(
+		"T2: %s can now %s: a new power over the world outside the program, so the owner approves it before merge",
+		dir, listed(words))}
+}
+
+// WHY: these powers stay inside the program: they reach no file, network
+// or other program, and only make the code harder to follow.
+func inside(name string) bool {
+	kind, _, _ := strings.Cut(name, "/")
+	return slices.Contains([]string{"UNSAFE_POINTER", "REFLECT", "RUNTIME", "READ_SYSTEM_STATE"}, kind)
 }
 
 func listed(words []string) string {
@@ -109,6 +131,12 @@ func weight(name string) int {
 		return i
 	}
 	return len(order)
+}
+
+// WHY: a change that touches no production Go file gains a power only
+// through a library the code already called.
+func codeChanged(d Diff) bool {
+	return slices.ContainsFunc(d.Files, func(f File) bool { return path.Ext(f.Path) == ".go" && !isTestFile(f.Path) })
 }
 
 // WHY: a power comes from the code or from a library the code calls, so a
