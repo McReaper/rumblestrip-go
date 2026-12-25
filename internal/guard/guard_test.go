@@ -96,15 +96,23 @@ func TestTheModuleIsTheFirstInternalSegment(t *testing.T) {
 	}
 }
 
+// WHY: a major past v1 changes the module's path, /v43 or .v3 on gopkg.in:
+// the module the app had, at its next major, is a bump, not a new one.
 func TestANewDependencyIsTheOwnersCallButABumpOrAnIndirectOneIsNot(t *testing.T) {
 	d := guard.Diff{Files: []guard.File{{
 		Path: "go.mod", Status: 'M',
-		Gone: []string{"\texample.com/old v1.0.0", "\texample.com/was v1.0.0 // indirect"},
+		Gone: []string{
+			"\texample.com/old v1.0.0", "\texample.com/was v1.0.0 // indirect",
+			"\texample.com/maj/v42 v42.0.0", "\texample.com/one v1.9.0", "\tgopkg.in/yaml.v2 v2.4.0",
+		},
 		Added: []guard.Line{
 			{N: 7, Text: "\texample.com/old v1.1.0"},
 			{N: 8, Text: "\texample.com/was v1.0.0"},
 			{N: 9, Text: "\texample.com/new v0.1.0"},
 			{N: 10, Text: "\texample.com/dep v0.1.0 // indirect"},
+			{N: 11, Text: "\texample.com/maj/v43 v43.1.1"},
+			{N: 12, Text: "\texample.com/one/v2 v2.0.0"},
+			{N: 13, Text: "\tgopkg.in/yaml.v3 v3.0.1"},
 		},
 	}}}
 	got := guard.Check(d)
