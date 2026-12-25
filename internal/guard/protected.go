@@ -12,6 +12,9 @@ import (
 var (
 	goLine      = regexp.MustCompile(`^(go|toolchain) \S+$`)
 	requirement = regexp.MustCompile(`^(?:require\s+)?([\w.~/-]+\.[\w.~/-]+)\s+v\S+`)
+	// WHY: past v1, a module's major version is part of its path: /v43, or
+	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
+	majorSuffix = regexp.MustCompile(`[/.]v[0-9]+$`)
 )
 
 // Harness is what tells the agent how to work and the merge check how to
@@ -122,7 +125,7 @@ func goModChanges(f File) []Finding {
 	had := map[string]bool{}
 	for _, l := range f.Gone {
 		if m := requirement.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
-			had[m[1]] = true
+			had[majorSuffix.ReplaceAllString(m[1], "")] = true
 		}
 	}
 	var out []Finding
@@ -136,7 +139,7 @@ func goModChanges(f File) []Finding {
 			})
 		}
 		m := requirement.FindStringSubmatch(t)
-		if m != nil && !had[m[1]] && !strings.Contains(t, "// indirect") {
+		if m != nil && !had[majorSuffix.ReplaceAllString(m[1], "")] && !strings.Contains(t, "// indirect") {
 			out = append(out, Finding{
 				"protected-dependency", f.Path, l.N,
 				"M8: a new dependency, " + m[1] + ": what the app depends on is the owner's call, bumping one it has is not",
