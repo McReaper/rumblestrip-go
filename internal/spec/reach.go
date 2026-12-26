@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/layout"
+	"github.com/McReaper/rumblestrip-go/internal/platform/mutesting"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -172,7 +173,7 @@ func errorReturns(file string, src []byte) func(int) bool {
 	type span struct{ from, to int }
 	var spans []span
 	ast.Inspect(f, func(n ast.Node) bool {
-		if s, ok := n.(*ast.IfStmt); ok && isErrReturn(s) {
+		if s, ok := n.(*ast.IfStmt); ok && mutesting.ErrCheck(s) {
 			spans = append(spans, span{fset.Position(s.Body.Lbrace).Line, fset.Position(s.Body.Rbrace).Line})
 		}
 		return true
@@ -180,15 +181,4 @@ func errorReturns(file string, src []byte) func(int) bool {
 	return func(l int) bool {
 		return slices.ContainsFunc(spans, func(s span) bool { return l > s.from && l <= s.to })
 	}
-}
-
-func isErrReturn(s *ast.IfStmt) bool {
-	cond, ok := s.Cond.(*ast.BinaryExpr)
-	if !ok || cond.Op != token.NEQ || s.Else != nil || len(s.Body.List) != 1 {
-		return false
-	}
-	x, xok := cond.X.(*ast.Ident)
-	y, yok := cond.Y.(*ast.Ident)
-	_, returns := s.Body.List[0].(*ast.ReturnStmt)
-	return xok && yok && x.Name == "err" && y.Name == "nil" && returns
 }
