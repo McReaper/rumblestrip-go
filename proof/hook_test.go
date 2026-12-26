@@ -62,3 +62,106 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		t.Errorf("a commit with a staged token: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: an edit is judged where it writes, not where its path points: from
+// a subdirectory, through a symlink, into git's own directory, whose hooks
+// and settings could silence the checks, or as NotebookEdit names it.
+func TestThePreToolHookJudgesAnEditWhereItWrites(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".git/hooks", ".github", "sub"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(".github", filepath.Join(dir, "gh")); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	for _, c := range []struct {
+		tool, cwd, key, file string
+		code                 int
+	}{
+		{"Write", sub, "file_path", "../.github/x", 2},
+		{"Write", dir, "file_path", "gh/x", 2},
+		{"Edit", dir, "file_path", ".git/config", 2},
+		{"Write", sub, "file_path", filepath.Join(dir, ".git", "hooks", "pre-commit"), 2},
+		{"NotebookEdit", dir, "notebook_path", ".github/x.ipynb", 2},
+		{"Write", sub, "file_path", ".github/x", 0},
+		{"NotebookEdit", dir, "notebook_path", "notes.ipynb", 0},
+	} {
+		data, err := json.Marshal(map[string]any{"tool_name": c.tool, "cwd": c.cwd, "tool_input": map[string]string{c.key: c.file}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, code := hookRun(t, string(data), "pre-tool"); code != c.code {
+			t.Errorf("%s of %s from %s: exit %d, want %d\n%s", c.tool, c.file, c.cwd, code, c.code, out)
+		}
+	}
+}
+
+// WHY: the hook runs in Rumblestrip's image, where Claude Code's paths are
+// the host's: a Linux one, or a Windows one in any of its spellings. Each
+// is read as the host reads it, then from the repository mounted in the
+// image. A spelling the image can't follow is refused, and so is git's own
+// directory, whose hooks and settings could silence the checks.
+func TestThePreToolHookReadsTheHostsPathsAsTheHostDoes(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".git/hooks", ".github/workflows", ".claude", "sub"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for link, target := range map[string]string{"wf": filepath.Join(".github", "workflows"), "d.": ".github", "e ": ".github", "c..": ".claude"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	t.Setenv("RUMBLESTRIP_ROOT", dir)
+	for _, c := range []struct {
+		host, cwd, tool, file string
+		refused               bool
+	}{
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/../repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/../u/repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u//repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "../repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo/sub", "Write", "../.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/wf/../x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/.git/hooks/pre-commit", true},
+		{"/home/u/repo", "/home/u/repo", "Edit", "/home/u/repo/.git/config", true},
+		{"/home/u/repo", "/home/u/repo", "NotebookEdit", "/home/u/repo/.github/x.ipynb", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/d./workflows/ci.yml", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/e /x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/c../settings.json", true},
+		{"/home/u/repo//", "/home/u/repo", "Write", ".github/x", true},
+		{"/home/u/repo", "", "Write", ".github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/internal/x.go", false},
+		{"/home/u/repo", "/home/u/repo/sub", "Write", "x.go", false},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/other/.github/x", false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `..\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\..\u\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `\\?\C:\Users\u\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github./x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `GITHUB~1\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github::$INDEX_ALLOCATION/x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `c:\users\U\REPO\.GitHub\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `/c/Users/u/repo/.github/x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\repo\internal\x.go`, false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo\sub`, "Write", `x.go`, false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `D:\elsewhere\.github\x`, false},
+	} {
+		t.Setenv("RUMBLESTRIP_HOST_ROOT", c.host)
+		key := "file_path"
+		if c.tool == "NotebookEdit" {
+			key = "notebook_path"
+		}
+		data, err := json.Marshal(map[string]any{"tool_name": c.tool, "cwd": c.cwd, "tool_input": map[string]string{key: c.file}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, code := hookRun(t, string(data), "pre-tool"); (code == 2) != c.refused || code != 0 && code != 2 {
+			t.Errorf("%s of %s from %s on %s: exit %d, want refused %v\n%s", c.tool, c.file, c.cwd, c.host, code, c.refused, out)
+		}
+	}
+}

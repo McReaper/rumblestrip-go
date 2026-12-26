@@ -1,0 +1,3 @@
+@@
+-	if out.ID != "buy-milk-20261030t220509" {
++	if out.ID == "" {

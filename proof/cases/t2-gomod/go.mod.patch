@@ -1,0 +1,5 @@
+@@
++
++godebug tlsrsakex=1
++
++replace example.com/nowhere => ../nowhere

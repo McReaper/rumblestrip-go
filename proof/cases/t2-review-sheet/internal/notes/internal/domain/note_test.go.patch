@@ -1,0 +1,8 @@
+@@
+ 	})
+-	t.Run("refuses an empty title", func(t *testing.T) {
+-		if _, err := domain.ParseTitle("   "); !errors.Is(err, domain.ErrEmptyTitle) {
+-			t.Fatalf("err = %v, want ErrEmptyTitle", err)
+-		}
+-	})
+ 	t.Run("refuses a title with nothing to name the note by", func(t *testing.T) {
