@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -180,13 +182,33 @@ type InstalledApp struct {
 // It refuses an App that may not write the repository's contents and pull
 // requests.
 func GiveApp(ctx context.Context, owner Owner, app InstalledApp) ([]string, error) {
-	return give(ctx, owner, grant{
+	lines, err := give(ctx, owner, grant{
 		app:     app,
 		what:    "the App",
 		needs:   map[string]string{"contents": "write", "pull_requests": "write"},
 		secrets: [2]string{"RUMBLESTRIP_APP_CLIENT_ID", "RUMBLESTRIP_APP_KEY"},
 		done:    "the merge job merges as the App (the secrets RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY)",
 	})
+	if err != nil {
+		return nil, err
+	}
+	return lines, forgetDependabotCopies(ctx, owner, app.Repo)
+}
+
+// WHY: init once copied the App's secrets for Dependabot, whose pull
+// requests Renovate's replace: no copy of the key stays where nothing
+// reads it.
+func forgetDependabotCopies(ctx context.Context, api API, repo string) error {
+	for _, name := range []string{"RUMBLESTRIP_APP_CLIENT_ID", "RUMBLESTRIP_APP_KEY"} {
+		_, err := api.Call(ctx, Request{Method: "DELETE", Path: "repos/" + repo + "/dependabot/secrets/" + name})
+		if e, ok := errors.AsType[*ghapi.HTTPError](err); ok && e.Status == http.StatusNotFound {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // GiveUpdatesApp makes app the one Renovate runs as on repo, every night:

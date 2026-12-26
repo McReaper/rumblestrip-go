@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
-	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
@@ -19,44 +17,20 @@ import (
 func updatesFlags(cmd *cobra.Command, o *appOptions) {
 	o.clientID, o.key = os.Getenv("RENOVATE_APP_CLIENT_ID"), os.Getenv("RENOVATE_APP_KEY")
 	flags := cmd.Flags()
-	flags.StringVar(&o.clientID, "updates-client-id", o.clientID, "the Client ID of the updates App Renovate runs as (default: the one whose key this machine keeps; RENOVATE_APP_CLIENT_ID)")
-	flags.StringVar(&o.key, "updates-key", o.key, "that App's private key file (default: the one this machine keeps for it; RENOVATE_APP_KEY)")
+	flags.StringVar(&o.clientID, "updates-client-id", o.clientID, "the Client ID of the updates App Renovate runs as (RENOVATE_APP_CLIENT_ID)")
+	flags.StringVar(&o.key, "updates-key", o.key, "that App's private key file, of which init keeps no copy (RENOVATE_APP_KEY)")
 }
 
-// WHY: the owner has one updates App, installed on each app: the one whose
-// key this machine keeps is the one, unless the owner names another. Its
-// keys go apart from the agent's App's, so neither is taken for the other.
+// WHY: the updates App may write the workflows, and its signed commits
+// take the merge check's short path for updates. Its key must stay out of
+// the agent's reach, so init keeps no copy and looks in no default place:
+// the owner gives it each time, then deletes it or keeps it away.
 func updatesApp(given appOptions) (*appOptions, error) {
-	config, err := os.UserConfigDir()
-	if err != nil {
-		return nil, fmt.Errorf("the updates App's key: %w", err)
+	if given.clientID == "" || given.key == "" {
+		return nil, errors.New("the updates App, which Renovate runs as: give its Client ID and private key file with --updates-client-id and --updates-key, or RENOVATE_APP_CLIENT_ID and RENOVATE_APP_KEY; init keeps no copy of the key")
 	}
 	app := given
-	if app.clientID == "" {
-		if app.clientID, err = machineUpdatesApp(config); err != nil {
-			return nil, err
-		}
-	}
-	if app.key == "" {
-		app.key = ghapp.UpdatesKey(config, app.clientID)
-		if _, err := os.Stat(app.key); errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("the key of the updates App %s isn't on this machine: put it at %s, or give it with --updates-key or RENOVATE_APP_KEY", app.clientID, app.key)
-		}
-	}
 	return &app, nil
-}
-
-func machineUpdatesApp(config string) (string, error) {
-	ids, err := ghapp.UpdatesApps(config)
-	switch {
-	case err != nil:
-		return "", err
-	case len(ids) == 0:
-		return "", fmt.Errorf("this machine keeps no updates App's key, and Renovate keeps the repository current as that App: create it as docs/setup.md says, then put its key at %s, or give it with --updates-client-id and --updates-key", ghapp.UpdatesKey(config, "<its Client ID>"))
-	case len(ids) > 1:
-		return "", fmt.Errorf("this machine keeps the keys of several updates Apps, %s: name the one Renovate runs as here with --updates-client-id", strings.Join(ids, ", "))
-	}
-	return ids[0], nil
 }
 
 // WHY: the merge check takes the pull requests of the updates App's bot as
@@ -79,4 +53,10 @@ func installedUpdatesApp(ctx context.Context, repo string, given appOptions) (in
 		return initrepo.InstalledApp{}, fmt.Errorf("rumblestrip init github: %w", err)
 	}
 	return installed(ctx, repo, appCall{app, "Renovate runs as the updates App", "the updates App"})
+}
+
+// WHY: the owner may keep the key for the next app; the agent's hooks and
+// settings refuse it a read of that one folder.
+func keyReminder(key string) string {
+	return "init kept no copy of the updates App's key: delete " + key + ", or keep it in rumblestrip-go/updates/ in your configuration directory, which the agent may not read"
 }

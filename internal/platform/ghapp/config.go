@@ -21,13 +21,8 @@ const RepoFile = ".rumblestrip/app.json"
 var ErrNoRepoApp = errors.New("the repository names no App")
 
 // WHY: each key is named by its App's Client ID, which is all a repository
-// names: the machine finds it with nothing else. The updates App's keys go
-// apart, so that a machine keeping one of each still knows which App the
-// agent acts as.
-const (
-	keys        = "rumblestrip-go/apps"
-	updatesKeys = "rumblestrip-go/updates"
-)
+// names: the machine finds it with nothing else.
+const keys = "rumblestrip-go/apps"
 
 var clientIDShape = regexp.MustCompile(`^[0-9A-Za-z][0-9A-Za-z.]*$`)
 
@@ -101,24 +96,7 @@ func SaveKey(dir, clientID string, pem []byte) (p string, err error) {
 // MachineApps returns the Client IDs of the Apps whose key this machine
 // keeps under dir, the user's configuration directory, sorted.
 func MachineApps(dir string) ([]string, error) {
-	return keysIn(filepath.Join(dir, filepath.FromSlash(keys)))
-}
-
-// UpdatesKey is the path of the private key of the updates App clientID,
-// the App Renovate runs as, on this machine, under dir, the user's
-// configuration directory.
-func UpdatesKey(dir, clientID string) string {
-	return filepath.Join(dir, filepath.FromSlash(updatesKeys), clientID+".pem")
-}
-
-// UpdatesApps returns the Client IDs of the updates Apps whose key this
-// machine keeps under dir, the user's configuration directory, sorted.
-func UpdatesApps(dir string) ([]string, error) {
-	return keysIn(filepath.Join(dir, filepath.FromSlash(updatesKeys)))
-}
-
-func keysIn(dir string) ([]string, error) {
-	entries, err := os.ReadDir(dir)
+	entries, err := os.ReadDir(filepath.Join(dir, filepath.FromSlash(keys)))
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
