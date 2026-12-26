@@ -98,6 +98,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - skipping a commit's hooks;
     - changing a ruleset;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
+    - a command the shell can't parse;
     - a commit with a staged secret.
   - `post-edit` lints each edited package, and `pre-tool` runs the full check before each push.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse everything but setup.

@@ -48,41 +48,16 @@ func Edits(name string) bool {
 }
 
 func bash(line string) Refusal {
-	for _, c := range commands(line) {
+	found, err := commands(line)
+	if err != nil {
+		return Refusal("T2: the shell can't parse this command (" + err.Error() + "), so what it runs can't be told: write it so it parses")
+	}
+	for _, c := range found {
 		if r := command(c); r != "" {
 			return r
 		}
 	}
 	return ""
-}
-
-var separator = regexp.MustCompile(`&&|\|\||[;|\n]`)
-
-// WHY: a deny rule matches the command's text, so `git -C . push` slipped
-// past `git push`; the words are read after git's own options.
-func commands(line string) [][]string {
-	var out [][]string
-	for part := range strings.SplitSeq(separator.ReplaceAllString(line, "\x00"), "\x00") {
-		if w := strings.Fields(part); len(w) > 0 {
-			out = append(out, withoutGitOptions(w))
-		}
-	}
-	return out
-}
-
-func withoutGitOptions(w []string) []string {
-	if path.Base(w[0]) != "git" && path.Base(w[0]) != "git.exe" {
-		return w
-	}
-	out := []string{"git"}
-	i := 1
-	for i < len(w) && strings.HasPrefix(w[i], "-") {
-		if w[i] == "-C" || w[i] == "-c" {
-			i++
-		}
-		i++
-	}
-	return append(out, w[min(i, len(w)):]...)
 }
 
 func command(w []string) Refusal {
@@ -91,7 +66,7 @@ func command(w []string) Refusal {
 		return "T2: a pull request merges by itself once its checks pass and the owner approved what is theirs: never merge it"
 	case len(w) >= 2 && w[0] == "gh" && w[1] == "api" && slices.ContainsFunc(w, func(a string) bool { return strings.Contains(a, "rulesets") }):
 		return "T2: the rulesets are the owner's: never change them"
-	case len(w) >= 2 && w[0] == "git" && w[1] == "commit" && (slices.Contains(w, "--no-verify") || slices.Contains(w, "-n")):
+	case len(w) >= 2 && w[0] == "git" && w[1] == "commit" && skipsHooks(w[2:]):
 		return "T2: a commit runs its hooks: fix what they report instead of skipping them"
 	case len(w) >= 2 && w[0] == "git" && w[1] == "push":
 		return push(w[2:])
@@ -99,14 +74,21 @@ func command(w []string) Refusal {
 	return ""
 }
 
+func skipsHooks(args []string) bool {
+	shorts, longs, _ := options(args, "mFcCtSu")
+	return strings.Contains(shorts, "n") || slices.ContainsFunc(longs, abbreviates("--no-verify"))
+}
+
+// WHY: --mirror makes the remote's refs the local ones, deleting the rest,
+// and --all pushes every branch, the default one with them.
 func push(args []string) Refusal {
-	for _, a := range args {
-		switch {
-		case a == "--force" || a == "-f" || strings.HasPrefix(a, "+"):
-			return "T2: a force push rewrites what others built on: push with --force-with-lease, to your own branch"
-		case a == "main" || strings.HasSuffix(a, ":main") || a == "master" || strings.HasSuffix(a, ":master"):
-			return "T2: the default branch changes through a pull request only: push your branch and open one"
-		}
+	shorts, longs, operands := options(args, "o")
+	switch {
+	case strings.Contains(shorts, "f") || slices.ContainsFunc(longs, abbreviates("--force", "--mirror")) ||
+		slices.ContainsFunc(operands, func(a string) bool { return strings.HasPrefix(a, "+") }):
+		return "T2: a force push rewrites what others built on: push with --force-with-lease, to your own branch"
+	case slices.ContainsFunc(longs, abbreviates("--all", "--branches")) || slices.ContainsFunc(operands, toDefaultBranch):
+		return "T2: the default branch changes through a pull request only: push your branch and open one"
 	}
 	return ""
 }
@@ -139,36 +121,33 @@ func edit(dir, file string) Refusal {
 	return ""
 }
 
-// Commits reports whether line commits: the moment to stop a bypass or a
-// secret before it enters the history.
+// Commits reports whether line commits, or can't be parsed: the moment to
+// stop a bypass or a secret before it enters the history.
 func Commits(line string) bool {
-	for _, w := range commands(line) {
-		if len(w) >= 2 && w[0] == "git" && w[1] == "commit" {
-			return true
-		}
-	}
-	return false
+	found, err := commands(line)
+	return err != nil || slices.ContainsFunc(found, func(w []string) bool { return len(w) >= 2 && w[0] == "git" && w[1] == "commit" })
 }
 
-// Pushes reports whether line pushes the agent's work, by git or gh stack:
-// the moment it leaves the machine, to be checked whole.
+// Pushes reports whether line pushes the agent's work, by git or gh stack,
+// or can't be parsed: the moment it leaves the machine, to be checked whole.
 //
 // WHY: gh stack link pushes the branches it names before it stacks them,
 // and nothing for a pull request it names by number or URL. gh pr create
 // pushes only through a prompt, which the agent's shell can't answer, so a
 // pull request holds what a push already sent.
 func Pushes(line string) bool {
-	for _, w := range commands(line) {
-		switch {
-		case len(w) >= 2 && w[0] == "git" && w[1] == "push":
-			return true
-		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync"}, w[2]):
-			return true
-		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && w[2] == "link" && namesABranch(w[3:]):
-			return true
-		}
+	found, err := commands(line)
+	return err != nil || slices.ContainsFunc(found, pushes)
+}
+
+func pushes(w []string) bool {
+	switch {
+	case len(w) >= 2 && w[0] == "git" && w[1] == "push":
+		return true
+	case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync"}, w[2]):
+		return true
 	}
-	return false
+	return len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && w[2] == "link" && namesABranch(w[3:])
 }
 
 // WHY: an argument that is neither a flag, a number nor a URL is a branch.

@@ -20,6 +20,30 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"go test ./... && git commit --no-verify -m wip",
 		"git -c core.hooksPath=/dev/null commit -n -m wip",
 		"gh api repos/o/r/rulesets/1 --method PUT --input x.json",
+		"git commit -nm wip",
+		"git commit --no-verif -m wip",
+		"git push origin HEAD:refs/heads/main",
+		"git push origin refs/heads/master",
+		"git push origin --delete main",
+		"git push --mirror",
+		"git push --all origin",
+		"git push -fu origin feat/x",
+		"git push 'origin' \"+feat/x\"",
+		`\git push origin ma\in`,
+		"git -C dir push -f",
+		"git --git-dir .git push origin main",
+		"env git push -f",
+		"env -u HOME git push -f",
+		"command git push --force",
+		"exec /usr/bin/git push -f",
+		`'C:\Program Files\Git\cmd\git.exe' push -f`,
+		"sh -c 'git push -f'",
+		"bash -lc \"git commit --no-verify -m wip\"",
+		"eval 'git push' -f",
+		"(cd sub && git push origin main)",
+		"true | git push -f",
+		"echo \"$(git push -f)\"",
+		"git push 'origin",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -35,6 +59,14 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"gh pr create --base spec/export --fill",
 		"rumblestrip check",
 		"git log --oneline main",
+		"git -C dir push --force-with-lease",
+		"git commit -m \"wip && git push -f origin main\"",
+		"git commit -mnope",
+		"git commit -m \"$(cat <<'EOF'\nfeat: export\n\nNo git push -f; git commit -n.\nEOF\n)\"",
+		"git push origin --delete feat/old",
+		"git push -o ci.skip origin feat/x",
+		"git push -u origin \"$(git branch --show-current)\"",
+		"echo 'git push -f'",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); r != "" {
 			t.Errorf("%q refused: %s", line, r)
@@ -58,9 +90,31 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 		"git commit -m 'feat: export'":                           false,
 		"echo git push":                                          false,
 		"git log --oneline origin/main..feat/export":             false,
+		"git commit -m \"wip; git push origin feat/x\"":          false,
+		"env git push":                                           true,
+		"sh -c 'go test ./... && git push'":                      true,
+		"git push 'origin":                                       true,
 	} {
 		if got := pretool.Pushes(line); got != pushes {
 			t.Errorf("Pushes(%q) = %v, want %v", line, got, pushes)
+		}
+	}
+}
+
+// WHY: a commit is the moment to stop a secret before it enters the
+// history, so a line that can't be read counts as one.
+func TestWhatEntersTheHistoryIsACommit(t *testing.T) {
+	for line, commits := range map[string]bool{
+		"git commit -m 'feat: export'":       true,
+		"git add -A && git -C . commit -m x": true,
+		"sh -c 'git commit -m x'":            true,
+		"git commit -m 'x":                   true,
+		"echo git commit":                    false,
+		"git log --grep 'git commit'":        false,
+		"git push -u origin feat/export":     false,
+	} {
+		if got := pretool.Commits(line); got != commits {
+			t.Errorf("Commits(%q) = %v, want %v", line, got, commits)
 		}
 	}
 }
