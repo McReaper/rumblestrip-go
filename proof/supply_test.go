@@ -10,25 +10,8 @@ import (
 
 const psTool = "psscriptanalyzer/"
 
-func psFindings(t *testing.T, dir string) []finding {
-	t.Helper()
-	scripts := filesWithExt(t, dir, ".ps1", ".psm1", ".psd1")
-	if len(scripts) == 0 {
-		return nil
-	}
-	fs, err := psscriptanalyzer.Analyze(t.Context(), dir, scripts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	findings := make([]finding, 0, len(fs))
-	for _, f := range fs {
-		findings = append(findings, finding{tool: psTool + f.Rule, file: f.File, line: f.Line, text: f.Message})
-	}
-	return findings
-}
-
 func TestPSScriptAnalyzerReportsEveryCase(t *testing.T) {
-	proveCases(t, psTool, psFindings)
+	proveTool(t, psTool)
 }
 
 func TestCheckFailsOnAPowerShellScript(t *testing.T) {

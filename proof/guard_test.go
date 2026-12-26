@@ -1,35 +1,29 @@
 package proof_test
 
 import (
-	"encoding/json"
-	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
 
 const guardTool = "guard/"
 
-type guardRow struct {
-	Rule    string `json:"rule"`
-	File    string `json:"file"`
-	Line    int    `json:"line"`
-	Message string `json:"message"`
-}
-
-// WHY: the guard reads a change, not a tree: each case becomes a commit on
-// top of the clean trial, the way a pull request sits on main.
-func changeOf(t *testing.T, c trialCase) string {
+// WHY: the gates judge a change, as in an app's CI: the cases become a
+// commit on top of the clean trial, the way a pull request sits on main.
+func changeOf(t *testing.T, cases ...trialCase) string {
 	t.Helper()
 	dir := overlay(t)
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "clean trial")
 	gitIn(t, dir, "branch", "base")
-	apply(t, c, dir)
-	if !c.uncommitted {
+	for _, c := range cases {
+		apply(t, c, dir)
+	}
+	if !slices.ContainsFunc(cases, func(c trialCase) bool { return c.uncommitted }) {
 		gitIn(t, dir, "add", "-A")
-		gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", c.name)
+		gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "the change")
 	}
 	return dir
 }
@@ -46,26 +40,6 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-func guardFindings(t *testing.T, dir string) []finding {
-	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), "guard", "--base", "base", "--json")
-	cmd.Dir = dir
-	cmd.Env = os.Environ()
-	out, err := cmd.Output()
-	if err != nil && exitCode(err) != 1 {
-		t.Fatalf("rumblestrip guard: %v\n%s", err, stderrOf(err))
-	}
-	var rows []guardRow
-	if err := json.Unmarshal(out, &rows); err != nil {
-		t.Fatalf("rumblestrip guard: %v\n%s", err, out)
-	}
-	findings := make([]finding, 0, len(rows))
-	for _, r := range rows {
-		findings = append(findings, finding{tool: guardTool + r.Rule, file: r.File, line: r.Line, text: r.Message})
-	}
-	return findings
-}
-
 func TestGuardReportsEveryCase(t *testing.T) {
 	for _, c := range loadCases(t) {
 		if !c.uses(guardTool) {
@@ -76,7 +50,7 @@ func TestGuardReportsEveryCase(t *testing.T) {
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) {
-			check(t, wantsOf(guardTool, c), guardFindings(t, changeOf(t, c)))
+			check(t, wantsOf(guardTool, c), findingsOf(t, guardTool, changeOf(t, c)))
 		})
 	}
 }
@@ -101,7 +75,7 @@ func TestGuardRefusesAFileNoCheckBuilds(t *testing.T) {
 	} {
 		wants = append(wants, parseWant(t, wantLine{"systems", i + 1, l}))
 	}
-	check(t, wants, guardFindings(t, dir))
+	check(t, wants, findingsOf(t, guardTool, dir))
 }
 
 // WHY: a file built for Linux sits in the base, and the change renames it

@@ -1,3 +1,3 @@
 # M6: main forgets to register the module's tools on the MCP surface. Every unit test passes; only the built program shows it.
+# The tests' gate leaves the spec's own test to the spec's gate.
 test/TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample cmd/notes/smoke_test.go:33 the program serves no tool
-test/TestTheProgramDoesWhatTheSpecSays features/notes_test.go:31 the program doesn.t do what the spec says
