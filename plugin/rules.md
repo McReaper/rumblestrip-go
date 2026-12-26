@@ -2,7 +2,7 @@ This repository is built on Rumblestrip (github.com/McReaper/rumblestrip-go): it
 
 Commands (`rumblestrip` runs the version the repository pins):
 - `rumblestrip setup`: pulls the image the checks run in, for the version the repository pins; until it has, the hooks refuse every command and edit.
-- `rumblestrip check`: every gate the merge check runs, the same as CI. Each push runs it, and a gate that fails refuses the push with what to fix: push, rather than run it first.
+- `rumblestrip check`: every gate the merge check runs but mutation, the same as CI. Each push runs it, and a gate that fails refuses the push with what to fix: push, rather than run it first.
 - `rumblestrip spec`: each built scenario of `features/` passes alone, and fails once a value its `Then` steps expect is altered.
 - `rumblestrip mutate`: the tests must kill the mutants of the lines you changed.
 - `rumblestrip review`: the sheet the owner reads: the spec's changes and what else is theirs to approve.
@@ -15,4 +15,4 @@ Rules no check explains:
 - Code only tests reach: delete it with its tests.
 - Never silence a check (`//nolint`, `t.Skip`, a build tag, a gate turned off in `.rumblestrip/gates.json`, which is the owner's): fix the code, or stop and ask.
 - A pull request's title is a conventional commit of 72 characters at most, `feat(notes): a blank title is refused`: it becomes the commit's subject on the default branch, and its description the commit's body.
-- A pull request merges by itself once its checks pass: never merge, never push to the default branch.
+- A pull request merges by itself once its checks pass and the owner approved what is theirs: never merge, never push to the default branch.
