@@ -29,8 +29,8 @@ func TestCheckFailsOnAWorkflowAScriptAndASecret(t *testing.T) {
 		apply(t, caseNamed(t, name), dir)
 	}
 	markLines(t, dir,
-		mark{".github/workflows/ci.yml", 13, " # zizmor" + ": ignore[template-injection]"},
-		mark{"internal/notes/internal/add/config.go", 3, " // gitleaks" + ":allow"})
+		mark{".github/workflows/ci.yml", 13, " # zizmor: ignore[template-injection]"},
+		mark{"internal/notes/internal/add/config.go", 3, " // gitleaks:allow"})
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "a workflow, a script and a secret")
 	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--race=false")
@@ -52,8 +52,9 @@ func TestCheckFailsOnAWorkflowAScriptAndASecret(t *testing.T) {
 	}
 }
 
-// WHY: the guard refuses a tool's own comment on a finding's line, so a
-// case can't carry one: it is added here, cut in two where it is written.
+// WHY: a comment on a secret's line would put the secret in the diff of
+// the change that writes it, which Rumblestrip's own gitleaks scans; so
+// the comments go on the cases' lines here.
 type mark struct {
 	file string
 	line int
