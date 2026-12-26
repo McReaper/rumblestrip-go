@@ -6,6 +6,7 @@
 //	rumblestrip mutate [--base origin/main] [--min 0.8]
 //	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval]
 //	rumblestrip spec [--base origin/main] [--json]
+//	rumblestrip update --repo <owner/repo> --pr <number> --bot <login>
 //	rumblestrip secrets
 //	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>]
 package main
@@ -40,7 +41,7 @@ func main() {
 
 func root(out io.Writer) *cobra.Command {
 	r := &cobra.Command{Use: "rumblestrip", Short: "Rumblestrip's checks: the rails AI-written Go stays on", SilenceUsage: true, SilenceErrors: true}
-	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out))
+	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(out), updateCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out))
 	return r
 }
 

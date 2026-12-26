@@ -26,23 +26,130 @@ func stepOutput(t *testing.T, script string, env ...string) (string, int) {
 
 // WHY: a bot's dependency update has no agent's work to judge, so only what
 // shows the update works runs on it: the tests, which build the code, the
-// spec and the dependencies.
+// spec and the dependencies. Rumblestrip asks GitHub only about a bot's
+// pull request.
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
-	author := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
+	update := botPR{files: []map[string]string{changed("go.mod", ""), changed("go.sum", "")}}
 	for login, want := range map[string]string{
-		"dependabot[bot]": "update=true", "renovate[bot]": "update=true", "rumblestrip-updates[bot]": "update=true",
+		dependabot: "update=true", "renovate[bot]": "update=true", "rumblestrip-updates[bot]": "update=true",
 		"t7-companion-maintainer[bot]": "update=false", "octo": "update=false",
 	} {
-		if got, code := stepOutput(t, author, "AUTHOR="+login, "UPDATES_BOT=rumblestrip-updates[bot]"); code != 0 || got != want {
-			t.Errorf("a pull request by %s: exit %d, %q, want %q", login, code, got, want)
+		update.author, update.updatesBot = login, "rumblestrip-updates[bot]"
+		update.commits = []map[string]any{commitBy(login, "web-flow")}
+		if got, asked := updateVerdict(t, update); got != want || asked != (want == "update=true") {
+			t.Errorf("a pull request by %s: %q, asked Rumblestrip %v, want %q", login, got, asked, want)
 		}
 	}
-	if got, _ := stepOutput(t, author, "AUTHOR=rumblestrip-updates[bot]", "UPDATES_BOT="); got != "update=false" {
+	update.author, update.updatesBot = "rumblestrip-updates[bot]", ""
+	if got, _ := updateVerdict(t, update); got != "update=false" {
 		t.Errorf("an App no caller names as its updates bot: %q", got)
 	}
 	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec"}) {
 		t.Errorf("a bot's update runs %v", got)
 	}
+}
+
+// WHY: the App the agent acts as may push onto a bot's branch. Only the
+// bot's own signed commits, changing go.mod, go.sum or a pin's ref, take
+// the short path: anything else runs every gate, as an agent's change does.
+func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
+	bots := []map[string]any{commitBy(dependabot, "web-flow")}
+	mod := []map[string]string{changed("go.mod", ""), changed("template/go.sum", "")}
+	pin := "@@ -3,3 +3,3 @@ jobs:\n   pr:\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n"
+	for _, c := range []struct {
+		name  string
+		pr    botPR
+		gates int
+	}{
+		{"go.mod and go.sum", botPR{commits: bots, files: mod}, 3},
+		{"Rumblestrip's pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin)}}, 3},
+		{"a Go file", botPR{commits: bots, files: append(mod, changed("internal/notes/notes.go", ""))}, 21},
+		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 21},
+		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 21},
+		{"a commit in the bot's name, unsigned", botPR{commits: []map[string]any{unsignedBy(dependabot)}, files: mod}, 21},
+	} {
+		c.pr.author = dependabot
+		verdict, _ := updateVerdict(t, c.pr)
+		names := make([]string, 0, len(c.pr.files))
+		for _, f := range c.pr.files {
+			names = append(names, f["filename"])
+		}
+		if got := plannedGates(t, strings.TrimPrefix(verdict, "update="), names...); len(got) != c.gates {
+			t.Errorf("a bot's branch with %s: %s, %d gates, want %d: %v", c.name, verdict, len(got), c.gates, got)
+		}
+	}
+}
+
+const dependabot = "dependabot[bot]"
+
+// WHY: a pull request as GitHub lists it: who opened it, its commits and
+// the files it changes, with their diffs; and the caller's updates bot.
+type botPR struct {
+	author, updatesBot string
+	commits            []map[string]any
+	files              []map[string]string
+}
+
+func commitBy(author, committer string) map[string]any {
+	return map[string]any{
+		"sha": "c1", "author": map[string]string{"login": author}, "committer": map[string]string{"login": committer},
+		"commit": map[string]any{"verification": map[string]bool{"verified": true}},
+	}
+}
+
+func unsignedBy(login string) map[string]any {
+	c := commitBy(login, login)
+	c["commit"] = map[string]any{"verification": map[string]bool{"verified": false}}
+	return c
+}
+
+func changed(name, patch string) map[string]string {
+	return map[string]string{"filename": name, "status": "modified", "patch": patch}
+}
+
+// WHY: the step's docker runs the rumblestrip built here, as the image
+// would, and the gh on its PATH answers GitHub's lists of the pull
+// request's commits and files. It says whether the step asked Rumblestrip.
+const updateStepFake = `mkdir -p "$RUNNER_TEMP/bin"
+cat > "$RUNNER_TEMP/bin/gh" <<'EOF'
+#!/bin/sh
+case "$*" in
+*/commits*) printf '%s' "$COMMITS" ;;
+*/files*) printf '%s' "$FILES" ;;
+esac
+EOF
+chmod +x "$RUNNER_TEMP/bin/gh"
+PATH="$RUNNER_TEMP/bin:$PATH"
+docker() {
+  echo "docker $*" >> "$LOG"
+  while [ "$1" != "$IMAGE" ]; do shift; done
+  shift 2
+  "$RUMBLESTRIP" "$@"
+}
+`
+
+func updateVerdict(t *testing.T, pr botPR) (string, bool) {
+	t.Helper()
+	commits, err := json.Marshal(pr.commits)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := json.Marshal(pr.files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := filepath.Join(t.TempDir(), "output")
+	step := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
+	stdout, code, log := runStep(t, updateStepFake+step, "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc",
+		"RUMBLESTRIP="+built(t, "rumblestrip"), "COMMITS="+string(commits), "FILES="+string(files), "GITHUB_OUTPUT="+out)
+	got, err := os.ReadFile(out)
+	if code != 0 || err != nil {
+		t.Fatalf("the step: exit %d, %v\n%s", code, err, stdout)
+	}
+	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip update --repo o/r --pr 1 --bot " + pr.author + "\n"; log != "" && log != want {
+		t.Errorf("the step ran %q, want %q", log, want)
+	}
+	return strings.TrimSpace(string(got)), log != ""
 }
 
 // WHY: a spec's pull request changes features/ alone, so only the gates

@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof it fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -51,7 +51,7 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 Drift (C2): the agent bends tests, thresholds and suppressions to get green.
 
 - **GitHub is the arbiter.**
-  - The agent is a GitHub App with access to contents and pull requests only, never to workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
+  - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
   - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both checks pass, Rumblestrip's merge job merges the change as the App.
@@ -102,7 +102,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `post-edit` lints each package the agent edits, and `pre-tool` runs the full check before each push.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
-  - All this only slows the agent down: GitHub's rules hold.
+  - All this only slows the agent: GitHub's rules hold.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
@@ -230,15 +230,15 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 - `go mod tidy -diff`, on each line tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
-- Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
-- A bot's update runs only the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, and says what.
+- Dependabot proposes each update a week after release. `rumblestrip init` writes its file.
+- A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`. Left to review: every new module.
 
 ## M9: traced intent (partial)
 
 - ADRs, and `// WHY:` comments.
-- `rumblestrip docs` asks for each markdown file to be reread once 25% of the code has changed since its last reread.
+- `rumblestrip docs` asks for each markdown file to be reread once 25% of the code changed since its last reread.
   - At most two docs per change, the oldest first.
   - A change with no code owes none: it gives a doc nothing new to be wrong about.
   - `.rumblestrip/reread.jsonl` records the rereads.

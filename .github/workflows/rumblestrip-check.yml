@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
-      pull-requests: read # the files the change touches
+      pull-requests: read # the files and commits the change holds
       contents: read # the gates the owner turned off
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
@@ -74,20 +74,50 @@ jobs:
       gates: ${{ steps.gates.outputs.gates }}
       off: ${{ steps.gates.outputs.off }}
     steps:
+      - name: Which rumblestrip commit is this workflow?
+        id: rumblestrip
+        env:
+          PINNED: ${{ inputs.rumblestrip-version }}
+        run: |
+          if [ -n "$PINNED" ]; then
+            echo "version=$PINNED" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
+          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
+          sha=$(printf '%s' "$payload" | base64 -d | jq -r .job_workflow_sha)
+          case $sha in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
+          esac
       - name: Is it a bot's dependency update?
-        # Dependabot's or Renovate's: no agent wrote it, so the gates that
-        # judge an agent's work, and the review sheet, stay out of it.
+        # Dependabot's, Renovate's or the caller's updates bot's, and nothing
+        # else: no agent wrote it, so the gates that judge an agent's work,
+        # and the review sheet, stay out of it. Rumblestrip decides, in its
+        # image, only on a bot's pull request: every commit must be the
+        # bot's, and every change a go.mod, a go.sum or a pin's ref. A
+        # commit pushed onto the bot's branch runs every gate.
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           UPDATES_BOT: ${{ inputs.updates-bot }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          IMAGE: ghcr.io/mcreaper/rumblestrip:sha-${{ steps.rumblestrip.outputs.version }}
         run: |
-          update=false
+          set -eu
+          bot=false
           case $AUTHOR in
-            'dependabot[bot]' | 'renovate[bot]') update=true ;;
+            'dependabot[bot]' | 'renovate[bot]') bot=true ;;
           esac
           if [ -n "$UPDATES_BOT" ] && [ "$AUTHOR" = "$UPDATES_BOT" ]; then
-            update=true
+            bot=true
+          fi
+          update=false
+          if [ "$bot" = true ]; then
+            update=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip update --repo "$REPO" --pr "$PR" --bot "$AUTHOR")
           fi
           echo "update=$update" >> "$GITHUB_OUTPUT"
       - name: Which gates judge this change?
@@ -153,23 +183,6 @@ jobs:
           off=$(OFF="$off" jq -c '(env.OFF | fromjson | .off // {}) as $off | map(select($off[.id] != null) | {title, why: $off[.id]})' "$RUNNER_TEMP/all.json")
           echo "gates=$gates" >> "$GITHUB_OUTPUT"
           echo "off=$off" >> "$GITHUB_OUTPUT"
-      - name: Which rumblestrip commit is this workflow?
-        id: rumblestrip
-        env:
-          PINNED: ${{ inputs.rumblestrip-version }}
-        run: |
-          if [ -n "$PINNED" ]; then
-            echo "version=$PINNED" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
-          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
-          case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
-          sha=$(printf '%s' "$payload" | base64 -d | jq -r .job_workflow_sha)
-          case $sha in
-            [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
-          esac
 
   gate:
     # One job a gate, all at once: the checks list says which one failed.
