@@ -54,7 +54,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
-  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
+  - `rumblestrip init` applies `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
   - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
@@ -117,7 +117,7 @@ Drift (C1): the owner can't read what the agent writes.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
   - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
 - **A run says what failed without its log.**
-  - Check's summary lists each failing gate, what it found and whose it is to fix. Each finding is an annotation on its line.
+  - Check's summary lists each failing gate, what it found and who fixes it. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
 - **Changes stay small.**
   - A pull request changes at most 400 production lines, in one module. Its title is a conventional commit of 72 characters at most.
@@ -129,7 +129,7 @@ Drift (C1): the owner can't read what the agent writes.
 
 Drift (C5): many small concessions add up.
 
-Every gate wants zero findings on every change, the template included. Proof: every case.
+Every gate wants zero findings on every change, the template included, and the analyzers fail on code they can't read. Proof: every case, `t1-vet-ill-typed`, `TestTheVetGateFailsOnAPackageThatDoesNotLoad`, `TestTheVetGateFailsWhenItLoadsNoPackage`.
 
 ## M6: tests fail when the code breaks (blocking)
 
@@ -138,7 +138,7 @@ Drift: hollow tests, written or changed to pass.
 - **Mutation runs on changed lines.**
   - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds. The gate fails under 0.8.
   - The threshold is the template's score, whose living mutants no test could see.
-  - Mutants that only drop an `if err != nil` return, or the nil check right after it, are listed apart (ADR 4).
+  - Mutants that only drop an `if err != nil` return, or the nil check after it, are listed apart (ADR 4).
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
@@ -146,7 +146,7 @@ Drift: hollow tests, written or changed to pass.
   - Proof: `spec-proof`, `spec-untested`, `TestSpecReportsEveryCase`.
 - **The spec runs what a change adds.**
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
-  - An `if err != nil { return … }` is left out, as mutation leaves it out (ADR 4). The infra, the wiring and the platform stay the unit tests'.
+  - An `if err != nil { return … }` is left out, as in mutation (ADR 4). The infra, the wiring and the platform stay the unit tests'.
   - Proof: `spec-unreached`.
 - **The program people run is tested.**
   - The template's smoke test calls every MCP tool and CLI command of the built program with its example.
