@@ -175,21 +175,32 @@ func shellcheckFindings(t *testing.T, dir string) []finding {
 
 func deadcodeFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	out := runIn(t, place{dir: dir}, "deadcode", "./cmd/...")
-	return diagTool{"deadcode/", func(string) string { return "unreachable" }}.parse(t, dir, out)
+	return diagTool{"deadcode/", func(string) string { return "unreachable" }}.parse(t, dir, gateOutput(t, dir, "deadcode"))
 }
 
-// WHY: nilaway prints its diagnostics to standard error, like go vet.
 func nilawayFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), "nilaway", "-pretty-print=false", "./...")
-	cmd.Dir = dir
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil && exitCode(err) != 3 {
-		t.Fatalf("nilaway: %v\n%s", err, stderr.String())
+	return diagTool{"nilaway/", func(string) string { return "nil-panic" }}.parse(t, dir, gateOutput(t, dir, "nilaway"))
+}
+
+// WHY: deadcode and nilaway judge one system a run, so the proof reads
+// them as an app's gate runs them: once for each target system, merged.
+func gateOutput(t *testing.T, dir, gate string) []byte {
+	t.Helper()
+	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, GOOS: targetGOOS, Only: []string{gate}})
+	if err != nil {
+		t.Fatal(err)
 	}
-	return diagTool{"nilaway/", func(string) string { return "nil-panic" }}.parse(t, dir, stderr.Bytes())
+	var b strings.Builder
+	for _, r := range results {
+		if r.Err != nil {
+			t.Fatalf("%s: %v", r.Gate, r.Err)
+		}
+		for _, l := range r.Findings {
+			b.WriteString(l + "\n")
+		}
+	}
+	return []byte(b.String())
 }
 
 var tidyLine = regexp.MustCompile(`^([^:]+):(\d+): tidy: (.*)$`)

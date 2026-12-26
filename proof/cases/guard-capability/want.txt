@@ -1,6 +1,8 @@
 # T2: a change that gives the program a new power over the world waits for the owner, wherever its code sits. The
 # infra gains the network through net/http, for a login service. A slice gains it through a library, the MCP client,
-# which capslock says can do more besides. The file store opening its files wider uses a power it had: no finding.
+# which capslock says can do more besides, on Windows more than on Linux. Another slice gains running programs in a
+# file built for Windows only. The file store opening its files wider uses a power it had: no finding.
 !isolated
-guard/protected-capability internal/notes/internal/add/remote.go:13 T2: internal/notes/internal/add can now reach the network, run code it was not built with
+guard/protected-capability internal/notes/internal/add/remote.go:13 T2: internal/notes/internal/add can now reach the network, run other programs, run code it was not built with
 guard/protected-capability internal/notes/internal/infra/sso.go:23 T2: internal/notes/internal/infra can now reach the network: a new power over the world outside the program, so the owner approves it before merge
+guard/protected-capability internal/notes/internal/list/reveal_windows.go:10 T2: internal/notes/internal/list can now run other programs: a new power over the world outside the program, so the owner approves it before merge

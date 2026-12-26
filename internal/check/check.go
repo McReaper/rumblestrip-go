@@ -1,7 +1,7 @@
 // Package check runs every gate of Rumblestrip on a module, the same way on an
-// agent's machine and in CI: lint and Rumblestrip's analyzers per target
-// system, the layout, sweep, dead code, nil flows, the dependencies, the
-// tests, the spec's proof, the guard, the docs to reread, and the
+// agent's machine and in CI: lint, Rumblestrip's analyzers, dead code and
+// nil flows for each target system, the layout, sweep, the dependencies,
+// the tests, the spec's proof, the guard, the docs to reread, and the
 // workflows, scripts and secrets.
 package check
 

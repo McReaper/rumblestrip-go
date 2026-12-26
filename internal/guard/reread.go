@@ -247,7 +247,7 @@ func (r rereader) powersOf(ctx context.Context, dir string) ([]capslock.Capabili
 	if caps, ok := r.caps[dir]; ok {
 		return caps, nil
 	}
-	caps, err := capslock.Own(ctx, dir, r.module)
+	caps, err := capslock.Own(ctx, capslock.Program{Dir: dir, Module: r.module, Systems: Systems()})
 	if err != nil {
 		return nil, err
 	}

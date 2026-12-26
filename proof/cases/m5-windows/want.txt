@@ -1,0 +1,3 @@
+# M5: code one system builds is judged on that system. Newest, in a Windows file, is dead there. fromEnv, which
+# only Windows code calls, is alive: judged on Linux alone, deadcode would call it dead.
+deadcode/unreachable internal/notes/internal/list/newest_windows.go:3 unreachable func: Newest
