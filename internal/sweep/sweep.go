@@ -7,13 +7,18 @@
 package sweep
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/token"
 	"go/types"
+	"os"
+	"slices"
 	"strings"
 
 	"golang.org/x/tools/go/packages"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 )
 
 // Finding is one rule the module breaks.
@@ -24,30 +29,51 @@ type Finding struct {
 	Message string
 }
 
-// Check loads the module at dir, its tests included, and returns what it
-// breaks.
-func Check(dir string) ([]Finding, error) {
-	cfg := &packages.Config{
-		Mode:  packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
-		Dir:   dir,
-		Tests: true,
+// Check loads the module at dir, its tests included, once for each system
+// it is built for, and returns what it breaks on all of them.
+func Check(dir string, systems []string) ([]Finding, error) {
+	if len(systems) == 0 {
+		return nil, errors.New("load packages: no system to build the code for")
 	}
-	pkgs, err := packages.Load(cfg, "./...")
-	if err != nil {
-		return nil, fmt.Errorf("load packages: %w", err)
+	loads := parallel.Map(systems, len(systems), func(goos string) loaded { return load(dir, goos) })
+	all := make([][]*packages.Package, 0, len(loads))
+	for _, l := range loads {
+		if l.err != nil {
+			return nil, l.err
+		}
+		all = append(all, l.pkgs)
 	}
-	if n := packages.PrintErrors(pkgs); n > 0 {
-		return nil, fmt.Errorf("load packages: %d errors", n)
-	}
-	copies, err := domainCopies(dir, pkgs)
+	copies, err := domainCopies(dir, all)
 	if err != nil {
 		return nil, err
 	}
-	m := newModel(pkgs)
+	m := newModel(all)
 	out := m.onlyTests()
 	out = append(out, m.overExported()...)
 	out = append(out, m.duplicateMessages()...)
 	return append(out, copies...), nil
+}
+
+type loaded struct {
+	pkgs []*packages.Package
+	err  error
+}
+
+func load(dir, goos string) loaded {
+	cfg := &packages.Config{
+		Mode:  packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
+		Dir:   dir,
+		Tests: true,
+		Env:   append(os.Environ(), "GOOS="+goos),
+	}
+	pkgs, err := packages.Load(cfg, "./...")
+	if err != nil {
+		return loaded{err: fmt.Errorf("load packages for %s: %w", goos, err)}
+	}
+	if n := packages.PrintErrors(pkgs); n > 0 {
+		return loaded{err: fmt.Errorf("load packages for %s: %d errors", goos, n)}
+	}
+	return loaded{pkgs: pkgs}
 }
 
 type use struct {
@@ -55,23 +81,35 @@ type use struct {
 	test bool
 }
 
+// WHY: each system's load type-checks the module anew, so one declaration
+// is a different object in each, and a function only Windows code calls is
+// reached on Windows alone. The model keys each declaration by its package
+// and name, and counts the uses every system's code makes. A log message's
+// places are kept per load: no binary holds a Linux file and a Windows one.
 type model struct {
-	fset      *token.FileSet
-	decls     map[types.Object]*ast.Ident
-	uses      map[types.Object][]use
+	decls     map[string][]decl
+	uses      map[string][]use
 	ifaceSeen map[string]bool
-	messages  map[string][]token.Position
+	messages  []map[string][]token.Position
 }
 
-func newModel(pkgs []*packages.Package) *model {
-	m := &model{decls: map[types.Object]*ast.Ident{}, uses: map[types.Object][]use{}, ifaceSeen: map[string]bool{}, messages: map[string][]token.Position{}}
-	packages.Visit(pkgs, nil, func(p *packages.Package) {
-		if p.Module == nil || !p.Module.Main || p.TypesInfo == nil {
-			return
-		}
-		m.fset = p.Fset
-		m.read(p)
-	})
+// WHY: a name declared in a Linux file and again in a Windows one is one
+// declaration with two homes.
+type decl struct {
+	obj types.Object
+	at  token.Position
+}
+
+func newModel(loads [][]*packages.Package) *model {
+	m := &model{decls: map[string][]decl{}, uses: map[string][]use{}, ifaceSeen: map[string]bool{}}
+	for _, pkgs := range loads {
+		m.messages = append(m.messages, map[string][]token.Position{})
+		packages.Visit(pkgs, nil, func(p *packages.Package) {
+			if p.Module != nil && p.Module.Main && p.TypesInfo != nil {
+				m.read(p)
+			}
+		})
+	}
 	return m
 }
 
@@ -97,21 +135,41 @@ func isTestVariant(p *packages.Package) bool {
 
 func (m *model) declare(p *packages.Package, f *ast.File) {
 	for id, obj := range p.TypesInfo.Defs {
-		if obj == nil || id.Pos() < f.Pos() || id.Pos() > f.End() {
-			continue
+		if obj != nil && id.Pos() >= f.Pos() && id.Pos() <= f.End() {
+			m.add(keyOf(obj), decl{obj, p.Fset.Position(id.Pos())})
 		}
-		if isTopLevel(obj) || isMethod(obj) {
-			m.decls[obj] = id
-		}
+	}
+}
+
+// WHY: a file every system builds declares its names once for each.
+func (m *model) add(k string, d decl) {
+	if k != "" && !slices.ContainsFunc(m.decls[k], func(o decl) bool { return o.at == d.at }) {
+		m.decls[k] = append(m.decls[k], d)
 	}
 }
 
 func (m *model) collectUses(p *packages.Package, f *ast.File, test bool) {
 	for id, obj := range p.TypesInfo.Uses {
-		if id.Pos() >= f.Pos() && id.Pos() <= f.End() && obj.Pkg() != nil {
-			m.uses[origin(obj)] = append(m.uses[origin(obj)], use{pkg: p.PkgPath, test: test || isTestVariant(p) && strings.HasSuffix(p.PkgPath, "_test")})
+		if k := keyOf(obj); k != "" && id.Pos() >= f.Pos() && id.Pos() <= f.End() {
+			m.uses[k] = append(m.uses[k], use{pkg: p.PkgPath, test: test || isTestVariant(p) && strings.HasSuffix(p.PkgPath, "_test")})
 		}
 	}
+}
+
+// WHY: a declaration's package and name, its receiver's for a method, stay
+// the same in every system's load. Only top-level names and methods are
+// declarations sweep judges.
+func keyOf(obj types.Object) string {
+	obj = origin(obj)
+	switch {
+	case obj.Pkg() == nil:
+		return ""
+	case isMethod(obj):
+		return obj.Pkg().Path() + " " + qualified(obj)
+	case isTopLevel(obj):
+		return obj.Pkg().Path() + " " + obj.Name()
+	}
+	return ""
 }
 
 func (m *model) collectInterfaces(p *packages.Package) {

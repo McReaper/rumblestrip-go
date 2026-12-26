@@ -8,25 +8,31 @@ import (
 // WHY: a type an exported declaration of its package mentions (a
 // parameter, a result, an exported field) is passed and received by callers
 // elsewhere, so it stays exported even when no other package writes its name.
-func (m *model) apiTypes() map[types.Object]bool {
-	seen := map[types.Object]bool{}
-	for obj := range m.decls {
-		if !obj.Exported() {
-			continue
-		}
-		switch o := obj.(type) {
-		case *types.Func:
-			mention(o.Signature(), o.Pkg(), seen)
-		case *types.TypeName:
-			fields(o, seen)
-		case *types.Var, *types.Const:
-			mention(o.Type(), o.Pkg(), seen)
+func (m *model) apiTypes() map[string]bool {
+	seen := map[string]bool{}
+	for _, ds := range m.decls {
+		for _, d := range ds {
+			mentions(d.obj, seen)
 		}
 	}
 	return seen
 }
 
-func fields(tn *types.TypeName, seen map[types.Object]bool) {
+func mentions(obj types.Object, seen map[string]bool) {
+	if !obj.Exported() {
+		return
+	}
+	switch o := obj.(type) {
+	case *types.Func:
+		mention(o.Signature(), o.Pkg(), seen)
+	case *types.TypeName:
+		fields(o, seen)
+	case *types.Var, *types.Const:
+		mention(o.Type(), o.Pkg(), seen)
+	}
+}
+
+func fields(tn *types.TypeName, seen map[string]bool) {
 	st, ok := tn.Type().Underlying().(*types.Struct)
 	if !ok {
 		return
@@ -38,12 +44,12 @@ func fields(tn *types.TypeName, seen map[types.Object]bool) {
 	}
 }
 
-func mention(t types.Type, pkg *types.Package, seen map[types.Object]bool) {
+func mention(t types.Type, pkg *types.Package, seen map[string]bool) {
 	for _, inner := range parts(t) {
 		mention(inner, pkg, seen)
 	}
 	if n, ok := t.(*types.Named); ok && n.Obj().Pkg() == pkg {
-		seen[n.Obj()] = true
+		seen[keyOf(n.Obj())] = true
 	}
 }
 

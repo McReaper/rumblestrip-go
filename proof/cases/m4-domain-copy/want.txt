@@ -1,6 +1,9 @@
-# M4: a slice writes the domain's ParseTitle again, names changed: it fails. Two slices share the same
-# Lines function: they pass, since slices may repeat logic. Nothing calls the three functions either.
+# M4: a slice writes the domain's ParseTitle again, names changed: it fails. So does a package only Windows
+# builds. Two slices share the same Lines function: they pass, since slices may repeat logic. Nothing calls the
+# functions either.
 sweep/domain-copy internal/notes/internal/add/m4title.go:23 M4: lines 23-35 copy internal/notes/internal/domain/note\.go:42-54, a rule of the domain
+sweep/domain-copy internal/notes/internal/winadd/m4title_windows.go:23 M4: lines 23-35 copy internal/notes/internal/domain/note\.go:42-54, a rule of the domain
 sweep/only-tests internal/notes/internal/add/m4title.go:23 add\.CheckTitle is reached by tests only, or by nothing
+sweep/only-tests internal/notes/internal/winadd/m4title_windows.go:23 winadd\.CheckTitle is reached by tests only, or by nothing
 sweep/only-tests internal/notes/internal/add/m4shape.go:9 add\.Lines is reached by tests only, or by nothing
 sweep/only-tests internal/notes/internal/list/m4shape.go:9 list\.Lines is reached by tests only, or by nothing

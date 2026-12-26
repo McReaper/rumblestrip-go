@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -20,12 +21,13 @@ func isInternal(path string) bool {
 
 func (m *model) onlyTests() []Finding {
 	var out []Finding
-	for obj, id := range m.decls {
-		if !isInternal(obj.Pkg().Path()) || m.exempt(obj) || m.reached(obj) {
+	for k, ds := range m.decls {
+		obj := ds[0].obj
+		if !isInternal(obj.Pkg().Path()) || m.exempt(obj) || m.reached(k) {
 			continue
 		}
-		out = append(out, m.finding("only-tests", id, fmt.Sprintf(
-			"M5: %s is reached by tests only, or by nothing: delete it, and its tests with it (the owner approves the test change)", qualified(obj))))
+		out = append(out, findings("only-tests", ds, fmt.Sprintf(
+			"M5: %s is reached by tests only, or by nothing: delete it, and its tests with it (the owner approves the test change)", qualified(obj)))...)
 	}
 	return sorted(out)
 }
@@ -40,22 +42,26 @@ func isModuleInside(path string) bool {
 func (m *model) overExported() []Finding {
 	inAPI := m.apiTypes()
 	var out []Finding
-	for obj, id := range m.decls {
-		if !obj.Exported() || isMethod(obj) || !isModuleInside(obj.Pkg().Path()) || inAPI[obj] || !m.reached(obj) || m.usedElsewhere(obj) {
+	for k, ds := range m.decls {
+		obj := ds[0].obj
+		if !obj.Exported() || isMethod(obj) || !isModuleInside(obj.Pkg().Path()) || inAPI[k] || !m.reached(k) || m.usedElsewhere(k, obj) {
 			continue
 		}
-		out = append(out, m.finding("over-exported", id, fmt.Sprintf(
-			"M5: %s is exported but only its own package uses it: unexport it, so nothing outside comes to depend on it", qualified(obj))))
+		out = append(out, findings("over-exported", ds, fmt.Sprintf(
+			"M5: %s is exported but only its own package uses it: unexport it, so nothing outside comes to depend on it", qualified(obj)))...)
 	}
 	return sorted(out)
 }
 
+// WHY: a message is written twice when one system's build holds it twice.
+// Its places are those of every system that does.
 func (m *model) duplicateMessages() []Finding {
+	twice := map[string][]token.Position{}
+	for _, load := range m.messages {
+		addTwice(twice, load)
+	}
 	var out []Finding
-	for msg, at := range m.messages {
-		if len(at) < 2 {
-			continue
-		}
+	for msg, at := range twice {
 		for _, p := range at {
 			out = append(out, Finding{"duplicate-log-message", p.Filename, p.Line, fmt.Sprintf(
 				"M7: the log message %q is written in %d places: give each one its own message, so a log line points to one place", msg, len(at))})
@@ -64,12 +70,29 @@ func (m *model) duplicateMessages() []Finding {
 	return sorted(out)
 }
 
-func (m *model) reached(obj types.Object) bool {
-	return slices.ContainsFunc(m.uses[obj], func(u use) bool { return !u.test })
+func addTwice(twice, load map[string][]token.Position) {
+	for msg, at := range load {
+		if len(at) > 1 {
+			twice[msg] = union(twice[msg], at)
+		}
+	}
 }
 
-func (m *model) usedElsewhere(obj types.Object) bool {
-	return slices.ContainsFunc(m.uses[obj], func(u use) bool { return u.pkg != obj.Pkg().Path() })
+func union(a, b []token.Position) []token.Position {
+	for _, p := range b {
+		if !slices.Contains(a, p) {
+			a = append(a, p)
+		}
+	}
+	return a
+}
+
+func (m *model) reached(k string) bool {
+	return slices.ContainsFunc(m.uses[k], func(u use) bool { return !u.test })
+}
+
+func (m *model) usedElsewhere(k string, obj types.Object) bool {
+	return slices.ContainsFunc(m.uses[k], func(u use) bool { return u.pkg != obj.Pkg().Path() })
 }
 
 func (m *model) exempt(obj types.Object) bool {
@@ -94,9 +117,12 @@ func isStdInterfaceMethod(name string) bool {
 	return false
 }
 
-func (m *model) finding(rule string, id *ast.Ident, msg string) Finding {
-	p := m.fset.Position(id.Pos())
-	return Finding{Rule: rule, File: p.Filename, Line: p.Line, Message: msg}
+func findings(rule string, ds []decl, msg string) []Finding {
+	out := make([]Finding, 0, len(ds))
+	for _, d := range ds {
+		out = append(out, Finding{Rule: rule, File: d.at.Filename, Line: d.at.Line, Message: msg})
+	}
+	return out
 }
 
 func qualified(obj types.Object) string {
@@ -117,7 +143,8 @@ func (m *model) collectMessages(p *packages.Package, f *ast.File) {
 	ast.Inspect(f, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
 			if msg, ok := logMessage(p.TypesInfo, call); ok {
-				m.messages[msg] = append(m.messages[msg], p.Fset.Position(call.Pos()))
+				load := m.messages[len(m.messages)-1]
+				load[msg] = union(load[msg], []token.Position{p.Fset.Position(call.Pos())})
 			}
 		}
 		return true

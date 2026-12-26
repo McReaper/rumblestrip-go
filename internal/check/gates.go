@@ -72,7 +72,7 @@ func diagnostics(dir string, act *checker.Action) []string {
 }
 
 func sweepGate(_ context.Context, o Options) Result {
-	fs, err := sweep.Check(o.Dir)
+	fs, err := sweep.Check(o.Dir, guard.Systems())
 	if err != nil {
 		return failed(err)
 	}
