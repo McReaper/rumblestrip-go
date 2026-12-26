@@ -284,9 +284,9 @@ An app's copy of the template drifts from Rumblestrip's. A platform change reach
 
 ## E4: an explicit domain model (partial)
 
-- `rumblestrip-vet typedid`: no id of a bare string or integer in the domain.
+- `rumblestrip-vet typedid`: no domain id of a bare string or integer, except a Parse function's input.
 - `rumblestrip-vet domainconv`: a domain type is built by its Parse function, never converted outside the domain.
-- Each module has a glossary, and a template test checks it.
+- A template test checks each module's glossary.
 
 Proof: `e4-typed-ids`.
 
