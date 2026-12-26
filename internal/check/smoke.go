@@ -13,12 +13,11 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
-// WHY: the gates judge the code, not the program people run, which can
-// pass every test and fail at startup; and a smoke test of the app's own
-// is one the agent may weaken or delete (M6). So Rumblestrip builds each
-// program and runs it as its users do: a person asks for its help, and an
-// agent's client asks an MCP server for its tools. A program that doesn't
-// build is go test's to report.
+// WHY: a program can pass every test and fail at startup, and a smoke test
+// of the app's own is one the agent may weaken or delete (M6). So each
+// program is built and run as its users do: a person asks for its help,
+// an agent's client asks an MCP server for its tools. A program that
+// doesn't build is go test's to report.
 func smokeFindings(ctx context.Context, dir string) (out []string, err error) {
 	progs, err := gobuild.Programs(ctx, dir)
 	if err != nil || len(progs) == 0 {

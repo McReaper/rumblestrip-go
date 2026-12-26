@@ -1,7 +1,6 @@
 package guard_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
@@ -41,9 +40,8 @@ func server(tools ...mcp.Tool) []guard.Server {
 	return []guard.Server{{Dir: "cmd/notes", Built: true, Tools: tools}}
 }
 
-// WHY: what an agent's call may hold changes, in the owner's words; what
-// tells the agent how to call, a description or an example, changes none,
-// and an argument named like a schema's keyword is an argument.
+// WHY: what an agent's call may hold changes, in the owner's words, and
+// an argument named like a schema's keyword is an argument.
 func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	changed := addNote()
 	changed.InputSchema = map[string]any{
@@ -72,16 +70,11 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
 	}
-	reworded := addNote()
-	reworded.InputSchema["examples"] = []any{map[string]any{"title": "Bread"}}
-	if got := guard.ToolChanges(server(addNote()), server(reworded)); len(got) != 0 {
-		t.Errorf("a new example is no change to a call: %v", got)
-	}
 }
 
 // WHY: a server gone, or a program that stops serving, takes its tools
-// with it; one that doesn't build fails the tests, and its tools wait for
-// a build; one that builds and answers nothing hides what changed.
+// with it; one the change leaves unbuilt fails the tests; a base that
+// doesn't build, or a server that answers nothing, hides what changed.
 func TestAServerGoneRemovesItsToolsAndOneThatAnswersNothingIsTheOwners(t *testing.T) {
 	if got := subjects(guard.ToolChanges(server(addNote()), nil)); !cmp.Equal(got, []string{"the add_note tool is removed"}) {
 		t.Errorf("a server gone: %v", got)
@@ -90,8 +83,12 @@ func TestAServerGoneRemovesItsToolsAndOneThatAnswersNothingIsTheOwners(t *testin
 	if got := guard.ToolChanges(server(addNote()), broken); len(got) != 0 {
 		t.Errorf("a program that doesn't build: %v", got)
 	}
-	silent := []guard.Server{{Dir: "cmd/notes", Built: true, Unread: errors.New("exit 2")}}
-	want := []string{"the MCP tools of cmd/notes can't be read (exit 2)"}
+	want := []string{"the MCP tools of cmd/notes can't be read (it doesn't build at the base)"}
+	if got := subjects(guard.ToolChanges(broken, server(addNote()))); !cmp.Equal(got, want) {
+		t.Errorf("a base that doesn't build: %v", got)
+	}
+	silent := []guard.Server{{Dir: "cmd/notes", Built: true, Unread: "exit 2"}}
+	want = []string{"the MCP tools of cmd/notes can't be read (exit 2)"}
 	if got := subjects(guard.ToolChanges(server(addNote()), silent)); !cmp.Equal(got, want) {
 		t.Errorf("a server that answers nothing: %v", got)
 	}

@@ -36,11 +36,18 @@ func Check(d Diff) []Finding {
 	return append(append(out, size(d)...), renamed(d)...)
 }
 
-// Run reads the change from base to the working tree of the git repository
-// at dir and returns it with every rule it breaks: Check's, and what it does
-// to the spec, its steps, the libraries' API, the program's powers over
-// the world and its MCP tools, which need the repository to read.
-func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
+// Change is the change Run reads, from Base to the working tree of the git
+// repository at Dir, the module's root. With ToolsFile, ListTools's output
+// where the programs could run, Run runs none of the change's code.
+type Change struct {
+	Dir, Base, ToolsFile string
+}
+
+// Run reads c and returns it with every rule it breaks: Check's, and what
+// it does to the spec, its steps, the libraries' API, the program's powers
+// over the world and its MCP tools, which need the repository to read.
+func Run(ctx context.Context, c Change) (Diff, []Finding, error) {
+	dir, base := c.Dir, c.Base
 	d, err := Read(ctx, dir, base)
 	if err != nil {
 		return Diff{}, nil, err
@@ -62,7 +69,7 @@ func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	tools, err := toolChanges(ctx, dir, d)
+	tools, err := toolChanges(ctx, c, d)
 	if err != nil {
 		return Diff{}, nil, err
 	}

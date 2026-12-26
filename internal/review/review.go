@@ -37,11 +37,11 @@ type Sheet struct {
 	theirs   []guard.Finding
 }
 
-// Build reads the change from base to the working tree of the git
-// repository at dir, the module's root, and writes its sheet. Its State is
-// Waiting while anything is the owner's: Approve settles it.
-func Build(ctx context.Context, dir, base string) (Sheet, error) {
-	_, fs, err := guard.Run(ctx, dir, base)
+// Build reads the change c and writes its sheet. Its State is Waiting
+// while anything is the owner's: Approve settles it.
+func Build(ctx context.Context, c guard.Change) (Sheet, error) {
+	dir, base := c.Dir, c.Base
+	_, fs, err := guard.Run(ctx, c)
 	if err != nil {
 		return Sheet{}, err
 	}

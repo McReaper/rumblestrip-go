@@ -50,6 +50,7 @@ func root(out io.Writer) *cobra.Command {
 type guardOptions struct {
 	base   string
 	asJSON bool
+	tools  bool
 }
 
 func guardCommand(out io.Writer) *cobra.Command {
@@ -57,11 +58,19 @@ func guardCommand(out io.Writer) *cobra.Command {
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
 	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
+	cmd.Flags().BoolVar(&o.tools, "list-tools", false, "print instead the MCP tools the programs serve at the base and the head, as JSON, for rumblestrip review --tools: it runs the change's programs")
 	return cmd
 }
 
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
-	d, findings, err := guard.Run(ctx, ".", o.base)
+	if o.tools {
+		lists, err := guard.ListTools(ctx, ".", o.base)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(lists)
+	}
+	d, findings, err := guard.Run(ctx, guard.Change{Dir: ".", Base: o.base})
 	if err != nil {
 		return err
 	}

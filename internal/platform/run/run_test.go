@@ -97,3 +97,25 @@ func TestNoDeadlineLeavesTheCommandToItsCaller(t *testing.T) {
 		t.Errorf("Run = %v, after %s; want it stopped when its caller gave up", err, time.Since(start))
 	}
 }
+
+// WHY: the change's own program reads none of the caller's variables, a
+// token among them, and what it starts dies at its deadline with it: a
+// child left running would still hold its output, and run on.
+func TestAForeignProgramGetsItsEnvAloneAndTakesItsChildrenAlong(t *testing.T) {
+	t.Setenv("RUMBLESTRIP_TEST_TOKEN", "secret")
+	out, err := run.Run(t.Context(), run.Cmd{
+		Dir: ".", Env: []string{"PATH=/usr/bin:/bin", "X=1"}, Foreign: true,
+		Argv: []string{"sh", "-c", "echo \"$RUMBLESTRIP_TEST_TOKEN:$X\""},
+	})
+	if err != nil || strings.TrimSpace(string(out.Stdout)) != ":1" {
+		t.Errorf("the program read %q, %v; want its env alone", out.Stdout, err)
+	}
+	start := time.Now()
+	_, err = run.Run(t.Context(), run.Cmd{
+		Dir: ".", Env: []string{"PATH=/usr/bin:/bin"}, Foreign: true,
+		Argv: []string{"sh", "-c", "sleep 60 & sleep 60"}, Timeout: 100 * time.Millisecond,
+	})
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Errorf("stopped after %s with %v; want its deadline, with its child, at once", time.Since(start), err)
+	}
+}

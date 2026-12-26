@@ -291,17 +291,23 @@ func TestTheRequiredCheckNeverSkips(t *testing.T) {
 
 // WHY: the owner's approval status is required, and only a job that runs
 // none of the change's code may post it: code under test could read the
-// job's token. The review sheet's job alone writes statuses.
+// job's token. The review sheet's job alone writes statuses, and takes the
+// MCP tools from the job that runs the programs with a read-only token.
 func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
-	for id, body := range jobs(t, "../.github/workflows/rumblestrip-check.yml") {
+	all := jobs(t, "../.github/workflows/rumblestrip-check.yml")
+	for id, body := range all {
 		writes := strings.Contains(body, "statuses: write")
 		if writes != (id == "review") {
 			t.Errorf("job %s writes statuses: %v", id, writes)
 		}
 	}
-	review := jobs(t, "../.github/workflows/rumblestrip-check.yml")["review"]
-	if !strings.Contains(review, `-f context="`+approvalStatus+`"`) || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") {
-		t.Errorf("the review sheet's job doesn't post %q, or runs the change's code:\n%s", approvalStatus, review)
+	review := all["review"]
+	if !strings.Contains(review, `-f context="`+approvalStatus+`"`) || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") ||
+		!strings.Contains(review, `rumblestrip review --base "origin/$BASE"`) || !strings.Contains(review, `--tools "$RUNNER_TEMP/tools.json" "$@"`) {
+		t.Errorf("the review sheet's job doesn't post %q, runs the change's code, or reads the tools from no list:\n%s", approvalStatus, review)
+	}
+	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    outputs:") || !strings.Contains(tools, "--list-tools") {
+		t.Errorf("the MCP tools job lists no tools, or with more than a read-only token:\n%s", tools)
 	}
 }
 

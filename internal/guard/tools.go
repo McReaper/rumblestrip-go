@@ -8,56 +8,91 @@ import (
 	"maps"
 	"os"
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 )
 
 // WHY: an agent calls an MCP tool by its name, with the arguments its
-// schema allows, reads the result its schema says, and trusts what it says
-// it does: a change to any of them breaks the agents that use it, like an
-// incompatible change to a library's API (E5). The programs list their
-// tools themselves, at the base and at the head, as an agent's client
-// would: no test or file the agent may change stands behind the compare.
-func toolChanges(ctx context.Context, dir string, d Diff) (out []Finding, err error) {
+// schema allows, and trusts its result and its effect: a change to any of
+// them breaks the agents that use it, like a library's API break (E5).
+func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 	if !touchesTools(d) {
 		return nil, nil
 	}
-	mod, err := readGoMod(dir)
+	lists, err := readLists(c.ToolsFile)
+	if c.ToolsFile == "" {
+		lists, err = listTools(ctx, c.Dir, d)
+	}
 	if err != nil {
 		return nil, err
 	}
+	if lists.Unread != "" {
+		return []Finding{unreadTools("", lists.Unread)}, nil
+	}
+	return ToolChanges(lists.Base, lists.Head), nil
+}
+
+// ListTools lists the MCP tools of each program of the change from base to
+// the working tree at dir, built at the base and the head, as an agent's
+// client would. It runs the change's code: only where no token is at hand.
+func ListTools(ctx context.Context, dir, base string) (Lists, error) {
+	d, err := Read(ctx, dir, base)
+	if err != nil || !touchesTools(d) {
+		return Lists{}, err
+	}
+	return listTools(ctx, dir, d)
+}
+
+// WHY: the review sheet's job holds a token the change's code must never
+// read: a job without one hands it the lists, and none is tools unread.
+func readLists(file string) (Lists, error) {
+	if file == "" {
+		return Lists{}, nil
+	}
+	data, err := files.ReadIn(filepath.Dir(file), filepath.Base(file))
+	if err != nil {
+		return Lists{}, fmt.Errorf("read the tools' lists: %w", err)
+	}
+	var l Lists
+	if json.Unmarshal(data, &l) != nil {
+		l = Lists{Unread: "no list came from the job that runs the programs"}
+	}
+	return l, nil
+}
+
+func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
+	mod, err := readGoMod(dir)
+	if err != nil {
+		return Lists{}, err
+	}
 	if u := newerGo(mod.goVersion); u != nil {
-		return []Finding{unreadTools("", u.Reason)}, nil
+		return Lists{Unread: u.Reason}, nil
 	}
 	old, err := os.MkdirTemp("", "rumblestrip-tools-*")
 	if err != nil {
-		return nil, fmt.Errorf("make the base's directory: %w", err)
+		return Lists{}, fmt.Errorf("make the base's directory: %w", err)
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(old)) }()
 	if err := (trees{head: dir, base: old}).extractBase(ctx, d.Base); err != nil {
-		return nil, err
+		return Lists{}, err
 	}
-	before, err := Servers(ctx, old)
-	if err != nil {
-		return nil, err
+	if l.Base, err = Servers(ctx, old); err != nil {
+		return Lists{}, err
 	}
-	after, err := Servers(ctx, dir)
-	if err != nil {
-		return nil, err
-	}
-	return ToolChanges(before, after), nil
+	l.Head, err = Servers(ctx, dir)
+	return l, err
 }
 
 // ToolChanges returns what a change does to the tools each server lists,
-// before and after it: a tool added or removed, an argument gained, lost
-// or made required, what an argument or the arguments accept, the result,
-// the effect. Each is the owner's to approve.
+// each the owner's to approve.
 //
-// WHY: a program that doesn't build fails the tests, and its tools are
-// compared once it builds. One that builds but answers no list is the
-// owner's, as what no check can read is.
+// WHY: a program the change leaves unbuilt fails the tests. What no check
+// can read is the owner's, as the powers are: a server that answers no
+// list, or a base that doesn't build.
 func ToolChanges(before, after []Server) []Finding {
 	var dirs []string
 	for _, s := range slices.Concat(before, after) {
@@ -68,9 +103,11 @@ func ToolChanges(before, after []Server) []Finding {
 	for _, p := range slices.Compact(dirs) {
 		b, a := serverAt(before, p), serverAt(after, p)
 		switch {
-		case !b.Built || !a.Built:
-		case a.Unread != nil || b.Unread != nil:
-			out = append(out, unreadTools(p, errors.Join(a.Unread, b.Unread).Error()))
+		case !b.Built:
+			out = append(out, unreadTools(p, "it doesn't build at the base"))
+		case !a.Built:
+		case a.Unread != "" || b.Unread != "":
+			out = append(out, unreadTools(p, strings.TrimSpace(a.Unread+" "+b.Unread)))
 		default:
 			out = append(out, toolDiffs(p, b.Tools, a.Tools)...)
 		}
@@ -78,7 +115,6 @@ func ToolChanges(before, after []Server) []Finding {
 	return out
 }
 
-// WHY: what no check can read, the owner approves, as with the powers.
 func unreadTools(program, reason string) Finding {
 	tools := "the MCP tools"
 	if program != "" {
@@ -223,54 +259,10 @@ func effect(t mcp.Tool) string {
 	return "overwriting or deleting"
 }
 
-// WHY: a schema's words, its descriptions, titles and examples, tell an
-// agent how to call the tool, and changing them breaks no call: the owner
-// approves what a call may hold. A value an argument takes or defaults to
-// is a value, whatever keys it holds, and an argument may be named like a
-// keyword.
 func canonical(schema any) string {
-	data, err := json.Marshal(stripped(schema))
+	data, err := json.Marshal(schema)
 	if err != nil {
 		return err.Error()
 	}
 	return string(data)
-}
-
-func stripped(v any) any {
-	if list, ok := v.([]any); ok {
-		out := make([]any, 0, len(list))
-		for _, e := range list {
-			out = append(out, stripped(e))
-		}
-		return out
-	}
-	schema, ok := v.(map[string]any)
-	if !ok {
-		return v
-	}
-	out := map[string]any{}
-	for k, e := range schema {
-		switch k {
-		case "description", "title", "examples", "$comment":
-		case "enum", "const", "default", "required":
-			out[k] = e
-		case "properties", "patternProperties", "$defs", "definitions", "dependentSchemas":
-			out[k] = strippedEach(e)
-		default:
-			out[k] = stripped(e)
-		}
-	}
-	return out
-}
-
-func strippedEach(v any) any {
-	named, ok := v.(map[string]any)
-	if !ok {
-		return v
-	}
-	out := map[string]any{}
-	for name, schema := range named {
-		out[name] = stripped(schema)
-	}
-	return out
 }

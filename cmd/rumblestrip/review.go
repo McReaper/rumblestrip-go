@@ -23,6 +23,7 @@ type reviewOptions struct {
 	approval bool
 	approved bool
 	trees    string
+	tools    string
 }
 
 func reviewCommand(out io.Writer) *cobra.Command {
@@ -34,6 +35,7 @@ func reviewCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.approval, "approval", false, "print where the owner's approval stands instead: none, waiting or approved")
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
 	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits the owner approved, each file named by its commit: what they approved stays approved")
+	cmd.Flags().StringVar(&o.tools, "tools", "", "a file of the MCP tools the programs serve, as rumblestrip guard --list-tools wrote it where they could run: review then runs none of the change's code")
 	cmd.MarkFlagsMutuallyExclusive("labels", "json", "approval")
 	return cmd
 }
@@ -47,7 +49,7 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	if err != nil {
 		return fmt.Errorf("review: %w", err)
 	}
-	s, err := review.Build(ctx, dir, o.base)
+	s, err := review.Build(ctx, guard.Change{Dir: dir, Base: o.base, ToolsFile: o.tools})
 	if err != nil {
 		return fmt.Errorf("review: %w", err)
 	}
