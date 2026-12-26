@@ -71,15 +71,16 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
-    - the comments `//nolint`, `#nosec` and `//lint:ignore`;
+    - the comments `//nolint`, `#nosec`, `//lint:ignore` and shellcheck's, and PSScriptAnalyzer's attribute;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
     - a build tag or file name for no target, another system or an architecture;
     - a `_` or `.` directory;
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
+  - gitleaks and zizmor ignore theirs.
   - forbidigo refuses `t.Skip` and `testing.Short`.
   - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
-  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
+  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`, `TestGuardRefusesTheSuppressionsNoFlagTurnsOff`.
 - **Nothing reaches past the type system.**
   - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
@@ -157,7 +158,7 @@ Drift: hollow tests, written to pass or changed to pass.
 - **Guided:**
   - property tests with `rapid`, and native fuzzing;
   - golden files;
-  - the `new-feature` skill: the spec goes first, in its own pull request, then the build, with its unit tests first.
+  - the `new-feature` skill: the spec goes first, in its own pull request, then the build, unit tests first.
 
 No coverage gate: mutation counts uncovered code.
 
@@ -338,21 +339,21 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation |
 | Tests | testassert, testpackage, thelper, usetesting, mutation |
 | The spec | godog, `rumblestrip spec`, the guard |
-| Generated code | linted like the rest; the header is allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
+| Generated code | linted like the rest; its header allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
 | `go.mod`, `go.sum` | gomoddirectives, `go mod tidy -diff`, govulncheck, the guard |
 | Workflows | actionlint, zizmor |
 | Shell scripts, git hooks | shellcheck (`sh-script`) |
 | PowerShell | PSScriptAnalyzer at warning severity (`ps-script`, `TestCheckFailsOnAPowerShellScript`) |
 | Any file | gitleaks (`TestCheckFailsOnAWorkflowAScriptAndASecret`) |
 | Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
-| Rumblestrip's config in an app | never read; CODEOWNERS on the harness |
+| Rumblestrip's or a tool's config, `go.work` | never read, but `.gitleaksignore`; CODEOWNERS on the harness (`TestTheGoGatesReadNoGoWork`) |
 | Dockerfiles, IaC | out of target (S9) |
 
 ## What stays uncovered
 
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.
-- **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
+- **Code bent to fit a wrong scenario:** the `new-feature` skill fixes the scenario instead.
 - **A unit test weakened with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
 

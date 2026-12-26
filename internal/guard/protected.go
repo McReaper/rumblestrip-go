@@ -36,10 +36,17 @@ var (
 // WHY: .gitattributes tells git, and each tool that reads the repository
 // through it, how to read the files of its directory: a line like "*.go
 // -diff" hides the code from a diff, in any directory.
+//
+// WHY: a go.work changes what go builds, and shellcheck, gitleaks, zizmor
+// and PSScriptAnalyzer each read a file of settings that can silence them,
+// where they find one. The checks read none, save the .gitleaksignore
+// gitleaks always reads. The agent's own tools may read them all.
 func Harness() []string {
 	return []string{
 		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/", "**/.gitattributes",
 		"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
+		"**/go.work", "**/.shellcheckrc", "**/shellcheckrc", ".gitleaks.toml", ".gitleaksignore",
+		"zizmor.yml", "zizmor.yaml", "**/PSScriptAnalyzerSettings.psd1",
 	}
 }
 
@@ -149,8 +156,12 @@ func harnessKind(p string) string {
 		return "the dependency updates' settings"
 	case path.Base(p) == ".gitattributes":
 		return "how git reads each file"
+	case path.Base(p) == "go.work":
+		return "the Go workspace"
+	case strings.HasPrefix(p, "docs/adr/"):
+		return "a decision record"
 	}
-	return "a decision record"
+	return "a checker's settings"
 }
 
 func statusWord(s byte) string {

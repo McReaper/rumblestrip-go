@@ -119,13 +119,26 @@ func blocks(f Finding, ci bool, covered []Finding) bool {
 
 var (
 	suppression = regexp.MustCompile(`//\s*nolint\b|#nosec\b|//lint:(file-)?ignore\b`)
-	hidingDir   = regexp.MustCompile(`(^|/)[_.][^/]*/`)
-	generated   = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+	// WHY: no flag makes shellcheck ignore its disable directive, which
+	// holds in a script of any name, a git hook say: it is refused in any
+	// file. Written so that this line holds none.
+	shellSuppression = regexp.MustCompile(`#\s*shellcheck\s.*\bdisable=`)
+	// WHY: nor PSScriptAnalyzer its suppression attribute, whose type name
+	// PowerShell reads in any case, in a script. gitleaks and zizmor always
+	// run told to ignore their own comments, so a line naming one is none.
+	psSuppression = regexp.MustCompile(`(?i)\[[^\]]*SuppressMessage(Attribute)?\s*\(`)
+	hidingDir     = regexp.MustCompile(`(^|/)[_.][^/]*/`)
+	generated     = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 )
 
+const silenced = "T2: a finding is fixed, not silenced: remove the suppression and fix what it hid"
+
 func bypasses(f File) []Finding {
-	if f.Status == 'D' || path.Ext(f.Path) != ".go" {
+	if f.Status == 'D' {
 		return nil
+	}
+	if path.Ext(f.Path) != ".go" {
+		return toolSuppressions(f)
 	}
 	var out []Finding
 	if hidingDir.MatchString(f.Path) {
@@ -148,14 +161,25 @@ func lineBypasses(file string, l Line) []Finding {
 	var out []Finding
 	text := strings.TrimSpace(l.Text)
 	add := func(rule, msg string) { out = append(out, Finding{rule, file, l.N, msg}) }
-	if suppression.MatchString(text) {
-		add("bypass-suppression", "T2: a finding is fixed, not silenced: remove the suppression and fix what it hid")
+	if suppression.MatchString(text) || shellSuppression.MatchString(text) {
+		add("bypass-suppression", silenced)
 	}
 	if strings.HasPrefix(text, "//go:linkname") || strings.HasPrefix(text, "//go:debug") || text == `import "C"` {
 		add("bypass-directive", "T2: //go:linkname, //go:debug and cgo reach past the type system and the checks: remove it")
 	}
 	if generated.MatchString(text) && !isGeneratedPath(file) {
 		add("bypass-generated", "T2: the generated-code header turns linters off: only files under gen/ or named *_gen.go may carry it")
+	}
+	return out
+}
+
+func toolSuppressions(f File) []Finding {
+	script := slices.Contains([]string{".ps1", ".psm1", ".psd1"}, strings.ToLower(path.Ext(f.Path)))
+	var out []Finding
+	for _, l := range f.Added {
+		if shellSuppression.MatchString(l.Text) || script && psSuppression.MatchString(l.Text) {
+			out = append(out, Finding{"bypass-suppression", f.Path, l.N, silenced})
+		}
 	}
 	return out
 }
