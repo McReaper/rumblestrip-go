@@ -13,12 +13,14 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/McReaper/rumblestrip-go/internal/ci"
+	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+	"github.com/McReaper/rumblestrip-go/internal/review"
 )
 
 func ciCommand(out io.Writer) *cobra.Command {
 	cmd := &cobra.Command{Use: "ci", Short: "Take the decisions an app's merge check takes on GitHub (CI's)", Args: cobra.NoArgs}
-	cmd.AddCommand(ciGatesCommand(out), ciStackCommand(out))
+	cmd.AddCommand(ciGatesCommand(out), ciStackCommand(out), ciVerdictCommand(out))
 	return cmd
 }
 
@@ -152,6 +154,64 @@ func runCIStack(cmd *cobra.Command, out io.Writer, o stackOptions) error {
 		return err
 	}
 	if err := appendSummary(o.summary, none.Section()); err != nil {
+		return err
+	}
+	return errFindings
+}
+
+// WHY: what Check reads, as the step's env gives it: a job before it that
+// failed gives no outputs, so an empty one reads as false, or none.
+type verdictOptions struct {
+	run                             ci.Run
+	needs, approval, changesCI, off string
+	hasApp, stepSummary             string
+}
+
+func ciVerdictCommand(out io.Writer) *cobra.Command {
+	var o verdictOptions
+	cmd := required(leaf("verdict", "Say whether every gate of a pull request's run passed and what comes next: the comment's status line, the run's summary, and the exit code", func(cmd *cobra.Command) error {
+		return runCIVerdict(cmd, out, o)
+	}), "repo", "pr", "run", "step-summary")
+	f := cmd.Flags()
+	f.StringVar(&o.run.Repo, "repo", "", "the pull request's repository, owner/name")
+	f.IntVar(&o.run.Number, "pr", 0, "the pull request's number")
+	f.Int64Var(&o.run.ID, "run", 0, "the run's ID")
+	f.StringVar(&o.run.Base, "base", "", "the branch the pull request goes into")
+	f.StringVar(&o.run.Default, "default", "", "the repository's default branch")
+	f.StringVar(&o.run.Summary, "summary", "", "the directory where each gate left its row of the summary, and its section when it failed")
+	f.StringVar(&o.needs, "needs", "", "the results of the jobs Check needs, space-separated")
+	f.StringVar(&o.approval, "approval", "", "where the owner's approval stands: none, waiting or approved")
+	f.StringVar(&o.changesCI, "changes-ci", "", "true when the pull request changes the CI")
+	f.StringVar(&o.hasApp, "has-app", "", "false when the repository gives no App to merge as")
+	f.StringVar(&o.off, "off", "", "the gates the owner turned off, as the version job gives them")
+	f.StringVar(&o.stepSummary, "step-summary", "", "the run's summary, which it writes")
+	return cmd
+}
+
+// WHY: the summary is written and the comment's status rewritten before
+// the exit code says whether a gate failed. GitHub answers 5xx now and
+// then.
+func runCIVerdict(cmd *cobra.Command, out io.Writer, o verdictOptions) error {
+	r := o.run
+	r.Needs, r.Approval = strings.Fields(o.needs), review.State(o.approval)
+	r.ChangesCI, r.HasApp = o.changesCI == "true", o.hasApp != "false"
+	if o.off != "" {
+		if err := json.Unmarshal([]byte(o.off), &r.Off); err != nil {
+			return fmt.Errorf("ci verdict: --off: %w", err)
+		}
+	}
+	api := ghapi.Retrying{API: ghapi.GH{}}
+	v, err := ci.Judge(cmd.Context(), api, r)
+	if err == nil {
+		err = appendSummary(o.stepSummary, v.Summary)
+	}
+	if err == nil {
+		err = comment.Comment{API: api, Repo: r.Repo, Number: r.Number}.Restatus(cmd.Context(), v.Status)
+	}
+	if err != nil || v.Failed == "" {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, v.Failed); err != nil {
 		return err
 	}
 	return errFindings
