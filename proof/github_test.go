@@ -180,18 +180,53 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 	}
 }
 
-// WHY: the sheet's footer names the Rumblestrip that wrote it: a release by
-// its tag, a commit no release tags by its short id.
-func TestTheSheetNamesRumblestripsReleaseOrItsShortCommit(t *testing.T) {
-	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
-	fake := `go() { printf '{"Version":"%s"}\n' "$MODULE_VERSION"; }
-`
-	for version, want := range map[string]string{
-		"v0.9.0":                               "release=v0.9.0",
-		"v0.8.3-0.20261218222451-416e8058be62": "release=416e805",
-	} {
-		if got, code := stepOutput(t, fake+step, "MODULE_VERSION="+version, "RUMBLESTRIP_VERSION=x"); code != 0 || got != want {
-			t.Errorf("%s: exit %d, %q, want %q", version, code, got, want)
+// WHY: the merge commit names the Rumblestrip that merged it, and the
+// review sheet's job, which names it, posts the owner's approval. The
+// image's rumblestrip names its own release, here with the module proxy
+// down, in a shell that stops at a failure, as GitHub's does: the release
+// is then the commit it was built from, short, and the log says why.
+func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
+	bin, commit := builtAtACommit(t)
+	step := "set -e\nrumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n" + stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
+	result := filepath.Join(t.TempDir(), "output")
+	out, code, _ := runStep(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GITHUB_OUTPUT="+result)
+	if got, want := strings.TrimSpace(readFile(t, result)), "release="+commit; code != 0 || len(commit) != 7 || got != want {
+		t.Errorf("with the module proxy down: exit %d, %q, want %q\n%s", code, got, want, out)
+	}
+	if !strings.Contains(out, "the release is the commit, as its tag couldn't be read") || !strings.Contains(out, "127.0.0.1:9") {
+		t.Errorf("the log doesn't say why the release is the commit:\n%s", out)
+	}
+}
+
+// WHY: Go records the commit of a clean clone only: a worktree's .git is a
+// file, and a change no commit holds makes the build +dirty. rumblestrip
+// is built as the image builds it, from a clone of its sources with one
+// commit, which it returns, short.
+func builtAtACommit(t *testing.T) (string, string) {
+	t.Helper()
+	dir := t.TempDir()
+	for _, p := range []string{"cmd/rumblestrip", "internal"} {
+		if err := os.CopyFS(filepath.Join(dir, p), os.DirFS(filepath.Join("..", p))); err != nil {
+			t.Fatal(err)
 		}
 	}
+	for _, f := range []string{"go.mod", "go.sum"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(readFile(t, filepath.Join("..", f))), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "rumblestrip")
+	bin := filepath.Join(t.TempDir(), "rumblestrip")
+	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", bin, "./cmd/rumblestrip")
+	build.Dir, build.Env = dir, append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	commit, err := exec.CommandContext(t.Context(), "git", "-C", dir, "rev-parse", "--short=7", "HEAD").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bin, strings.TrimSpace(string(commit))
 }
