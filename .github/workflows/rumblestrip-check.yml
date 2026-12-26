@@ -35,18 +35,8 @@ on:
         description: The owner's GitHub login, who approves what is theirs and co-authors each change Rumblestrip merges.
         required: true
         type: string
-      rumblestrip-version:
-        description: Rumblestrip's commit, to run another than the one this workflow runs at; by default that one.
-        required: false
-        type: string
-        default: ""
       updates-bot:
         description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the updates App rumblestrip-renovate.yml runs Renovate as, which rumblestrip init writes. GitHub must sign its commits, as Renovate's platformCommit has it do, or its pull requests run every gate.
-        required: false
-        type: string
-        default: ""
-      wait-for-workflow:
-        description: A workflow of the repository, by path, whose run on the pull request's head Check waits for and requires, when the ruleset requires a job of it that takes longer than the gates. Rumblestrip's own caller names ci.yml.
         required: false
         type: string
         default: ""
@@ -76,13 +66,7 @@ jobs:
     steps:
       - name: Which rumblestrip commit is this workflow?
         id: rumblestrip
-        env:
-          PINNED: ${{ inputs.rumblestrip-version }}
         run: |
-          if [ -n "$PINNED" ]; then
-            echo "version=$PINNED" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
           token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
           payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
           case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
@@ -408,34 +392,6 @@ jobs:
             echo "This pull request goes into \`$BASE_PR\`, not the default branch, and is in no stack: GitHub would never move it onto the default branch once the one below merged. The agent makes the two one stack."
           } >> "$GITHUB_STEP_SUMMARY"
           exit 1
-      - name: Did the workflow the repository names pass?
-        # A ruleset can require a job of another workflow, as Rumblestrip's
-        # requires ci.yml's, longer than the gates: Merge would ask GitHub to
-        # merge before it finished, and GitHub would refuse. Check waits for
-        # it, and fails with it.
-        id: wait
-        if: ${{ !cancelled() && inputs.wait-for-workflow != '' }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          HEAD: ${{ github.event.pull_request.head.sha }}
-          WORKFLOW: ${{ inputs.wait-for-workflow }}
-        run: |
-          set -eu
-          for _ in $(seq 1 90); do
-            run=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request&per_page=100" \
-              --jq "[.workflow_runs[] | select(.path == \"$WORKFLOW\")] | first | if . == null then \"\" else \"\(.status) \(.conclusion) \(.html_url)\" end")
-            case $run in
-              "completed success "*)
-                echo "$WORKFLOW passed"
-                exit 0 ;;
-              completed*)
-                { echo "name=${WORKFLOW##*/}"; echo "link=[${WORKFLOW##*/}](${run##* })"; } >> "$GITHUB_OUTPUT"
-                exit 0 ;;
-            esac
-            sleep 30
-          done
-          { echo "name=${WORKFLOW##*/} (still running after 45 minutes)"; echo "link=${WORKFLOW##*/} (still running after 45 minutes)"; } >> "$GITHUB_OUTPUT"
       - name: Did every gate pass?
         if: ${{ !cancelled() }}
         env:
@@ -450,8 +406,6 @@ jobs:
           HAS_APP: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID != '' && secrets.RUMBLESTRIP_APP_KEY != '' }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
           OFF: ${{ needs.version.outputs.off }}
-          WAITED_NAME: ${{ steps.wait.outputs.name }}
-          WAITED_LINK: ${{ steps.wait.outputs.link }}
         run: |
           set -eu
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
@@ -459,10 +413,6 @@ jobs:
           failed() { printf '%s\n' "$jobs" | awk -F '\t' -v link="$1" '$2 != "" && $1 != "success" && $1 != "skipped" {printf "%s%s", sep, (link ? "[" $2 "](" $3 ")" : $2); sep=", "}'; }
           names=$(failed 0)
           links=$(failed 1)
-          if [ -n "${WAITED_NAME:-}" ]; then
-            names="${names:+$names, }$WAITED_NAME"
-            links="${links:+$links, }$WAITED_LINK"
-          fi
           if [ -n "$names" ]; then
             count=$(printf '%s' "$names" | awk -F ', ' '{print NF}')
             if [ "$count" -eq 1 ]; then what="1 check fails"; them=it; else what="$count checks fail"; them=them; fi

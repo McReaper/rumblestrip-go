@@ -4,7 +4,6 @@ import (
 	"context"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 )
 
@@ -91,28 +90,19 @@ func (f Finding) PullRequestOnly() bool {
 	return f.Rule == "spec-alone"
 }
 
-// Blocking returns the findings that fail the check. Locally, only the
-// broken rules do: protected changes are reported for the owner, and a
-// pull request's rules wait for CI. In CI they all block, a protected
-// change until the owner's approval covers it (see Covered).
-func Blocking(fs []Finding, ci bool, covered []Finding) []Finding {
+// Blocking returns the findings that fail the guard: the broken rules.
+// What is the owner's to approve never does, here or in CI: the review
+// sheet's job holds the merge for it, through the owner's approval status.
+// A pull request's rules block only with pullRequest: when fs judges a
+// pull request against its own base, as CI does.
+func Blocking(fs []Finding, pullRequest bool) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if blocks(f, ci, covered) {
+		if !f.NeedsApproval() && (pullRequest || !f.PullRequestOnly()) {
 			out = append(out, f)
 		}
 	}
 	return out
-}
-
-func blocks(f Finding, ci bool, covered []Finding) bool {
-	switch {
-	case f.PullRequestOnly():
-		return ci
-	case !f.NeedsApproval():
-		return true
-	}
-	return ci && !slices.Contains(covered, f)
 }
 
 var (

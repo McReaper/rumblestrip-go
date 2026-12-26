@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof: a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and its exact findings. `go test ./...` runs every proof: a tool upgrade that drops a rule fails.
 
 Three levels:
 
@@ -44,7 +44,7 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11);
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate in Rumblestrip's image, on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
+`rumblestrip check` runs every gate but mutation in Rumblestrip's image, on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 
@@ -80,7 +80,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a `TestMain` or an `init` in a test.
   - forbidigo refuses `t.Skip` and `testing.Short`.
   - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
-  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
+  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardLeavesProtectedChangesToTheOwnerAndFailsOnBypasses`.
 - **Nothing reaches past the type system.**
   - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
@@ -231,7 +231,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Left to rev
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. ADR 1 sets both.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - `rumblestrip init` has Renovate propose each update a week after release.
-- A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
+- A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits.
 
 Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolchain-removed`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
 
@@ -256,7 +256,7 @@ Proof: `m10-testability`.
 
 ## M11: robustness (blocking)
 
-- errcheck, govet, forcetypeassert, nilerr, nilnil, nilnesserr, containedctx, fatcontext, bodyclose, noctx, sqlclosecheck, rowserrcheck and exhaustive.
+- errcheck, govet, forcetypeassert, nilerr, nilnil, nilnesserr, containedctx, fatcontext, bodyclose, noctx, sqlclosecheck, rowserrcheck, exhaustive, makezero, durationcheck, reassign and musttag.
 - `rumblestrip-vet goroutine`: `go` statements in the platform only.
 - forbidigo: no root context outside main.
 - nilaway.
