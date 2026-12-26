@@ -45,7 +45,7 @@ func TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere(t *testing.T) {
 	}{
 		{"a protected change passes locally", protected, nil, 0},
 		{"and fails the merge check", protected, []string{"--ci"}, 1},
-		{"until a code owner approved it", protected, []string{"--ci", "--approved"}, 0},
+		{"until the owner approved it", protected, []string{"--ci", "--approved"}, 0},
 		{"a bypass fails locally", bypass, nil, 1},
 		{"and even approved", bypass, []string{"--ci", "--approved"}, 1},
 	}

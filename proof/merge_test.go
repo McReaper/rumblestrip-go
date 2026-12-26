@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -175,37 +176,60 @@ func TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne(t *testing.T) 
 
 // WHY: the owner's approval status is the review sheet's job's to post,
 // and Check and Merge run after it: the approval re-runs that job, in the
-// newest run of the approved commit that has one, once the run finished;
-// and nothing when the status already says approved. An edit to the
-// description starts a run whose jobs all skip (#156): it's passed over.
-func TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun(t *testing.T) {
-	script := stepRun(t, "../.github/workflows/rumblestrip-approval.yml", "Re-run the review sheet of the approved commit")
-	fake := `gh() {
+// newest run of the head that has one, once the run finished; and nothing
+// when the status already says approved. An edit to the description
+// starts a run whose jobs all skip (#156): it's passed over. An approval
+// of an older commit re-runs the head's sheet, which that commit's files
+// may cover. Once a push moves the pull request on, before the re-run or
+// while the run finishes, nothing re-runs: the new head's run judges it.
+func TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun(t *testing.T) {
+	for _, c := range []approvalRerun{
+		{"pending", "h1", "h1", "pending", `11\n`, "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
+		{"after an edit", "h1", "h1", "pending", `12\n11\n`, "run watch 12 --repo o/r\nrun watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
+		{"approved", "h1", "h1", "success", `11\n`, "", 0},
+		{"no review sheet", "h1", "h1", "pending", `12\n`, "run watch 12 --repo o/r", 1},
+		{"an approval of an older commit", "h0", "h1", "pending", `11\n`, "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
+		{"a push since the approval", "h1", "h2", "pending", `11\n`, "", 0},
+		{"a push while the run finishes", "h1", "h1 h2", "pending", `11\n`, "run watch 11 --repo o/r", 0},
+	} {
+		out, code, log := c.run(t)
+		if got := strings.Join(gestures(log), "\n"); got != c.want || code != c.code {
+			t.Errorf("%s: exit %d, gestures %q, want %q\n%s", c.name, code, got, c.want, out)
+		}
+		if listed := strings.Contains(log, `select(.path == ".github/workflows/rumblestrip.yml")`); listed != (c.state == "pending" && c.heads != "h2") {
+			t.Errorf("%s: listed rumblestrip.yml's runs %v:\n%s", c.name, listed, log)
+		}
+	}
+}
+
+// WHY: an approval as GitHub delivers it: the commit reviewed, the event's
+// head h1, and the pull request's heads as the step reads them, one a
+// read; the approval status and the runs of h1, and what the step must do.
+type approvalRerun struct {
+	name, reviewed, heads, state, runs, want string
+	code                                     int
+}
+
+const approvalRerunFake = `gh() {
   echo "$*" >> "$LOG"
   case "$*" in
+  *commits/pull/7/head/status*) echo "$HEADS" | cut -d ' ' -f "$(grep -c 'commits/pull/7/head/status' "$LOG")" ;;
   *commits/h1/status*) echo "$STATE" ;;
   *"actions/runs?head_sha=h1"*) printf '%b' "$RUNS" ;;
   *runs/11/jobs*) echo 101 ;;
   esac
 }
 `
-	for _, c := range []struct {
-		name, state, runs, want string
-		code                    int
-	}{
-		{"pending", "pending", `11\n`, "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
-		{"after an edit", "pending", `12\n11\n`, "run watch 12 --repo o/r\nrun watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
-		{"approved", "success", `11\n`, "", 0},
-		{"no review sheet", "pending", `12\n`, "run watch 12 --repo o/r", 1},
-	} {
-		out, code, log := runStep(t, fake+script, "HEAD=h1", "STATE="+c.state, "RUNS="+c.runs, "WORKFLOW=.github/workflows/rumblestrip.yml")
-		if got := strings.Join(gestures(log), "\n"); got != c.want || code != c.code {
-			t.Errorf("%s: exit %d, gestures %q, want %q\n%s", c.name, code, got, c.want, out)
-		}
-		if c.state == "pending" && !strings.Contains(log, `select(.path == ".github/workflows/rumblestrip.yml")`) {
-			t.Errorf("%s: the runs listed are not rumblestrip.yml's only:\n%s", c.name, log)
-		}
-	}
+
+// WHY: the step gets only what its env reads from the event.
+func (c approvalRerun) run(t *testing.T) (string, int, string) {
+	t.Helper()
+	step := workflowStep{"../.github/workflows/rumblestrip-approval.yml", "Re-run the review sheet of the pull request's head"}
+	env := step.env(t, map[string]string{
+		"github.token": "x", "github.repository": "o/r", "github.event.pull_request.number": "7", "github.event.pull_request.head.sha": "h1",
+		"github.event.review.commit_id": c.reviewed, "inputs.workflow": ".github/workflows/rumblestrip.yml",
+	})
+	return runStep(t, approvalRerunFake+stepRun(t, step.path, step.name), append(env, "HEADS="+c.heads, "STATE="+c.state, "RUNS="+c.runs)...)
 }
 
 // WHY: Check is the owner's line in the checks list and the comment's
@@ -393,6 +417,39 @@ func stepRun(t *testing.T, path, step string) string {
 	}
 	return b.String()
 }
+
+// WHY: a workflow's step, by its file and its name.
+type workflowStep struct {
+	path, name string
+}
+
+// WHY: a step's env names what it reads from the event, as
+// NAME: ${{ expression }}. This gives each the value event holds for its
+// expression, and stops on one event lacks.
+func (s workflowStep) env(t *testing.T, event map[string]string) []string {
+	t.Helper()
+	data, err := os.ReadFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, found := strings.Cut(string(data), "- name: "+s.name+"\n")
+	head, _, ran := strings.Cut(rest, "run: |\n")
+	_, block, hasEnv := strings.Cut(head, "env:\n")
+	if !found || !ran || !hasEnv {
+		t.Fatalf("%s has no step %q with an env and a run block", s.path, s.name)
+	}
+	var env []string
+	for _, m := range envLine.FindAllStringSubmatch(block, -1) {
+		value, ok := event[m[2]]
+		if !ok {
+			t.Fatalf("step %q reads %s, which the event lacks", s.name, m[2])
+		}
+		env = append(env, m[1]+"="+value)
+	}
+	return env
+}
+
+var envLine = regexp.MustCompile(`(?m)^ +([A-Z_]+): \$\{\{ (.+) \}\}$`)
 
 // WHY: a change to the workflows, Rumblestrip's pin say, is the owner's to
 // merge, as Rumblestrip's App may not change the CI: Check tells them so,

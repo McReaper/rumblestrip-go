@@ -1,0 +1,28 @@
+[
+  {
+    "id": 6203194010,
+    "user": {
+      "login": "a-teammate",
+      "id": 51234567,
+      "type": "User"
+    },
+    "body": "",
+    "state": "APPROVED",
+    "author_association": "MEMBER",
+    "submitted_at": "2026-12-05T13:11:40Z",
+    "commit_id": "574f19b362745c14c027e8df4442e26cedc1f1ca"
+  },
+  {
+    "id": 6203201187,
+    "user": {
+      "login": "McReaper",
+      "id": 39692952,
+      "type": "User"
+    },
+    "body": "Looks right.",
+    "state": "COMMENTED",
+    "author_association": "OWNER",
+    "submitted_at": "2026-12-05T13:14:02Z",
+    "commit_id": "574f19b362745c14c027e8df4442e26cedc1f1ca"
+  }
+]
