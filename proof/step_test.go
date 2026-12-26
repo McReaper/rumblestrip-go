@@ -34,6 +34,9 @@ func stepRun(t *testing.T, path, name string) workflowStep {
 		t.Fatal(err)
 	}
 	workflow := string(data)
+	if defaults.MatchString(workflow) {
+		t.Fatalf("%s sets defaults:, which stepRun doesn't read", path)
+	}
 	before, rest, ok := strings.Cut(workflow, "- name: "+name+"\n")
 	if !ok {
 		t.Fatalf("%s has no step %q", path, name)
@@ -51,6 +54,8 @@ func stepRun(t *testing.T, path, name string) workflowStep {
 	maps.Copy(s.env, envOf(block, keys))
 	return s
 }
+
+var defaults = regexp.MustCompile(`(?m)^ *defaults:`)
 
 var jobHeader = regexp.MustCompile(`(?m)^  [a-z][a-z0-9_-]*:\n`)
 
@@ -193,6 +198,9 @@ func runStep(t *testing.T, s workflowStep, env ...string) (string, int, string) 
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
+	if unanswered, err := os.ReadFile(filepath.Join(s.gh.dir, "unanswered")); err == nil {
+		t.Fatalf("step %q made calls the fake gh doesn't answer: route them:\n%s\n%s", s.name, unanswered, out)
+	}
 	return string(out), code, string(data)
 }
 
@@ -233,9 +241,10 @@ func (s workflowStep) readsNoFakes(t *testing.T, vars map[string]string) {
 // the last again, through jq as gh's --jq runs it, which prints null as an
 // empty line and anything else but a string on one line. An answer of
 // httpError's fails the call as gh does, and so does a call no route
-// answers: a proof routes every call its step makes. gh's other commands
-// answer nothing. Each call is logged in $LOG, and each field it sends is
-// kept, for field.
+// answers, which fails the proof too: a proof routes every call its step
+// makes. gh's other commands answer nothing, and fail the proof when they
+// ask for an answer. Each call is logged in $LOG, and each field it sends
+// is kept, for field.
 type github struct{ dir string }
 
 // WHY: a call's shell pattern, and its answers in turn.
@@ -284,7 +293,17 @@ func httpError(code int, text string) string {
 const fakeGH = `#!/bin/sh
 data=${0%/bin/gh}
 echo "gh $*" >> "$LOG"
-[ "${1:-}" = api ] || exit 0
+unanswered() {
+  echo "$1" >> "$data/unanswered"
+  echo "gh: $1" >&2
+  exit 1
+}
+if [ "${1:-}" != api ]; then
+  for a in "$@"; do
+    case $a in -q | --jq | --jq=* | --json | --json=* | --template | --template=*) unanswered "no answer to gh $*" ;; esac
+  done
+  exit 0
+fi
 shift
 method= version= filter= path= include= fields=
 while [ $# -gt 0 ]; do
@@ -329,15 +348,15 @@ while IFS='	' read -r pattern route count; do
     exec jq -r -c "($filter) | if . == null then \"\" else . end" "$answer" ;;
   esac
 done < "$data/routes"
-echo "gh: no route answers $call (HTTP 404)" >&2
-exit 1
+unanswered "no route answers $call"
 `
 
 // WHY: the harness itself: a step reads only what its env declares and
 // what GitHub gives every step, whatever the proof's own process has, so
 // a step that forgets to declare a variable fails as on GitHub. It runs
 // under bash -e, as GitHub runs a step that names no shell. Its gh runs
-// the step's --jq filter through jq on the JSON a route answers.
+// the step's --jq filter through jq on the JSON a route answers, and keeps
+// a call nothing answers, which a step could take for GitHub's 404.
 func TestAStepReadsOnlyWhatItsEnvDeclaresUnderBash(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "workflow.yml")
 	workflow := "on: push\njobs:\n  j:\n    runs-on: ubuntu-24.04\n    env:\n      JOB: the job's\n    steps:\n" +
@@ -358,5 +377,15 @@ func TestAStepReadsOnlyWhatItsEnvDeclaresUnderBash(t *testing.T) {
 	}
 	if out, code, _ := runStep(t, stepRun(t, path, "Fail")); code != 1 || strings.Contains(out, "after") {
 		t.Errorf("a step whose command fails: exit %d, want 1, before the next command:\n%s", code, out)
+	}
+	for _, args := range [][]string{{"api", "repos/o/r/pulls/8", "--jq", ".title"}, {"pr", "view", "8", "--json", "title"}} {
+		cmd := exec.CommandContext(t.Context(), filepath.Join(gh.dir, "bin", "gh"), args...)
+		cmd.Env = []string{"LOG=" + filepath.Join(t.TempDir(), "log"), "PATH=" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); exitCode(err) != 1 || strings.Contains(string(out), "HTTP") {
+			t.Errorf("gh %v, which nothing answers: %v, want exit 1, and no HTTP status a step could take for GitHub's:\n%s", args, err, out)
+		}
+	}
+	if got := readFile(t, filepath.Join(gh.dir, "unanswered")); strings.Count(got, "\n") != 2 {
+		t.Errorf("the calls nothing answers, for runStep to fail on:\n%s", got)
 	}
 }
