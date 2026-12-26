@@ -7,10 +7,12 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"golang.org/x/tools/go/analysis/checker"
@@ -30,6 +32,7 @@ func vetFor(goos, pattern string) func(context.Context, Options) Result {
 		if len(pkgs) == 0 {
 			return noPackage(o.Dir, goos, pattern)
 		}
+		pkgs = judged(o.Dir, pkgs)
 		graph, err := checker.Analyze(all.Analyzers(), pkgs, nil)
 		if err != nil {
 			return failed(fmt.Errorf("analyze: %w", err))
@@ -40,6 +43,19 @@ func vetFor(goos, pattern string) func(context.Context, Options) Result {
 		}
 		return found(lines)
 	}
+}
+
+// WHY: the gate judges the module's code as Go builds it for one system. A
+// directory named alone whose every file that system leaves out is the
+// other system's to judge, and Go's generated test main holds no code of
+// the module.
+func judged(dir string, pkgs []*packages.Package) []*packages.Package {
+	return slices.DeleteFunc(pkgs, func(p *packages.Package) bool {
+		excluded := len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && len(p.IgnoredFiles) > 0
+		_, inModule := moduleFile(dir, p)
+		testMain := !inModule && strings.HasSuffix(p.ID, ".test")
+		return excluded || testMain
+	})
 }
 
 func diagnostics(dir string, act *checker.Action) []string {
@@ -69,15 +85,21 @@ func actionError(dir string, act *checker.Action) string {
 }
 
 // WHY: a package-wide finding sits on the first line of the package's first
-// file in the module. Go's generated test main has none: its finding has no
-// line.
+// file in the module.
 func inPackage(dir string, pkg *packages.Package, msg string) string {
-	for _, f := range pkg.GoFiles {
-		if _, inside := files.Rel(dir, f); inside {
-			return position(dir, at{f, 1}, msg)
-		}
+	if f, ok := moduleFile(dir, pkg); ok {
+		return position(dir, at{f, 1}, msg)
 	}
 	return msg
+}
+
+func moduleFile(dir string, pkg *packages.Package) (string, bool) {
+	for _, f := range pkg.GoFiles {
+		if _, inside := files.Rel(dir, f); inside {
+			return f, true
+		}
+	}
+	return "", false
 }
 
 // WHY: Go lists each package's own errors, and a dependency's errors
@@ -98,7 +120,7 @@ func loadError(dir string, p *packages.Package, e packages.Error) string {
 		return position(dir, where, msg)
 	}
 	if e.Pos != "" && e.Pos != "-" {
-		msg += " (" + e.Pos + ")"
+		msg += " (" + rel(dir, e.Pos) + ")"
 	}
 	return msg
 }
@@ -128,7 +150,7 @@ func inModule(dir, pos string) (at, bool) {
 
 // WHY: Go builds none of a module's files for a system their build
 // constraints exclude, nor any once it reads another module: the gate
-// then fails on the first Go file it left out.
+// then fails on the first Go file it left out that some target builds.
 func noPackage(dir, goos, pattern string) Result {
 	file, err := firstGoFile(dir)
 	if err != nil {
@@ -147,12 +169,30 @@ func firstGoFile(dir string) (string, error) {
 		case err != nil:
 			return err
 		case d.IsDir():
-			return skipIgnored(file != dir, d.Name())
-		case filepath.Ext(file) == ".go" && !ignored(d.Name()):
+			return skipOtherCode(dir, file, d.Name())
+		case aTargetBuilds(dir, file):
 			first = file
 			return fs.SkipAll
 		}
 		return nil
 	})
 	return first, err
+}
+
+// WHY: a Go file counts if Go builds it for a system an app targets: not
+// one behind //go:build ignore, a tools tag or another system's name.
+func aTargetBuilds(dir, file string) bool {
+	return filepath.Ext(file) == ".go" && slices.ContainsFunc(guard.Systems(), func(goos string) bool { return builds(dir, file, goos) })
+}
+
+// WHY: ./... leaves out what Go never builds, vendor/ and every other
+// module, a directory with a go.mod of its own.
+func skipOtherCode(root, dir, name string) error {
+	if dir == root {
+		return nil
+	}
+	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil || ignored(name) || name == "vendor" {
+		return filepath.SkipDir
+	}
+	return nil
 }
