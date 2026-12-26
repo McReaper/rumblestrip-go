@@ -120,7 +120,10 @@ func rules(fs []guard.Finding) []string {
 	return out
 }
 
-func TestProtectedChangesBlockOnlyAtMergeUntilApprovedAndBypassesAlways(t *testing.T) {
+// WHY: the owner's approval status holds what is theirs, from a job that
+// runs none of the change's code; the guard fails only on a broken rule,
+// and on a pull request's rules where its own base is known.
+func TestOnlyBrokenRulesBlockAndAPullRequestsOnlyInCI(t *testing.T) {
 	d := guard.Diff{Files: []guard.File{
 		{Path: "x.go", Status: 'M', Added: []guard.Line{{N: 4, Text: "\tx := 1 //nolint"}}},
 		{Path: "AGENTS.md", Status: 'M'},
@@ -130,22 +133,13 @@ func TestProtectedChangesBlockOnlyAtMergeUntilApprovedAndBypassesAlways(t *testi
 	if diff := cmp.Diff([]string{"bypass-suppression", "protected-harness", "protected-gomod"}, rules(all)); diff != "" {
 		t.Errorf("Check (-want +got):\n%s", diff)
 	}
-	cases := []struct {
-		name         string
-		ci, approved bool
-		want         []string
-	}{
-		{"locally, only the bypass", false, false, []string{"bypass-suppression"}},
-		{"in CI, unapproved, all of them", true, false, []string{"bypass-suppression", "protected-harness", "protected-gomod"}},
-		{"in CI, approved, still the bypass", true, true, []string{"bypass-suppression"}},
-	}
-	for _, c := range cases {
-		covered, err := guard.Covered(t.Context(), all, guard.Approval{Dir: ".", Head: c.approved})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if diff := cmp.Diff(c.want, rules(guard.Blocking(all, c.ci, covered))); diff != "" {
-			t.Errorf("%s (-want +got):\n%s", c.name, diff)
+	all = append(all, guard.Finding{Rule: "spec-alone", File: "x.go"})
+	for pullRequest, want := range map[bool][]string{
+		false: {"bypass-suppression"},
+		true:  {"bypass-suppression", "spec-alone"},
+	} {
+		if diff := cmp.Diff(want, rules(guard.Blocking(all, pullRequest))); diff != "" {
+			t.Errorf("pull request %t (-want +got):\n%s", pullRequest, diff)
 		}
 	}
 }

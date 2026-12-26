@@ -11,7 +11,8 @@
 // The file's name may hold spaces. Lines starting with # are comments.
 // "!isolated" runs the case alone, rather than with the others. "!delete
 // <file>" removes a clean file first. "!expect-none <tool>" wants no
-// finding from that tool.
+// finding from that tool. "!uncommitted" leaves a guard case's change in
+// the working tree, uncommitted.
 //
 // A case's go.mod takes the template's go and toolchain lines and its
 // version of each module both require, so that Renovate moving the
