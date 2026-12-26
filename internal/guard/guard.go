@@ -92,7 +92,7 @@ func (f Finding) PullRequestOnly() bool {
 // Blocking returns the findings that fail the check. Locally, only the
 // broken rules do: protected changes are reported for the owner, and a
 // pull request's rules wait for CI. In CI they all block, a protected
-// change until a code owner's approval covers it (see Covered).
+// change until the owner's approval covers it (see Covered).
 func Blocking(fs []Finding, ci bool, covered []Finding) []Finding {
 	var out []Finding
 	for _, f := range fs {

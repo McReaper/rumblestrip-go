@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-// WHY: the workflow writes, for each commit a code owner approved, its tree
+// WHY: the workflow writes, for each commit the owner approved, its tree
 // as `<blob> <path>` lines from GitHub's API, in a file named by the
 // commit; this writes the same from git.
 func approveHead(t *testing.T, dir, trees string) {
@@ -130,8 +130,8 @@ done
 case $path in
 */pulls/7/reviews*) file=$REVIEWS ;;
 */git/trees/*) sha=${path##*/git/trees/}; file=$TESTDATA/tree-${sha%%[?]*}.json ;;
-*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
 esac
+if [ ! -f "${file:-}" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
 if [ -n "$filter" ]; then jq -r "$filter" "$file"; else cat "$file"; fi
 GH
 chmod +x "$RUNNER_TEMP/bin/gh"
@@ -143,56 +143,79 @@ git() { echo "git $*" >> "$LOG"; return 1; }
 const (
 	sandboxHead  = "574f19b362745c14c027e8df4442e26cedc1f1ca"
 	sandboxOlder = "16f175afe7b564d519528664e53e840c193427bd"
+	sandboxLost  = "8b92acc0d4bd1a88ba7970baad1ff8c8b5fd6161"
 )
 
-// WHY: only the owner's latest review approves, and only the commit it
-// reviewed: another member's approval counts for nothing, the owner's
-// "changes requested" withdraws theirs, and an approval of an older head
-// holds that commit's files, not the head. The owner's login is matched
-// whatever its case. The reviews and trees are GitHub's, recorded on the
-// sandbox's pull request #49, then cut down.
-func TestOnlyTheOwnersLatestReviewApprovesTheCommitItReviewed(t *testing.T) {
+// WHY: only the owner's approvals since they last requested changes count:
+// another member's approval counts for nothing, and the owner's "changes
+// requested" withdraws theirs. Each approved commit's files stay approved,
+// an older head's included, but only an approval of the head approves the
+// head. A tree GitHub no longer gives approves nothing, and the step goes
+// on. The owner's login is matched whatever its case. The reviews and
+// trees are GitHub's, recorded on the sandbox's pull request #49, then cut
+// down.
+func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
 	trees := map[string]string{
 		sandboxHead:  "02f7f8a0c04d78c8841f032168499502b9ee443c features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
 		sandboxOlder: "4dca50c1b06aa5d34770c865c9cf59296f814f37 features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
 	}
-	for _, c := range []struct{ reviews, output, tree string }{
-		{"owner-approves-head", "approved=true", sandboxHead},
-		{"member-approves", "approved=false", ""},
-		{"owner-requests-changes", "approved=false", ""},
-		{"owner-approves-older-head", "approved=false", sandboxOlder},
+	for _, c := range []struct {
+		reviews, output string
+		trees           []string
+	}{
+		{"owner-approves-head", "approved=true", []string{sandboxOlder, sandboxHead}},
+		{"member-approves", "approved=false", nil},
+		{"owner-requests-changes", "approved=false", nil},
+		{"owner-approves-older-head", "approved=false", []string{sandboxOlder}},
+		{"owner-approves-a-lost-commit", "approved=true", []string{sandboxHead}},
 	} {
 		got, dir, log := approvalStep(t, c.reviews)
 		want := map[string]string{}
-		if c.tree != "" {
-			want[c.tree] = trees[c.tree]
+		for _, sha := range c.trees {
+			want[sha] = trees[sha]
 		}
 		if written := readTrees(t, dir); got != c.output || !maps.Equal(written, want) {
 			t.Errorf("%s: %q, trees %q; want %q, trees %q\n%s", c.reviews, got, written, c.output, want, log)
 		}
-		if fetched := strings.Contains(log, "fetch -q --no-tags origin "+c.tree+"\n"); fetched != (c.tree != "") {
-			t.Errorf("%s: fetched the approved commit %v\n%s", c.reviews, fetched, log)
+	}
+}
+
+// WHY: a commit whose tree GitHub no longer gives is still fetched, and the
+// run's log says what it approves no longer.
+func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
+	_, _, log := approvalStep(t, "owner-approves-a-lost-commit")
+	for _, sha := range []string{sandboxLost, sandboxHead} {
+		if !strings.Contains(log, "fetch -q --no-tags origin "+sha+"\n") {
+			t.Errorf("approved commit %s isn't fetched:\n%s", sha, log)
 		}
+	}
+	if !strings.Contains(log, "::notice::GitHub gives no tree of approved commit "+sandboxLost+": what it approved holds no longer") {
+		t.Errorf("the step doesn't say the lost commit's files approve nothing:\n%s", log)
 	}
 }
 
 // WHY: the step runs as the review sheet's job runs it, on the sandbox's
-// head, for its owner. It returns the step's output, the directory of the
-// trees it wrote and what it ran.
+// head, for its owner, with only what its env reads from the event. It
+// returns the step's output, the directory of the trees it wrote, and what
+// it printed and ran.
 func approvalStep(t *testing.T, reviews string) (string, string, string) {
 	t.Helper()
 	testdata, err := filepath.Abs(filepath.Join("testdata", "approval"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	step := workflowStep{checkWorkflow, "Which commits has the owner approved?"}
+	env := step.env(t, map[string]string{
+		"github.token": "x", "github.repository": "o/r", "github.event.pull_request.number": "7",
+		"github.event.pull_request.head.sha": sandboxHead, "inputs.owner": "mcreaper",
+	})
 	tmp, out := t.TempDir(), filepath.Join(t.TempDir(), "output")
-	step := stepRun(t, checkWorkflow, "Which commit has the owner approved?")
-	stdout, code, log := runStep(t, approvalStepFake+step, "PR=7", "HEAD="+sandboxHead, "OWNER=mcreaper", "RUMBLESTRIP="+built(t, "rumblestrip"),
-		"TESTDATA="+testdata, "REVIEWS="+filepath.Join(testdata, "reviews-"+reviews+".json"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)
+	stdout, code, log := runStep(t, approvalStepFake+stepRun(t, step.path, step.name), append(env, "RUMBLESTRIP="+built(t, "rumblestrip"),
+		"TESTDATA="+testdata, "REVIEWS="+filepath.Join(testdata, "reviews-"+reviews+".json"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
 	if code != 0 {
 		t.Fatalf("%s: the step exits %d\n%s\n%s", reviews, code, stdout, log)
 	}
-	return strings.TrimSpace(readFile(t, out)), filepath.Join(tmp, "approved-trees"), log
+	return strings.TrimSpace(readFile(t, out)), filepath.Join(tmp, "approved-trees"), stdout + log
 }
 
 func readTrees(t *testing.T, dir string) map[string]string {

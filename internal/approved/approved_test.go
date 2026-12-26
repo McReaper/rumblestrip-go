@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -16,27 +17,28 @@ func by(login, state, commit string) approved.Review {
 }
 
 // WHY: the owner's approval status is theirs alone to give: another
-// member's approval counts for nothing, the owner's "changes requested"
-// withdraws their approval, and an approval is of the commit it reviewed.
-func TestOnlyTheOwnersLatestReviewApproves(t *testing.T) {
+// member's approval counts for nothing, and the owner's "changes
+// requested" withdraws every approval before it. Each approval since
+// counts, so what an earlier commit approved holds through later ones.
+func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
 	for _, c := range []struct {
 		name    string
 		reviews []approved.Review
-		want    string
+		want    []string
 	}{
-		{"the owner's approval", []approved.Review{by("octo", "APPROVED", "c1")}, "c1"},
-		{"another member's approval", []approved.Review{by("teammate", "APPROVED", "c1")}, ""},
-		{"the owner's login in another case", []approved.Review{by("Octo", "APPROVED", "c1")}, "c1"},
-		{"the owner's approval, then their changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "CHANGES_REQUESTED", "c1")}, ""},
-		{"changes requested, then the owner's approval", []approved.Review{by("octo", "CHANGES_REQUESTED", "c1"), by("octo", "APPROVED", "c2")}, "c2"},
-		{"the owner's approval, then their comment", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "COMMENTED", "c2")}, "c1"},
-		{"the owner's approval, dismissed", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c2")}, ""},
-		{"the owner's approval, then another member's changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("teammate", "CHANGES_REQUESTED", "c2")}, "c1"},
-		{"an approval of an older head, then of the head", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c2")}, "c2"},
-		{"a deleted account's approval", []approved.Review{{State: "APPROVED", Commit: "c1"}}, ""},
-		{"no review", nil, ""},
+		{"the owner's approval", []approved.Review{by("octo", "APPROVED", "c1")}, []string{"c1"}},
+		{"another member's approval", []approved.Review{by("teammate", "APPROVED", "c1")}, nil},
+		{"the owner's login in another case", []approved.Review{by("Octo", "APPROVED", "c1")}, []string{"c1"}},
+		{"the owner's approval, then their changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "CHANGES_REQUESTED", "c1")}, nil},
+		{"changes requested between two approvals", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "CHANGES_REQUESTED", "c1"), by("octo", "APPROVED", "c2")}, []string{"c2"}},
+		{"two approvals, the first one twice", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c2")}, []string{"c1", "c2"}},
+		{"the owner's approval, then their comment", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "COMMENTED", "c2")}, []string{"c1"}},
+		{"a dismissed approval", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c2")}, []string{"c1"}},
+		{"another member's changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("teammate", "CHANGES_REQUESTED", "c2")}, []string{"c1"}},
+		{"a deleted account's approval", []approved.Review{{State: "APPROVED", Commit: "c1"}}, nil},
+		{"no review", nil, nil},
 	} {
-		if got := approved.Latest("octo", c.reviews); got != c.want {
+		if got := approved.Approvals("octo", c.reviews); !slices.Equal(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
 		}
 	}
@@ -65,21 +67,21 @@ func (f *fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
 
 // WHY: the owner's latest review may be past the first hundred, so every
 // page is read; and an error from GitHub is no answer, not "not approved".
-func TestCommitReadsEveryPageAndStopsWhenGitHubFails(t *testing.T) {
+func TestCommitsReadsEveryPageAndStopsWhenGitHubFails(t *testing.T) {
 	pr := approved.PullRequest{Repo: "o/r", Number: 7, Owner: "octo"}
 	reviews := make([]approved.Review, 100, 101)
 	for i := range reviews {
 		reviews[i] = by("octo", "APPROVED", "c1")
 	}
 	gh := &fakeGitHub{reviews: append(reviews, by("octo", "CHANGES_REQUESTED", "c1"))}
-	if got, err := approved.Commit(t.Context(), gh, pr); got != "" || err != nil || len(gh.calls) != 2 || gh.calls[0] != "GET repos/o/r/pulls/7/reviews?per_page=100&page=1" {
+	if got, err := approved.Commits(t.Context(), gh, pr); got != nil || err != nil || len(gh.calls) != 2 || gh.calls[0] != "GET repos/o/r/pulls/7/reviews?per_page=100&page=1" {
 		t.Errorf("changes requested on the second page: %q, %v, calls %v", got, err, gh.calls)
 	}
 	gh = &fakeGitHub{reviews: reviews}
-	if got, err := approved.Commit(t.Context(), gh, pr); got != "c1" || err != nil || len(gh.calls) != 2 {
+	if got, err := approved.Commits(t.Context(), gh, pr); !slices.Equal(got, []string{"c1"}) || err != nil || len(gh.calls) != 2 {
 		t.Errorf("a full first page, then an empty one: %q, %v, calls %v", got, err, gh.calls)
 	}
-	if got, err := approved.Commit(t.Context(), &fakeGitHub{fail: true}, pr); got != "" || err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+	if got, err := approved.Commits(t.Context(), &fakeGitHub{fail: true}, pr); got != nil || err == nil || !strings.Contains(err.Error(), "HTTP 404") {
 		t.Errorf("GitHub failing: %q, %v", got, err)
 	}
 }

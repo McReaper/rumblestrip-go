@@ -1,13 +1,14 @@
-// Package approved says which commit of a pull request the owner approved:
-// the one their latest review approves, if it does. Another member's
-// approval counts for nothing, and the owner's later "changes requested"
-// withdraws theirs. CI's review sheet reads it.
+// Package approved says which commits of a pull request the owner
+// approved: those they approved since they last requested changes.
+// Another member's approval counts for nothing. CI's review sheet reads
+// it, and an approved commit's files stay approved through rebases.
 package approved
 
 import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
@@ -38,45 +39,46 @@ type Account struct {
 // WHY: GitHub lists a hundred at a time.
 const perPage = 100
 
-// Commit reads every review of pr through api, and returns the commit the
-// owner's latest review approves; "" when it approves none. An error from
-// GitHub stops here, so it never stands for "not approved".
-func Commit(ctx context.Context, api ghapi.API, pr PullRequest) (string, error) {
+// Commits reads every review of pr through api, and returns the commits
+// the owner approved since they last requested changes (see Approvals).
+// An error from GitHub stops here, so it never stands for "not approved".
+func Commits(ctx context.Context, api ghapi.API, pr PullRequest) ([]string, error) {
 	var all []Review
 	for page := 1; ; page++ {
 		path := fmt.Sprintf("repos/%s/pulls/%d/reviews?per_page=%d&page=%d", pr.Repo, pr.Number, perPage, page)
 		out, err := api.Call(ctx, ghapi.Request{Method: "GET", Path: path})
 		if err != nil {
-			return "", fmt.Errorf("approved: %w", err)
+			return nil, fmt.Errorf("approved: %w", err)
 		}
 		var reviews []Review
 		if err := json.Unmarshal(out, &reviews); err != nil {
-			return "", fmt.Errorf("approved: read %s: %w", path, err)
+			return nil, fmt.Errorf("approved: read %s: %w", path, err)
 		}
 		all = append(all, reviews...)
 		if len(reviews) < perPage {
-			return Latest(pr.Owner, all), nil
+			return Approvals(pr.Owner, all), nil
 		}
 	}
 }
 
-// Latest returns the commit owner's latest review approves, among reviews
-// listed oldest first, as GitHub lists them; "" when it approves none.
-// Logins are compared as GitHub does, whatever their case. As on GitHub, a
-// comment leaves the approval before it standing, and "changes requested"
-// or a dismissal withdraws it.
-func Latest(owner string, reviews []Review) string {
-	commit := ""
+// Approvals returns the commits owner approved since they last requested
+// changes, each once, oldest first, among reviews listed oldest first, as
+// GitHub lists them. Logins are compared as GitHub does, whatever their
+// case. As on GitHub, a comment changes nothing. GitHub rewrites a
+// dismissed review's state in place, so a dismissed approval approves
+// nothing and withdraws nothing.
+func Approvals(owner string, reviews []Review) []string {
+	var commits []string
 	for _, r := range reviews {
 		if r.User == nil || !strings.EqualFold(r.User.Login, owner) {
 			continue
 		}
-		switch r.State {
-		case "APPROVED":
-			commit = r.Commit
-		case "CHANGES_REQUESTED", "DISMISSED":
-			commit = ""
+		switch {
+		case r.State == "CHANGES_REQUESTED":
+			commits = nil
+		case r.State == "APPROVED" && !slices.Contains(commits, r.Commit):
+			commits = append(commits, r.Commit)
 		}
 	}
-	return commit
+	return commits
 }

@@ -1,6 +1,6 @@
 name: rumblestrip-approval
 
-# Re-runs the review sheet's job when a pull request's head is approved,
+# Re-runs the review sheet's job when a pull request is approved,
 # through the caller rumblestrip init writes, rumblestrip-approval.yml in the app. That job
 # posts the owner's approval status the ruleset requires, which counts the
 # owner's review alone. Re-running it, in the pull request's own run,
@@ -28,36 +28,37 @@ jobs:
       actions: write # re-run the review sheet's job
       statuses: read # the owner's approval status
     steps:
-      - name: Re-run the review sheet of the approved commit
+      - name: Re-run the review sheet of the pull request's head
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
-          APPROVED: ${{ github.event.review.commit_id }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
           WORKFLOW: ${{ inputs.workflow }}
         run: |
           set -eu
-          # An approval re-runs nothing once the pull request moved past the
-          # commit approved, or moves while its run finishes: the head's own
-          # run judges it, and re-running an earlier one could cancel that
-          # run, as they share a concurrency group. pull/<number>/head is the
-          # pull request's head, and the token may read statuses, not pull
-          # requests.
+          # The head's sheet, whichever commit was approved: an older one's
+          # files may cover the head's. Once a push moves the pull request on,
+          # before the re-run or while the run finishes, nothing re-runs: the
+          # new head's own run judges it, and re-running an earlier one could
+          # cancel that run, as they share a concurrency group. pull/<number>/head
+          # is the pull request's head, and the token may read statuses, not
+          # pull requests.
           stop_unless_head() {
-            head=$(gh api "repos/$REPO/commits/pull/$PR/head/status" --jq .sha)
-            if [ "$head" != "$APPROVED" ]; then
-              echo "the pull request is at $head now, not at $APPROVED, the commit approved: its own run judges it"
+            now=$(gh api "repos/$REPO/commits/pull/$PR/head/status" --jq .sha)
+            if [ "$now" != "$HEAD" ]; then
+              echo "the pull request is at $now now, not at $HEAD: its own run judges it"
               exit 0
             fi
           }
           stop_unless_head
-          if [ "$(gh api "repos/$REPO/commits/$APPROVED/status" --jq '.statuses[] | select(.context == "Rumblestrip / Owner approval") | .state')" = success ]; then
+          if [ "$(gh api "repos/$REPO/commits/$HEAD/status" --jq '.statuses[] | select(.context == "Rumblestrip / Owner approval") | .state')" = success ]; then
             echo "the owner's approval status is already success: nothing to re-run"
             exit 0
           fi
           # The newest run with a review sheet: an edit that changes neither
           # the title nor the base starts a run whose jobs all skip (#156).
-          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$APPROVED&event=pull_request" \
+          runs=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD&event=pull_request" \
             --jq ".workflow_runs[] | select(.path == \"$WORKFLOW\") | .id")
           job=
           for run in $runs; do
@@ -67,7 +68,7 @@ jobs:
             [ -z "$job" ] || break
           done
           if [ -z "$job" ]; then
-            echo "::error::no run of $WORKFLOW for $APPROVED has a review sheet job"
+            echo "::error::no run of $WORKFLOW for $HEAD has a review sheet job"
             exit 1
           fi
           stop_unless_head
