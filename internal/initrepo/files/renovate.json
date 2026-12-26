@@ -1,9 +1,10 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "The app's updates, the Go modules' and the workflows' pins, each a week after its release, a vulnerability fix at once and alone, a major alone. A module under testdata/ pins what its test needs, so it stays out. Rumblestrip merges the Go modules once their checks pass, and Go's toolchain once the owner approved it. Rumblestrip's pin and the actions' come in one pull request, which the owner merges.",
+  "description": "The app's updates, the Go modules' and the workflows' pins, each a week after its release, a vulnerability fix at once and alone, a major alone. A module under testdata/ pins what its test needs, so it stays out. Rumblestrip merges the Go modules once their checks pass, and Go's toolchain once the owner approved it. Rumblestrip's pin, in the workflows and the Claude Code settings, and the actions' come in one pull request, which the owner merges.",
   "enabledManagers": [
     "gomod",
-    "github-actions"
+    "github-actions",
+    "custom.regex"
   ],
   "ignorePaths": [
     "**/testdata/**"
@@ -63,11 +64,26 @@
       "groupName": "Go toolchain"
     },
     {
-      "description": "Rumblestrip's pin, in every caller, and the actions': a pull request of their own, which the owner merges, since a pin changes what runs with the repository's tokens.",
+      "description": "Rumblestrip's pin, in every caller and in the Claude Code settings, and the actions': a pull request of their own, which the owner merges, since a pin changes what runs with the repository's tokens.",
       "matchManagers": [
-        "github-actions"
+        "github-actions",
+        "custom.regex"
       ],
       "groupName": "Rumblestrip and the actions"
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Rumblestrip's pin in the Claude Code settings: the commit the plugin's marketplace is at, and the release the agent's commits name, since JSON has no comment to hold it.",
+      "managerFilePatterns": [
+        "/^\\.claude/settings\\.json$/"
+      ],
+      "matchStrings": [
+        "\"repo\": \"McReaper/rumblestrip-go\",\\s*\"ref\": \"(?<currentDigest>[0-9a-f]{40})\"[\\s\\S]*?Built-with: Rumblestrip (?<currentValue>v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?) <"
+      ],
+      "depNameTemplate": "McReaper/rumblestrip-go",
+      "datasourceTemplate": "github-tags"
     }
   ]
 }
