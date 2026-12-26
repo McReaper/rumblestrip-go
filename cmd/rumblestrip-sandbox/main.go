@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/registry"
 	"github.com/McReaper/rumblestrip-go/internal/sandbox"
 )
@@ -24,7 +25,11 @@ func main() {
 	published := func(ctx context.Context, tag string) (bool, error) {
 		return ghcr.Published(ctx, "mcreaper/rumblestrip", tag)
 	}
-	r, err := sandbox.Check{API: ghapi.Retrying{API: ghapi.GH{}}, Published: published}.Run(context.Background(), number)
+	at := func(ctx context.Context) (string, error) {
+		out, err := git.Run(ctx, ".", "rev-parse", "HEAD")
+		return strings.TrimSpace(out), err
+	}
+	r, err := sandbox.Check{API: ghapi.Retrying{API: ghapi.GH{}}, Published: published, At: at}.Run(context.Background(), number)
 	for _, p := range r.Problems {
 		r.Seen = append(r.Seen, "FAIL "+p)
 	}
