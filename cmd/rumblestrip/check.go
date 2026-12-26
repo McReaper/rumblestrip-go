@@ -120,4 +120,7 @@ func writeResult(b *strings.Builder, r check.Result) {
 	for _, n := range r.Notes {
 		fmt.Fprintf(b, "  for the owner to approve before merge: %s\n", n)
 	}
+	for _, n := range r.Remarks {
+		fmt.Fprintf(b, "  note: %s\n", n)
+	}
 }

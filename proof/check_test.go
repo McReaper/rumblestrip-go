@@ -120,3 +120,51 @@ func TestCheckSkipsTheGatesTheOwnerTurnedOff(t *testing.T) {
 		t.Errorf("a gate turned off without a reason: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: CI lists a pull request's jobs from its base's gates file, and each
+// job reads that file too: a change that turns a gate off takes effect once
+// merged, and can't skip the gate that would fail it. Locally, the tree's
+// file decides.
+func TestAPullRequestCantTurnOffItsOwnGate(t *testing.T) {
+	dir := changeOf(t, caseNamed(t, "e1-boundaries"))
+	commitFile(t, dir, map[string]string{".rumblestrip/gates.json": `{"off": {"go-arch-lint": "laid out by command, not by module"}}`})
+	pr := []string{"check", "--only", "go-arch-lint", "--base", "base", "--pull-request"}
+	if out, code := runRumblestrip(t, dir, pr...); code != 1 || strings.Contains(out, "turned off by the owner") {
+		t.Errorf("a pull request that turns its own gate off: exit %d, want 1\n%s", code, out)
+	}
+	if out, code := runRumblestrip(t, dir, "check", "--only", "go-arch-lint", "--base", "base"); code != 0 || !strings.Contains(out, "turned off by the owner") {
+		t.Errorf("the same change, checked locally: exit %d, want 0 and the gate off\n%s", code, out)
+	}
+	gitIn(t, dir, "branch", "-f", "base", "HEAD")
+	if out, code := runRumblestrip(t, dir, pr...); code != 0 || !strings.Contains(out, "turned off by the owner") {
+		t.Errorf("a pull request once the change merged: exit %d, want 0 and the gate off\n%s", code, out)
+	}
+}
+
+// WHY: a pull request's own gates file takes effect once merged, so the
+// guard checks it now: a gate it can't name, a reason it lacks or broken
+// JSON fails it. What the base's file holds that this Rumblestrip can't
+// read is skipped with a note, and the gate runs: a typo that merged, or a
+// gate renamed since, never blocks the pull request that fixes it.
+func TestAPullRequestsGatesFileIsCheckedAndTheBasesNeverBlocks(t *testing.T) {
+	dir := changeOf(t, trialCase{name: "no change"})
+	guard := []string{"check", "--only", "guard", "--base", "base", "--pull-request"}
+	for file, want := range map[string]string{
+		`{"off": {"gitleeks": "a typo"}}`: `turns off "gitleeks", which is no gate`,
+		`{"off": {"go-arch-lint": " "}}`:  "turns off go-arch-lint without saying why",
+		`{"off": {`:                       "unexpected end of JSON input",
+	} {
+		commitFile(t, dir, map[string]string{".rumblestrip/gates.json": file})
+		if out, code := runRumblestrip(t, dir, guard...); code != 1 || !strings.Contains(out, ".rumblestrip/gates.json:0: gates: ") || !strings.Contains(out, want) {
+			t.Errorf("a pull request whose gates file is %s: exit %d, want 1 and %q\n%s", file, code, want, out)
+		}
+	}
+	commitFile(t, dir, map[string]string{".rumblestrip/gates.json": `{"off": {"gitleeks": "a typo", "go-arch-lint": "laid out by command"}}`})
+	gitIn(t, dir, "branch", "-f", "base", "HEAD")
+	commitFile(t, dir, map[string]string{".rumblestrip/gates.json": `{"off": {"go-arch-lint": "laid out by command"}}`})
+	out, code := runRumblestrip(t, dir, "check", "--only", "guard,go-arch-lint", "--base", "base", "--pull-request")
+	if code != 0 || !strings.Contains(out, "off  go-arch-lint: turned off by the owner: laid out by command\n") ||
+		!strings.Contains(out, `note: the base's .rumblestrip/gates.json turns off "gitleeks", which is no gate`) {
+		t.Errorf("the pull request that fixes a typo the base holds: exit %d, want 0, the gate off and a note\n%s", code, out)
+	}
+}
