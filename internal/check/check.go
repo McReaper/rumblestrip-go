@@ -185,7 +185,8 @@ func gates(o Options) []gate {
 		gate{Gate{"dependencies", "dependencies", "Dependencies", "go.mod and go.sum are as go mod tidy writes them, and the code calls no function with a known vulnerability."}, dependenciesGate},
 		gate{Gate{"go-test", "go test", "Tests", "Every test passes, but the spec's: Spec runs those."}, testGate},
 		gate{Gate{"spec", "spec", "Spec", "Each built scenario passes, and fails once a value it expects is altered."}, specGate},
-		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no //nolint, no skipped test, no build tag that hides a file."}, guardGate},
+		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no nolint comment, no skipped test, no build tag that hides a file. " +
+			"A pull request changes " + strconv.Itoa(guard.MaxProductionLines) + " lines of code at most, in one module."}, guardGate},
 		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most."}, docsGate})
 	gs = append(gs, fileGates()...)
 	if o.Title != "" {

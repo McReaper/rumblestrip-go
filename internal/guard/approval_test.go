@@ -129,15 +129,18 @@ func TestAModuleInASubdirectoryIsComparedFromTheRepositorysRoot(t *testing.T) {
 	}
 }
 
-func TestOnlyAnApprovedHeadCoversASizeAndBrokenRulesNever(t *testing.T) {
+// WHY: the owner reads the spec, not the code (ADR 9): their approval of a
+// change over the size read nothing, so it covers the size no more than a
+// broken rule.
+func TestNoApprovalCoversTheSizeOrABrokenRule(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{"x.go": "package x\n"})
-	fs := []guard.Finding{{Rule: "size-lines"}, {Rule: "bypass-skip", File: "x.go"}}
+	fs := []guard.Finding{{Rule: "size-lines"}, {Rule: "size-modules"}, {Rule: "bypass-skip", File: "x.go"}}
 	if got := r.covered(fs, guard.Approval{Trees: r.approved()}); len(got) != 0 {
 		t.Errorf("an approved tree covered %v, want none", got)
 	}
-	if diff := cmp.Diff([]string{"size-lines"}, r.covered(fs, guard.Approval{Head: true})); diff != "" {
-		t.Errorf("an approved head (-want +got):\n%s", diff)
+	if got := r.covered(fs, guard.Approval{Head: true}); len(got) != 0 {
+		t.Errorf("an approved head covered %v, want none", got)
 	}
 }
 
