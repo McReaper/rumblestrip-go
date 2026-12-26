@@ -130,17 +130,36 @@ func (c *checker) handsT(call *ast.CallExpr) bool {
 // WHY: a helper of the test's own package shows its body, so the T it gets
 // counts only if that body checks something. A call whose body can't be
 // read here, another package's or a func value's, counts when it gets the
-// T itself: a method of the T, like Run or Log, asserts nothing.
+// T itself: a method of the T, like Run or Log, asserts nothing, unless it
+// runs a function of the package that does.
 func (c *checker) helperChecks(call *ast.CallExpr) bool {
 	fn := typeutil.StaticCallee(c.pass.TypesInfo, call)
-	if fn == nil {
-		return passesT(c.pass, call)
+	if fn == nil || c.decls[fn.Origin()] == nil {
+		return passesT(c.pass, call) || slices.ContainsFunc(call.Args, c.namesAChecker)
+	}
+	return c.bodyChecks(c.decls[fn.Origin()])
+}
+
+// WHY: t.Run("v", testValue) runs a function of the package as a subtest,
+// so its body checks for the test.
+func (c *checker) namesAChecker(arg ast.Expr) bool {
+	var id *ast.Ident
+	switch a := ast.Unparen(arg).(type) {
+	case *ast.Ident:
+		id = a
+	case *ast.SelectorExpr:
+		id = a.Sel
+	}
+	fn, ok := c.pass.TypesInfo.Uses[id].(*types.Func)
+	if !ok {
+		return false
 	}
 	decl, ok := c.decls[fn.Origin()]
-	switch {
-	case !ok:
-		return passesT(c.pass, call)
-	case c.visiting[decl]:
+	return ok && c.bodyChecks(decl)
+}
+
+func (c *checker) bodyChecks(decl *ast.FuncDecl) bool {
+	if c.visiting[decl] {
 		return false
 	}
 	c.visiting[decl] = true
@@ -148,9 +167,15 @@ func (c *checker) helperChecks(call *ast.CallExpr) bool {
 	return c.checksSomething(decl.Body)
 }
 
+// WHY: a failure method is the T's own, or promoted from the T, the TB or
+// testing's common that a fixture embeds: its receiver tells.
 func isFailure(pass *analysis.Pass, call *ast.CallExpr) bool {
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	return ok && isFailureMethod(sel.Sel.Name) && isT(pass.TypesInfo.TypeOf(sel.X))
+	if !ok || !isFailureMethod(sel.Sel.Name) {
+		return false
+	}
+	fn, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func)
+	return ok && fn.Signature().Recv() != nil && isT(fn.Signature().Recv().Type())
 }
 
 func passesT(pass *analysis.Pass, call *ast.CallExpr) bool {
@@ -163,7 +188,7 @@ func passesT(pass *analysis.Pass, call *ast.CallExpr) bool {
 }
 
 // WHY: a T from any package (rapid.T too), and testing's TB, B and F, all
-// fail a test.
+// fail a test, through the methods of testing's common.
 func isT(t types.Type) bool {
 	if p, ok := t.(*types.Pointer); ok {
 		t = p.Elem()
@@ -175,7 +200,7 @@ func isT(t types.Type) bool {
 	switch n.Obj().Name() {
 	case "T":
 		return true
-	case "TB", "B", "F":
+	case "TB", "B", "F", "common":
 		return n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "testing"
 	}
 	return false

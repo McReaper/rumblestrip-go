@@ -168,3 +168,51 @@ func TestOnlyLogs(t *testing.T) { // want `M6: TestOnlyLogs only fails`
 	n, _ := Do()
 	t.Log(n)
 }
+
+type emb struct {
+	*testing.T
+}
+
+func newEmb(t *testing.T) emb {
+	return emb{t}
+}
+
+func (e emb) one() {
+	if n, _ := Do(); n != 1 {
+		e.Errorf("n = %d", n)
+	}
+}
+
+func TestUsesAFixtureThatEmbedsTheT(t *testing.T) {
+	newEmb(t).one()
+}
+
+type embTB struct {
+	testing.TB
+}
+
+func (e embTB) one() {
+	if n, _ := Do(); n != 1 {
+		e.Fatalf("n = %d", n)
+	}
+}
+
+func TestUsesAFixtureThatEmbedsATB(t *testing.T) {
+	embTB{t}.one()
+}
+
+func testValue(t *testing.T) {
+	if n, _ := Do(); n != 1 {
+		t.Error(n)
+	}
+}
+
+func TestRunsANamedSubtest(t *testing.T) {
+	t.Run("value", testValue)
+}
+
+func testNothing(t *testing.T) {}
+
+func TestRunsANamedSubtestThatChecksNothing(t *testing.T) { // want `M6: TestRunsANamedSubtestThatChecksNothing only fails`
+	t.Run("nothing", testNothing)
+}
