@@ -16,11 +16,13 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
-// PullRequest is pull request Number of Repo, owner/name, which Bot opened.
+// PullRequest is pull request Number of Repo, owner/name, which Bot opened,
+// at Head, the commit the run judges.
 type PullRequest struct {
 	Repo   string
 	Number int
 	Bot    string
+	Head   string
 }
 
 // File is a file a pull request changes, as GitHub lists it. Patch is its
@@ -58,19 +60,25 @@ const (
 	maxFiles   = 3000
 )
 
-// Check reads pr's commits and files through api, and says why they are
-// more than its bot's dependency update; "" when they are that alone.
+// Check reads pr's files, then its commits, through api, and says why they
+// are more than its bot's dependency update at pr.Head; "" when they are
+// that alone. GitHub lists the branch as it is now, so the commits read
+// last must end at pr.Head: a branch moved since the run's commit, or while
+// Check read it, is no update.
 func Check(ctx context.Context, api ghapi.API, pr PullRequest) (string, error) {
-	commits, err := list[Commit](ctx, api, pr.path("commits"))
+	files, err := list[File](ctx, api, pr.path("files"))
 	if err != nil {
 		return "", err
 	}
-	files, err := list[File](ctx, api, pr.path("files"))
+	commits, err := list[Commit](ctx, api, pr.path("commits"))
 	if err != nil {
 		return "", err
 	}
 	if len(commits) >= maxCommits || len(files) >= maxFiles {
 		return fmt.Sprintf("GitHub lists only part of its %d commits and %d files", len(commits), len(files)), nil
+	}
+	if n := len(commits); n > 0 && commits[n-1].SHA != pr.Head {
+		return fmt.Sprintf("its branch is at %s now, not at %s, the commit this run judges", commits[n-1].SHA, pr.Head), nil
 	}
 	return Why(pr.Bot, commits, files), nil
 }
@@ -103,6 +111,9 @@ func list[T any](ctx context.Context, api ghapi.API, path string) ([]T, error) {
 // Why says why the commits and files of a pull request bot opened are more
 // than its dependency update; "" when they are that alone.
 func Why(bot string, commits []Commit, files []File) string {
+	if len(commits) == 0 {
+		return "it has no commit"
+	}
 	for _, c := range commits {
 		if !c.by(bot) {
 			return fmt.Sprintf("commit %s isn't %s's, signed", c.SHA, bot)
@@ -154,8 +165,9 @@ func (f File) pinsOnly() string {
 	}
 	var d diff
 	for line := range strings.Lines(f.Patch) {
-		if !d.read(strings.TrimSuffix(line, "\n")) {
-			return fmt.Sprintf("%s: %q changes more than the ref of a pin", f.Name, strings.TrimSuffix(line, "\n"))
+		// WHY: a workflow written on Windows ends its lines with \r\n.
+		if line = strings.TrimRight(line, "\r\n"); !d.read(line) {
+			return fmt.Sprintf("%s: %q changes more than the ref of a pin", f.Name, line)
 		}
 	}
 	if len(d.out) > 0 {

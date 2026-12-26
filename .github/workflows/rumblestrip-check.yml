@@ -41,7 +41,7 @@ on:
         type: string
         default: ""
       updates-bot:
-        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the App a self-hosted Renovate runs as.
+        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the App a self-hosted Renovate runs as. GitHub must sign its commits, as Renovate's platformCommit has it do, or its pull requests run every gate.
         required: false
         type: string
         default: ""
@@ -96,8 +96,9 @@ jobs:
         # else: no agent wrote it, so the gates that judge an agent's work,
         # and the review sheet, stay out of it. Rumblestrip decides, in its
         # image, only on a bot's pull request: every commit must be the
-        # bot's, and every change a go.mod, a go.sum or a pin's ref. A
-        # commit pushed onto the bot's branch runs every gate.
+        # bot's, and every change a go.mod, a go.sum or a pin's ref, at the
+        # commit this run judges. A commit pushed onto the bot's branch runs
+        # every gate.
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -105,6 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           IMAGE: ghcr.io/mcreaper/rumblestrip:sha-${{ steps.rumblestrip.outputs.version }}
         run: |
           set -eu
@@ -117,7 +119,7 @@ jobs:
           fi
           update=false
           if [ "$bot" = true ]; then
-            update=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip update --repo "$REPO" --pr "$PR" --bot "$AUTHOR")
+            update=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip update --repo "$REPO" --pr "$PR" --bot "$AUTHOR" --head "$HEAD_SHA")
           fi
           echo "update=$update" >> "$GITHUB_OUTPUT"
       - name: Which gates judge this change?

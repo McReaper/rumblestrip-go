@@ -67,6 +67,7 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 21},
 		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 21},
 		{"a commit in the bot's name, unsigned", botPR{commits: []map[string]any{unsignedBy(dependabot)}, files: mod}, 21},
+		{"a branch the bot's alone again since the run's commit", botPR{head: "c2", commits: bots, files: mod}, 21},
 	} {
 		c.pr.author = dependabot
 		verdict, _ := updateVerdict(t, c.pr)
@@ -83,11 +84,12 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 const dependabot = "dependabot[bot]"
 
 // WHY: a pull request as GitHub lists it: who opened it, its commits and
-// the files it changes, with their diffs; and the caller's updates bot.
+// the files it changes, with their diffs; the caller's updates bot; and the
+// commit the run judges, c1 unless named.
 type botPR struct {
-	author, updatesBot string
-	commits            []map[string]any
-	files              []map[string]string
+	author, updatesBot, head string
+	commits                  []map[string]any
+	files                    []map[string]string
 }
 
 func commitBy(author, committer string) map[string]any {
@@ -138,15 +140,18 @@ func updateVerdict(t *testing.T, pr botPR) (string, bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if pr.head == "" {
+		pr.head = "c1"
+	}
 	out := filepath.Join(t.TempDir(), "output")
 	step := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
-	stdout, code, log := runStep(t, updateStepFake+step, "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc",
+	stdout, code, log := runStep(t, updateStepFake+step, "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head, "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc",
 		"RUMBLESTRIP="+built(t, "rumblestrip"), "COMMITS="+string(commits), "FILES="+string(files), "GITHUB_OUTPUT="+out)
 	got, err := os.ReadFile(out)
 	if code != 0 || err != nil {
 		t.Fatalf("the step: exit %d, %v\n%s", code, err, stdout)
 	}
-	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip update --repo o/r --pr 1 --bot " + pr.author + "\n"; log != "" && log != want {
+	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip update --repo o/r --pr 1 --bot " + pr.author + " --head " + pr.head + "\n"; log != "" && log != want {
 		t.Errorf("the step ran %q, want %q", log, want)
 	}
 	return strings.TrimSpace(string(got)), log != ""

@@ -6,7 +6,7 @@
 //	rumblestrip mutate [--base origin/main] [--min 0.8]
 //	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval]
 //	rumblestrip spec [--base origin/main] [--json]
-//	rumblestrip update --repo <owner/repo> --pr <number> --bot <login>
+//	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
 //	rumblestrip secrets
 //	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>]
 package main

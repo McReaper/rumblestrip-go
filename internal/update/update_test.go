@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 
@@ -48,6 +49,7 @@ func TestOnlyTheBotsCommitsOnGoModGoSumAndPinsAreAnUpdate(t *testing.T) {
 		{"a script among the workflows", []update.Commit{signed(bot, "web-flow")}, []update.File{{Name: ".github/workflows/notes.sh", Status: "modified", Patch: pinPatch}}, "is neither"},
 		{"an action outside the workflows", []update.Commit{signed(bot, "web-flow")}, []update.File{{Name: ".github/actions/x/action.yml", Status: "modified", Patch: pinPatch}}, "is neither"},
 		{"no file", []update.Commit{signed(bot, "web-flow")}, nil, "it changes no file"},
+		{"no commit", nil, mod, "it has no commit"},
 	} {
 		if got := update.Why(bot, c.commits, c.files); (got == "") != (c.want == "") || !strings.Contains(got, c.want) {
 			t.Errorf("%s: %q, want %q", c.name, got, c.want)
@@ -69,7 +71,8 @@ func TestAWorkflowChangeIsAnUpdateOnlyOnAPinsRef(t *testing.T) {
 		hdr = "@@ -12,3 +12,3 @@\n"
 	)
 	for patch, want := range map[string]string{
-		hdr + old + "+      - uses: actions/checkout@bbbb # v7.1.0\n": "",
+		hdr + old + "+      - uses: actions/checkout@bbbb # v7.1.0\n":                            "",
+		hdr + "-      - uses: actions/checkout@aaaa\r\n+      - uses: actions/checkout@bbbb\r\n": "",
 		hdr + "-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n" +
 			"+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n": "",
 		hdr + old + "-      - uses: actions/cache@cccc\n+      - uses: actions/checkout@bbbb # v7.1.0\n+      - uses: actions/cache@dddd\n":                                "",
@@ -126,19 +129,29 @@ func many(n int, item any) []any {
 	return out
 }
 
-// WHY: Check reads every page of the commits and the files, so a commit or a
-// file past the first hundred counts; past what GitHub lists, the rest may
-// hide anything, so that is no update either.
+// WHY: Check reads every page of the files and the commits, so a file or a
+// commit past the first hundred counts; past what GitHub lists, the rest may
+// hide anything, so that is no update either. The commits read last must
+// end at the commit the run judges.
 func TestCheckReadsEveryPageOfThePullRequest(t *testing.T) {
 	commit := map[string]any{"sha": "c1", "author": map[string]string{"login": bot}, "committer": map[string]string{"login": "web-flow"}, "commit": map[string]any{"verification": map[string]bool{"verified": true}}}
 	mod := map[string]string{"filename": "go.mod", "status": "modified"}
-	pr := update.PullRequest{Repo: "o/r", Number: 7, Bot: bot}
+	pr := update.PullRequest{Repo: "o/r", Number: 7, Bot: bot, Head: "c1"}
+	at := func(sha string) map[string]any {
+		c := maps.Clone(commit)
+		c["sha"] = sha
+		return c
+	}
 	for _, c := range []struct {
 		name           string
 		commits, files []any
 		want           string
 	}{
 		{"one commit on go.mod", []any{commit}, []any{mod}, ""},
+		{"the bot's commits up to the run's", []any{at("c0"), commit}, []any{mod}, ""},
+		{"a branch moved past the run's commit", []any{commit, at("c2")}, []any{mod}, "its branch is at c2 now, not at c1, the commit this run judges"},
+		{"no commit", nil, []any{mod}, "it has no commit"},
+		{"a branch moved back from the run's commit", []any{at("c0")}, []any{mod}, "its branch is at c0 now, not at c1"},
 		{"a Go file on the second page", []any{commit}, append(many(100, mod), map[string]string{"filename": "main.go", "status": "modified"}), "main.go (modified) is neither"},
 		{"as many commits as GitHub lists, but one", many(249, commit), []any{mod}, ""},
 		{"more commits than GitHub lists", many(250, commit), []any{mod}, "GitHub lists only part of its 250 commits"},
@@ -152,12 +165,12 @@ func TestCheckReadsEveryPageOfThePullRequest(t *testing.T) {
 		}
 	}
 	gh := &fakeGitHub{commits: []any{commit}, files: []any{mod}}
-	if _, err := update.Check(t.Context(), gh, pr); err != nil || gh.calls[0] != "GET repos/o/r/pulls/7/commits?per_page=100&page=1" || gh.calls[1] != "GET repos/o/r/pulls/7/files?per_page=100&page=1" {
+	if _, err := update.Check(t.Context(), gh, pr); err != nil || gh.calls[0] != "GET repos/o/r/pulls/7/files?per_page=100&page=1" || gh.calls[1] != "GET repos/o/r/pulls/7/commits?per_page=100&page=1" {
 		t.Errorf("calls %v, %v", gh.calls, err)
 	}
 	gh = &fakeGitHub{commits: []any{commit}, files: many(3000, mod)}
 	if _, err := update.Check(t.Context(), gh, pr); err != nil || len(gh.calls) != 31 {
-		t.Errorf("3,000 files: %d calls, %v; want 1 for the commits and 30 for the files, as GitHub lists no more", len(gh.calls), err)
+		t.Errorf("3,000 files: %d calls, %v; want 30 for the files, as GitHub lists no more, and 1 for the commits", len(gh.calls), err)
 	}
 }
 
