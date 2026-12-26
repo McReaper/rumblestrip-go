@@ -16,7 +16,7 @@ name: rumblestrip-check
 # hold. Check and Merge rewrite the comment's status line as it moves on.
 #
 # Rumblestrip is the commit this workflow runs at, read from the job's OIDC
-# token, so the pin Dependabot moves is the only one. Each gate runs in
+# token, so the pin Renovate moves is the only one. Each gate runs in
 # Rumblestrip's image for that commit, which carries rumblestrip and every
 # tool at the versions its tools.txt pins: a gate's job installs nothing.
 #
@@ -41,7 +41,7 @@ on:
         type: string
         default: ""
       updates-bot:
-        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the App a self-hosted Renovate runs as. GitHub must sign its commits, as Renovate's platformCommit has it do, or its pull requests run every gate.
+        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the updates App rumblestrip-renovate.yml runs Renovate as, which rumblestrip init writes. GitHub must sign its commits, as Renovate's platformCommit has it do, or its pull requests run every gate.
         required: false
         type: string
         default: ""
