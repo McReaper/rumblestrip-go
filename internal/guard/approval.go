@@ -19,7 +19,7 @@ import (
 // root, and its git blob id.
 type Tree map[string]string
 
-// Approval is what a code owner approved on a change: its head, or earlier
+// Approval is what the owner approved on a change: its head, or earlier
 // commits, each id with its files. Dir is the module whose HEAD they are
 // compared with, and Base the branch the change goes into.
 type Approval struct {
