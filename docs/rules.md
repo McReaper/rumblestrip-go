@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof it fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof it fires. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -27,7 +27,7 @@ internal/<m>/internal/domain/      pure: no I/O, no clock, no log
 internal/<m>/internal/<feature>/   a vertical slice: Run(ctx, Args) (Out, error), its tool, its command
 internal/<m>/internal/infra/       I/O adapters
 internal/platform/                 the shared kernel, which knows no module
-pkg/<lib>/                         libraries, pure
+pkg/<lib>/                         libraries
 ```
 
 Go's nested `internal/` makes importing another module's inside a compile error. Each operation has one `Args` struct. Its `json` tags make the MCP arguments and the CLI flags (`template/internal/platform/op`).
@@ -82,7 +82,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
   - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
 - **Nothing reaches past the type system.**
-  - depguard denies `unsafe` and `plugin` everywhere, and `reflect` in the domain.
+  - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
@@ -247,12 +247,12 @@ Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`,
 
 ## M10: testability (blocking)
 
-- depguard's `pure` rule keeps these out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `database/sql`, `log/slog`, `reflect` and randomness.
+- depguard's `pure` rule keeps the standard library's doors out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `syscall`, `database/sql`, `log/slog`, `reflect` and randomness. capslock holds an outside module's for the owner.
 - forbidigo refuses `time.Now`, `time.Sleep` and `os.Getenv` there.
 - gochecknoglobals and gochecknoinits.
 - *Guided:* the template reads its configuration once, at startup.
 
-Proof: `m10-testability`.
+Proof: `m10-testability`, `guard-capability`.
 
 ## M11: robustness (blocking)
 
@@ -349,7 +349,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The guard and the linters close Go's ways around the checks:
+The guard and the linters close them:
 
 - a custom build tag hides a file from every check;
 - Go never builds `_x`, `.x` or `testdata/` directories;

@@ -163,7 +163,7 @@ linters:
               desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: net/textproto
               desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
-            - pkg: os/exec
+            - pkg: syscall
               desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: database/sql
               desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
@@ -268,6 +268,10 @@ linters:
         linters: [tagliatelle]
       # Clock and environment are banned in the domain and pkg/ only.
       - path-except: (^|/)internal/[^/]+/internal/domain/|^pkg/
+        linters: [forbidigo]
+        text: "^use of `(time\\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer)|os\\.(Getenv|LookupEnv|Environ))`"
+      # A test may read the clock and the environment, and wait.
+      - path: _test\.go
         linters: [forbidigo]
         text: "^use of `(time\\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer)|os\\.(Getenv|LookupEnv|Environ))`"
       # Only main exits.
