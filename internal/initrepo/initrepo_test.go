@@ -17,6 +17,7 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 )
 
@@ -141,16 +142,60 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 	}
 }
 
+// WHY: a caller left on its old pin while init moves the others fails the
+// files gate; one that differs by its pin alone holds nothing of the
+// owner's, so init moves it, and keeps one that differs in more.
+func TestWriteMovesACallerThatDiffersByItsPinAloneAndKeepsOneThatDiffersInMore(t *testing.T) {
+	dir := t.TempDir()
+	older, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.1.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := initrepo.Write(dir, older); err != nil {
+		t.Fatal(err)
+	}
+	changed := filepath.Join(dir, ".github", "workflows", "rumblestrip.yml")
+	data, err := os.ReadFile(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(changed, append(data, "# the owner's line\n"...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	newer := files(t)
+	got, err := initrepo.Write(dir, func() []initrepo.File {
+		fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fs
+	}())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}; !slices.Equal(got.Repinned, want) || !slices.Equal(got.Kept, []string{".github/workflows/rumblestrip.yml"}) {
+		t.Errorf("Write moved %v and kept %v, want %v moved and rumblestrip.yml kept", got.Repinned, got.Kept, want)
+	}
+	for _, p := range got.Repinned {
+		if moved, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p))); err != nil || string(moved) != newer[p] {
+			t.Errorf("%s isn't what init writes for the new pin: %v\n%s", p, err, moved)
+		}
+	}
+}
+
 type fakeAPI struct {
 	calls  []string
 	reply  map[string]string
 	refuse string // WHY: GitHub refuses a setting a repository can't have, push protection on a private one
+	gone   bool   // WHY: a secret init deletes may be gone already
 }
 
 func (f *fakeAPI) Call(_ context.Context, r initrepo.Request) ([]byte, error) {
 	f.calls = append(f.calls, r.Method+" "+r.Path)
 	body := string(r.Body)
 	switch {
+	case f.gone && r.Method == "DELETE":
+		return nil, &ghapi.HTTPError{Status: 404, Message: "HTTP 404: Not Found"}
 	case f.refuse != "" && strings.Contains(body, f.refuse):
 		return nil, errors.New("HTTP 422: Secret scanning is not available for this repository")
 	case r.Method != "PATCH":
@@ -223,19 +268,27 @@ func (f *fakeOwner) SetSecret(_ context.Context, s initrepo.Secret) error {
 	return nil
 }
 
-func TestGiveAppStoresTheAppsClientIDAndKeyForActions(t *testing.T) {
-	owner := &fakeOwner{}
-	app := initrepo.InstalledApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
-	app.Installation.Permissions = map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}
-	if _, err := initrepo.GiveApp(t.Context(), owner, app); err != nil {
-		t.Fatal(err)
-	}
-	want := []initrepo.Secret{
-		{Repo: "o/r", Name: "RUMBLESTRIP_APP_CLIENT_ID", For: "actions", Value: []byte("Iv1")},
-		{Repo: "o/r", Name: "RUMBLESTRIP_APP_KEY", For: "actions", Value: []byte("the key")},
-	}
-	if diff := cmp.Diff(want, owner.secrets); diff != "" {
-		t.Errorf("secrets (-want +got):\n%s", diff)
+// WHY: init once copied these secrets for Dependabot too; Renovate's
+// pull requests read Actions' alone, so the copies go, if any.
+func TestGiveAppStoresTheAppsClientIDAndKeyForActionsAlone(t *testing.T) {
+	for _, gone := range []bool{false, true} {
+		owner := &fakeOwner{fakeAPI: fakeAPI{gone: gone}}
+		app := initrepo.InstalledApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
+		app.Installation.Permissions = map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}
+		if _, err := initrepo.GiveApp(t.Context(), owner, app); err != nil {
+			t.Fatalf("Dependabot's copies gone already %t: %v", gone, err)
+		}
+		want := []initrepo.Secret{
+			{Repo: "o/r", Name: "RUMBLESTRIP_APP_CLIENT_ID", For: "actions", Value: []byte("Iv1")},
+			{Repo: "o/r", Name: "RUMBLESTRIP_APP_KEY", For: "actions", Value: []byte("the key")},
+		}
+		if diff := cmp.Diff(want, owner.secrets); diff != "" {
+			t.Errorf("secrets (-want +got):\n%s", diff)
+		}
+		deleted := []string{"DELETE repos/o/r/dependabot/secrets/RUMBLESTRIP_APP_CLIENT_ID", "DELETE repos/o/r/dependabot/secrets/RUMBLESTRIP_APP_KEY"}
+		if diff := cmp.Diff(deleted, owner.calls); diff != "" {
+			t.Errorf("Dependabot's copies (-want +got):\n%s", diff)
+		}
 	}
 }
 

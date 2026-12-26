@@ -1,12 +1,12 @@
 # Setup in detail
 
-`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: run it again after each. You run it; the agent can't undo what it sets. `rumblestrip doctor` says what's left, changing nothing.
+`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: rerun it after each. You run it; the agent can't undo what it sets. `rumblestrip doctor` says what's left, changing nothing.
 
 ## 1. Two GitHub Apps, installed on the repository
 
 **The agent's App**: the one the repository names or your machine keeps, else one init creates in your browser. Yours will do: `--client-id <its Client ID>`. It may write code and pull requests, never the workflows or the repository's settings, so it can't change the rules that judge it. The agent's `gh` acts as it, so you can approve what it opens.
 
-**The updates App**: Renovate runs as it, in all your repositories. Create it in GitHub's Developer settings, without a webhook, able to write contents, pull requests, workflows, issues, checks and commit statuses, and read administration and Dependabot alerts. Put its key where init says.
+**The updates App**: Renovate runs as it, in each repository. Create it in GitHub's Developer settings, without a webhook, able to write contents, pull requests, workflows, issues, checks and commit statuses, and read administration and Dependabot alerts. Give init its Client ID and key file: `--updates-client-id`, `--updates-key`. It keeps no copy: delete the key, or keep it from the agent.
 
 ## 2. The files the repository keeps
 
@@ -14,21 +14,21 @@
 - `renovate.json`: Renovate proposes each update a week after release. Rumblestrip merges the Go modules' once green. You approve and merge each Rumblestrip release.
 - `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval on them.
 - `.claude/settings.json`: turns Rumblestrip's plugin on, refuses what reaches past it (merging, a force push, skipping hooks, editing `.github/`), and names you co-author of the agent's commits.
-- `.rumblestrip/app.json`: the App the agent acts as here, by its Client ID, no secret. It's yours.
+- `.rumblestrip/app.json`: names the agent's App by its Client ID, no secret. It's yours.
 
 ## 3. The rules GitHub enforces
 
 Once Rumblestrip's workflow is on the default branch:
 
 - **The default branch** takes changes only through a pull request, squash-merged. It needs two checks from GitHub Actions: `Pull request / Check`, every check passed, and `Rumblestrip / Owner approval`, your approval of what is yours.
-- **Tags and releases**: only you create or move a tag, and a published release can't change.
+- **Tags**: only you create or move one, and a published release can't change.
 - **A push holding a known secret** is refused, where GitHub offers it: public repositories, or with Secret Protection.
 - **Each App's secrets**, so Rumblestrip merges as the agent's App, and Renovate runs as the updates App.
-- Merged branches are deleted, and a pull request behind its base shows GitHub's Update branch button.
+- Merged branches are deleted, and a branch behind its base can be updated.
 
 ## The agent's machine
 
-The plugin runs the agent's checks in Rumblestrip's image, through Docker, as CI does, and installs the pinned `rumblestrip` through Go. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
+The plugin runs the agent's checks in Rumblestrip's image, through Docker, as CI does. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
 
 ## Harder to undo: managed settings
 

@@ -189,6 +189,9 @@ func initReport(r initrepo.Report) string {
 	for _, p := range r.Same {
 		fmt.Fprintf(&b, "already Rumblestrip's: %s\n", p)
 	}
+	for _, p := range r.Repinned {
+		fmt.Fprintf(&b, "moved to Rumblestrip's pin, its only change: %s\n", p)
+	}
 	for _, p := range r.Kept {
 		fmt.Fprintf(&b, "kept, it differs from Rumblestrip's: %s (delete it and run rumblestrip init again to take Rumblestrip's)\n", p)
 	}
@@ -238,6 +241,7 @@ func runInitGitHub(ctx context.Context, out io.Writer, o initGitHubOptions) erro
 
 type repoApps struct {
 	merge, updates initrepo.InstalledApp
+	updatesKey     string
 }
 
 func githubApps(ctx context.Context, o initGitHubOptions) (repoApps, error) {
@@ -252,7 +256,7 @@ func githubApps(ctx context.Context, o initGitHubOptions) (repoApps, error) {
 		return repoApps{}, err
 	}
 	updates, err := installedUpdatesApp(ctx, o.repo, o.updates)
-	return repoApps{merge, updates}, err
+	return repoApps{merge, updates, o.updates.key}, err
 }
 
 func giveApps(ctx context.Context, lines []string, apps repoApps) ([]string, error) {
@@ -262,6 +266,9 @@ func giveApps(ctx context.Context, lines []string, apps repoApps) ([]string, err
 		return lines, err
 	}
 	more, err = initrepo.GiveUpdatesApp(ctx, initrepo.GH{}, apps.updates)
+	if err == nil {
+		more = append(more, keyReminder(apps.updatesKey))
+	}
 	return append(lines, more...), err
 }
 

@@ -1,6 +1,13 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "The app's updates, each a week after its release, a vulnerability fix at once and alone, a major alone. Rumblestrip merges the Go modules once their checks pass, and Go's toolchain once the owner approved it. Rumblestrip's pin and the actions' come in one pull request, which the owner merges.",
+  "description": "The app's updates, the Go modules' and the workflows' pins, each a week after its release, a vulnerability fix at once and alone, a major alone. A module under testdata/ pins what its test needs, so it stays out. Rumblestrip merges the Go modules once their checks pass, and Go's toolchain once the owner approved it. Rumblestrip's pin and the actions' come in one pull request, which the owner merges.",
+  "enabledManagers": [
+    "gomod",
+    "github-actions"
+  ],
+  "ignorePaths": [
+    "**/testdata/**"
+  ],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "osvVulnerabilityAlerts": true,

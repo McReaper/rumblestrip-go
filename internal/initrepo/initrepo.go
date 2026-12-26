@@ -152,10 +152,11 @@ func render(name string, data any) ([]byte, error) {
 }
 
 // Report says what Write did with each file: written, already there as the
-// rumblestrip writes it, or there with other content, which it keeps; and
-// the files it removed, which Rumblestrip no longer has a repository keep.
+// rumblestrip writes it, there with another pin alone, which it moves to
+// its own, or there with other content, which it keeps; and the files it
+// removed, which Rumblestrip no longer has a repository keep.
 type Report struct {
-	Written, Same, Kept, Removed []string
+	Written, Same, Repinned, Kept, Removed []string
 }
 
 // Write writes each file into the repository at dir, unless it is there,
@@ -163,7 +164,9 @@ type Report struct {
 //
 // WHY: a file the repository already has may hold the owner's own changes
 // (a second code owner): rumblestrip init lists it rather than overwriting it, and
-// the owner decides. Dependabot's file goes: Renovate replaces it, and
+// the owner decides. One that differs by Rumblestrip's pin alone holds
+// none, and a caller left on another pin than the others fails the files
+// gate: init moves it. Dependabot's file goes: Renovate replaces it, and
 // both would propose every update twice.
 func Write(dir string, fs []File) (r Report, err error) {
 	root, err := os.OpenRoot(dir)
@@ -176,7 +179,7 @@ func Write(dir string, fs []File) (r Report, err error) {
 			return r, err
 		}
 	}
-	for _, p := range []string{".github/dependabot.yml"} {
+	for _, p := range []string{".github/dependabot.yml", ".github/dependabot.yaml"} {
 		if err := r.remove(root, p); err != nil {
 			return r, err
 		}
@@ -202,19 +205,26 @@ func (r *Report) write(root *os.Root, f File) error {
 	case err == nil && bytes.Equal(old, f.Content):
 		r.Same = append(r.Same, f.Path)
 		return nil
+	case err == nil && bytes.Equal(anyPin.ReplaceAll(old, nil), anyPin.ReplaceAll(f.Content, nil)):
+		r.Repinned = append(r.Repinned, f.Path)
+		return writeFile(root, f)
 	case err == nil:
 		r.Kept = append(r.Kept, f.Path)
 		return nil
 	case !errors.Is(err, fs.ErrNotExist):
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
+	r.Written = append(r.Written, f.Path)
+	return writeFile(root, f)
+}
+
+func writeFile(root *os.Root, f File) error {
 	if err := root.MkdirAll(path.Dir(f.Path), 0o750); err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
 	if err := root.WriteFile(f.Path, f.Content, 0o600); err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
-	r.Written = append(r.Written, f.Path)
 	return nil
 }
 
@@ -222,6 +232,7 @@ var (
 	pin            = regexp.MustCompile(`rumblestrip-check\.yml@([0-9a-f]{40}) # (\S+)`)
 	ownerLine      = regexp.MustCompile(`(?m)^      owner: (\S+)$`)
 	updatesBotLine = regexp.MustCompile(`(?m)^      updates-bot: (\S+)$`)
+	anyPin         = regexp.MustCompile(`@[0-9a-f]{40}(?: # \S+)?`)
 	botLogin       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\[bot\]$`)
 )
 
@@ -292,9 +303,19 @@ func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
 	if owner == nil {
 		return nil, errors.New("rumblestrip.yml names no owner (owner: <login>, under with:)")
 	}
+	bot, err := UpdatesBot(rumblestripYML)
+	if err != nil {
+		return nil, fmt.Errorf("%w: delete it and run rumblestrip init, which writes it", err)
+	}
+	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
+}
+
+// UpdatesBot returns the login of the bot rumblestripYML, a repository's
+// rumblestrip.yml, names to the merge check as its updates App's.
+func UpdatesBot(rumblestripYML []byte) (string, error) {
 	bot := updatesBotLine.FindSubmatch(rumblestripYML)
 	if bot == nil || !botLogin.Match(bot[1]) {
-		return nil, errors.New("rumblestrip.yml names no updates bot (updates-bot: <slug>[bot], under with:): delete it and run rumblestrip init, which writes it")
+		return "", errors.New("rumblestrip.yml names no updates bot (updates-bot: <slug>[bot], under with:)")
 	}
-	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1]), UpdatesBot: string(bot[1])}, workflowFiles())
+	return string(bot[1]), nil
 }
