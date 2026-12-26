@@ -109,9 +109,12 @@ func TestRenamingTheModuleIsTheOwnersCall(t *testing.T) {
 	nested.Path = "template/go.mod"
 	fs := guard.Check(guard.Diff{Files: []guard.File{rename, nested}})
 	if diff := cmp.Diff([]string{"protected-gomod"}, rules(fs)); diff != "" {
-		t.Fatalf("Check (-want +got):\n%s", diff)
+		t.Errorf("Check (-want +got):\n%s", diff)
 	}
-	if want := "T2: the module line moves to github.com/McReaper/rumblestrip-go: "; !strings.HasPrefix(fs[0].Message, want) {
-		t.Errorf("Message = %q, want it to start with %q", fs[0].Message, want)
+	want := "T2: the module line moves to github.com/McReaper/rumblestrip-go: "
+	for _, f := range fs {
+		if !strings.HasPrefix(f.Message, want) {
+			t.Errorf("Message = %q, want it to start with %q", f.Message, want)
+		}
 	}
 }
