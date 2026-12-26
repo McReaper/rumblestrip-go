@@ -59,7 +59,7 @@ func guardCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
 	cmd.Flags().BoolVar(&o.ci, "ci", false, "the merge check: changes that need approval fail until --approved")
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "a code owner approved the change's latest commit")
-	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits a code owner approved: the protected files they hold unchanged stay approved")
+	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits a code owner approved, each file named by its commit: what they approved stays approved")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	return cmd
 }
@@ -73,7 +73,7 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 	if err != nil {
 		return err
 	}
-	covered, err := guard.Covered(ctx, findings, guard.Approval{Dir: ".", Head: o.approved, Trees: trees})
+	covered, err := guard.Covered(ctx, findings, guard.Approval{Dir: ".", Base: o.base, Head: o.approved, Trees: trees})
 	if err != nil {
 		return err
 	}
