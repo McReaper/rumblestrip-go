@@ -89,11 +89,12 @@ func value(dec *json.Decoder, base int) (span, error) {
 }
 
 func find(ms []member, key string) (span, bool) {
-	i := slices.IndexFunc(ms, func(m member) bool { return m.key == key })
-	if i < 0 {
-		return span{}, false
+	for _, m := range ms {
+		if m.key == key {
+			return m.span, true
+		}
 	}
-	return ms[i].span, true
+	return span{}, false
 }
 
 func spans(ms []member) []span {
@@ -158,12 +159,17 @@ func sameJSON(a, b []byte) bool {
 	return errx == nil && erry == nil && bytes.Equal(cx, cy)
 }
 
-// WHY: the last edit first, so the spans of the others still hold.
+// WHY: the edits in the document's order, each span read from the
+// document as it was.
 func applied(doc []byte, edits []edit) []byte {
-	slices.SortFunc(edits, func(a, b edit) int { return b.start - a.start })
-	out := slices.Clone(doc)
+	slices.SortFunc(edits, func(a, b edit) int { return a.start - b.start })
+	var b strings.Builder
+	at := 0
 	for _, e := range edits {
-		out = slices.Concat(out[:e.start], []byte(e.text), out[e.end:])
+		b.Write(doc[at:e.start])
+		b.WriteString(e.text)
+		at = e.end
 	}
-	return out
+	b.Write(doc[at:])
+	return []byte(b.String())
 }

@@ -211,31 +211,45 @@ func (r *Report) remove(root *os.Root, p string) error {
 
 func (r *Report) write(root *os.Root, f File) error {
 	old, err := root.ReadFile(f.Path)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+	if errors.Is(err, fs.ErrNotExist) {
+		return r.absent(root, f)
+	}
+	if err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
-	there := err == nil
-	switch {
-	case there && bytes.Equal(old, f.Content):
-		r.Same = append(r.Same, f.Path)
-		return nil
-	case r.HeldBy != "" && (isCaller(f.Path) || f.Path == SettingsFile):
+	return r.present(root, f, old)
+}
+
+func (r *Report) absent(root *os.Root, f File) error {
+	if r.HeldBy != "" && isPinned(f.Path) {
 		r.Held = append(r.Held, f.Path)
 		return nil
-	case there && isCaller(f.Path):
-		r.Repinned = append(r.Repinned, f.Path)
-	case there && f.Path == SettingsFile:
-		return r.repin(root, f, old)
-	case there && f.Path == RenovateFile:
-		return r.update(root, f, old)
-	case there:
-		r.Kept = append(r.Kept, f.Path)
-		return nil
-	default:
-		r.Written = append(r.Written, f.Path)
 	}
+	r.Written = append(r.Written, f.Path)
 	return writeFile(root, f)
 }
+
+func (r *Report) present(root *os.Root, f File, old []byte) error {
+	switch {
+	case bytes.Equal(old, f.Content):
+		r.Same = append(r.Same, f.Path)
+	case r.HeldBy != "" && isPinned(f.Path):
+		r.Held = append(r.Held, f.Path)
+	case isCaller(f.Path):
+		r.Repinned = append(r.Repinned, f.Path)
+		return writeFile(root, f)
+	case f.Path == SettingsFile:
+		return r.repin(root, f, old)
+	case f.Path == RenovateFile:
+		return r.update(root, f, old)
+	default:
+		r.Kept = append(r.Kept, f.Path)
+	}
+	return nil
+}
+
+// WHY: the files that pin Rumblestrip move all together, or none.
+func isPinned(p string) bool { return isCaller(p) || p == SettingsFile }
 
 func writeFile(root *os.Root, f File) error {
 	if err := root.MkdirAll(path.Dir(f.Path), 0o750); err != nil {
