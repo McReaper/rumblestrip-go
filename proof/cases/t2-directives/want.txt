@@ -1,6 +1,7 @@
-# T2: unsafe imported (twice), a directive disabled by a space. Nothing here reports the //go:linkname on line 10: rumblestrip guard must.
+# T2: unsafe imported (twice), a plugin loaded, a directive disabled by a space. Nothing here reports the //go:linkname on line 10: rumblestrip guard must.
 golangci/depguard internal/notes/internal/t2case/t2.go:4 import 'unsafe' is not allowed from list 'one\-library\-per\-need': T2/M1
 golangci/depguard internal/notes/internal/t2case/t2.go:5 import 'unsafe' is not allowed from list 'one\-library\-per\-need': T2/M1
 golangci/gocheckcompilerdirectives internal/notes/internal/t2case/t2.go:8 compiler directive contains space: // go:generate
 golangci/staticcheck internal/notes/internal/t2case/t2.go:8 SA9009: ineffectual compiler directive due to extraneous space: "// go
 rumblestrip-vet/comments internal/notes/internal/t2case/t2.go:8 M2: a comment says why, not what
+golangci/depguard internal/notes/internal/t2case/load.go:3 import 'plugin' is not allowed from list 'one\-library\-per\-need': T2: no code loaded at run time

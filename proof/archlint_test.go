@@ -67,6 +67,27 @@ func TestArchitectureJudgesAnAppWithoutEveryPart(t *testing.T) {
 	}
 }
 
+// WHY: a function written once per target system is one function of the
+// program, and a program under another holds wiring of its own: the cap
+// counts each program's functions once.
+func TestArchitectureCountsEachProgramsFunctionsOnce(t *testing.T) {
+	small := map[string]string{
+		"go.mod":                    "module example.com/small\n\ngo 1.26.0\n",
+		"cmd/small/main.go":         "package main\n\nfunc main() { a(); b(); c(); d(); stop() }\n\nfunc a() {}\n\nfunc b() {}\n\nfunc c() {}\n\nfunc d() {}\n",
+		"cmd/small/stop_linux.go":   "package main\n\nfunc stop() {}\n",
+		"cmd/small/stop_windows.go": "package main\n\nfunc stop() {}\n",
+		"cmd/small/tool/main.go":    "package main\n\nfunc main() { a() }\n\nfunc a() {}\n",
+	}
+	if r := archGate(t, smallApp(t, small)); r.Failed() {
+		t.Errorf("six functions, one of them per system, fail the layout: %v", r.Findings)
+	}
+	small["cmd/small/more.go"] = "package main\n\nfunc e() {}\n"
+	r := archGate(t, smallApp(t, small))
+	if len(r.Findings) != 1 || !strings.HasPrefix(r.Findings[0], "cmd/small/more.go:3: cmd-functions: E7: package main in cmd/small declares 7 functions, more than 6") {
+		t.Errorf("a seventh function: %v, want its cmd-functions alone, on it", r.Findings)
+	}
+}
+
 func smallApp(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()

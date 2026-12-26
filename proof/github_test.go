@@ -51,7 +51,7 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 	}
 	for file, want := range map[string]string{
 		"sweep.row":        "Sweep\tNo code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain.\n",
-		"go-arch-lint.row": "Architecture\tEach module reaches the others through their contract only.\n",
+		"go-arch-lint.row": "Architecture\tEach module reaches the others through their contract only, and each program only wires them together.\n",
 	} {
 		if got := readFile(t, filepath.Join(summaryDir, file)); got != want {
 			t.Errorf("%s = %q, want %q", file, got, want)
