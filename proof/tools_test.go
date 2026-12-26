@@ -3,6 +3,7 @@ package proof_test
 import (
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -142,7 +143,8 @@ func gateFindings(t *testing.T, dir string, gates []string) []string {
 }
 
 // WHY: a gate's finding says where first: a file and its line, and the
-// column some tools add.
+// column some tools add. golangci-lint and deadcode name the file with the
+// system's separator; a case names it with slashes.
 var findingAt = regexp.MustCompile(`^(.*?):(\d+)(?::\d+)?: (.*)$`)
 
 func located(t *testing.T, line string) (finding, string, bool) {
@@ -151,7 +153,7 @@ func located(t *testing.T, line string) (finding, string, bool) {
 	if m == nil {
 		return finding{}, "", false
 	}
-	return finding{file: m[1], line: atoi(t, m[2])}, m[3], true
+	return finding{file: filepath.ToSlash(m[1]), line: atoi(t, m[2])}, m[3], true
 }
 
 // WHY: a finding no reader understands is one no case can want: it fails
