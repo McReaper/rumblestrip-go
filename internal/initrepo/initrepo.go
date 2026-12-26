@@ -65,7 +65,7 @@ func Files(o Options) ([]File, error) {
 	}
 	out, err := renderAll(o, append(workflowFiles(),
 		file{".github/CODEOWNERS", "CODEOWNERS"},
-		file{"renovate.json", "renovate.json"},
+		file{RenovateFile, "renovate.json"},
 		file{SettingsFile, "settings.json"},
 	))
 	if err != nil || o.ClientID == "" {
@@ -154,13 +154,14 @@ func render(name string, data any) ([]byte, error) {
 
 // Report says what Write did with each file: written, already there as the
 // rumblestrip writes it, there with an older pin, which it moves to its
-// own, or there with other content, which it keeps; the callers and the
-// settings it leaves as they are, or doesn't write, and why; and the files
-// it removed, which Rumblestrip no longer has a repository keep.
+// own, there without what Rumblestrip needs in it, which it adds, or there
+// with other content, which it keeps; the callers and the settings it
+// leaves as they are, or doesn't write, and why; and the files it removed,
+// which Rumblestrip no longer has a repository keep.
 type Report struct {
-	Written, Same, Repinned, Kept, Removed []string
-	Held                                   []string
-	HeldBy                                 string
+	Written, Same, Repinned, Updated, Kept, Removed []string
+	Held                                            []string
+	HeldBy                                          string
 }
 
 // Write writes each file into the repository at dir, unless it is there,
@@ -225,6 +226,8 @@ func (r *Report) write(root *os.Root, f File) error {
 		r.Repinned = append(r.Repinned, f.Path)
 	case there && f.Path == SettingsFile:
 		return r.repin(root, f, old)
+	case there && f.Path == RenovateFile:
+		return r.update(root, f, old)
 	case there:
 		r.Kept = append(r.Kept, f.Path)
 		return nil

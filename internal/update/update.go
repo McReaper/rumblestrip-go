@@ -192,10 +192,11 @@ func samePin(was, is string) bool {
 
 // WHY: Rumblestrip's pin in the Claude Code settings, as rumblestrip init
 // writes it: the commit the plugin's marketplace is at, and the release
-// the agent's commits name, which Renovate moves it by.
+// the agent's commits name, which Renovate moves it by. A release is a
+// version alone, so no setting passes for one.
 var (
 	pluginRef = regexp.MustCompile(`"repo": "McReaper/rumblestrip-go", "ref": "[0-9a-f]{40}"`)
-	builtWith = regexp.MustCompile(`Built-with: Rumblestrip v\S+ <`)
+	builtWith = regexp.MustCompile(`Built-with: Rumblestrip v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)? <`)
 )
 
 // WHY: each pin the line takes out must come back in its place, at

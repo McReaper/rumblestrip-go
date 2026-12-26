@@ -130,7 +130,8 @@ func image(ctx context.Context, r Repository) Line {
 
 // WHY: the plugin's hooks, rules and skills are Rumblestrip's at the
 // commit the settings name: another than the workflows' tells the agent of
-// checks its version lacks, or misses some it has.
+// checks its version lacks, or misses some it has. Renovate must move it
+// with them, or the next release leaves it behind.
 func plugin(r Repository) Line {
 	settings, err := files.ReadIn(r.Dir, initrepo.SettingsFile)
 	if err != nil {
@@ -145,7 +146,13 @@ func plugin(r Repository) Line {
 	if why := initrepo.PluginWhy(settings, v); why != "" {
 		return Line{false, "the plugin: " + initrepo.SettingsFile + ": " + why}
 	}
-	return Line{true, "the plugin: " + initrepo.SettingsFile + " turns it on at " + v.Tag + ", the workflows' pin"}
+	// WHY: without renovate.json, the updates' line says so.
+	if config, err := files.ReadIn(r.Dir, initrepo.RenovateFile); err == nil {
+		if why := initrepo.RenovateWhy(config); why != "" {
+			return Line{false, "the plugin: " + initrepo.RenovateFile + ": " + why}
+		}
+	}
+	return Line{true, "the plugin: " + initrepo.SettingsFile + " turns it on at " + v.Tag + ", the workflows' pin, and Renovate moves it with them"}
 }
 
 func (r Repository) get(ctx context.Context, path string, out any) error {

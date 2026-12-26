@@ -36,11 +36,15 @@ func settings(commit, release string) string {
 func whole(t *testing.T) (fakeGitHub, string) {
 	t.Helper()
 	dir := t.TempDir()
+	renovate, err := os.ReadFile("../initrepo/files/renovate.json")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for name, content := range map[string]string{
 		".rumblestrip/app.json":                      `{"client_id": "Iv23abc"}`,
 		".github/workflows/rumblestrip.yml":          "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n      updates-bot: octo-updates[bot]\n",
 		".github/workflows/rumblestrip-renovate.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v1.0.0\n",
-		"renovate.json":                              "{}\n",
+		"renovate.json":                              string(renovate),
 		".claude/settings.json":                      settings(commit, "v1.0.0"),
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
@@ -156,6 +160,10 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 		"no .claude/settings.json, so Claude Code doesn't turn Rumblestrip's plugin on: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
 			t.Helper()
 			remove(t, filepath.Join(dir, ".claude/settings.json"))
+		},
+		"renovate.json: it doesn't move the plugin's pin in .claude/settings.json with the workflows' pins: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			write(t, filepath.Join(dir, "renovate.json"), `{"packageRules": [{"matchManagers": ["github-actions"], "groupName": "pins"}]}`)
 		},
 		"it pins the plugin at v0.9.0 (abababa), and the workflows Rumblestrip at v1.0.0 (0123456): run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
 			t.Helper()

@@ -26,8 +26,9 @@ func stepOutput(t *testing.T, script string, env ...string) (string, int) {
 
 // WHY: a bot's dependency update has no agent's work to judge, so only what
 // shows the update works runs on it: the tests, which build the code, the
-// spec and the dependencies. Rumblestrip asks GitHub only about a bot's
-// pull request.
+// spec, the dependencies, and Rumblestrip's files, which a move of
+// Rumblestrip's pin leaves out of step if Renovate misses one. Rumblestrip
+// asks GitHub only about a bot's pull request.
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	update := botPR{files: []map[string]string{changed("go.mod", ""), changed("go.sum", "")}}
 	for login, want := range map[string]string{
@@ -44,7 +45,7 @@ func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	if got, _ := updateVerdict(t, update); got != "update=false" {
 		t.Errorf("an App no caller names as its updates bot: %q", got)
 	}
-	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec"}) {
+	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec", "rumblestrip-files"}) {
 		t.Errorf("a bot's update runs %v", got)
 	}
 }
@@ -56,13 +57,15 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 	bots := []map[string]any{commitBy(dependabot, "web-flow")}
 	mod := []map[string]string{changed("go.mod", ""), changed("template/go.sum", "")}
 	pin := "@@ -3,3 +3,3 @@ jobs:\n   pr:\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n"
+	settingsPin := "@@ -5,1 +5,1 @@\n-" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("a", 40) + `" },` + "\n+" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("b", 40) + `" },` + "\n"
 	for _, c := range []struct {
 		name  string
 		pr    botPR
 		gates int
 	}{
-		{"go.mod and go.sum", botPR{commits: bots, files: mod}, 3},
-		{"Rumblestrip's pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin)}}, 3},
+		{"go.mod and go.sum", botPR{commits: bots, files: mod}, 4},
+		{"Rumblestrip's pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin)}}, 4},
+		{"Rumblestrip's pin, in the workflows and the settings", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin), changed(".claude/settings.json", settingsPin)}}, 4},
 		{"a Go file", botPR{commits: bots, files: append(mod, changed("internal/notes/notes.go", ""))}, 21},
 		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 21},
 		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 21},

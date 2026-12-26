@@ -80,7 +80,7 @@
         "/^\\.claude/settings\\.json$/"
       ],
       "matchStrings": [
-        "\"repo\": \"McReaper/rumblestrip-go\",\\s*\"ref\": \"(?<currentDigest>[0-9a-f]{40})\"[\\s\\S]*?Built-with: Rumblestrip (?<currentValue>v\\S+) <"
+        "\"repo\": \"McReaper/rumblestrip-go\",\\s*\"ref\": \"(?<currentDigest>[0-9a-f]{40})\"[\\s\\S]*?Built-with: Rumblestrip (?<currentValue>v\\d+\\.\\d+\\.\\d+(?:-[0-9A-Za-z.-]+)?) <"
       ],
       "depNameTemplate": "McReaper/rumblestrip-go",
       "datasourceTemplate": "github-tags"

@@ -160,7 +160,8 @@ func gitleaksGate(ctx context.Context, o Options) Result {
 // needs them otherwise, the app hears it from its own check. Its settings
 // are the owner's too, so only the plugin's pin in them must be the
 // workflows': the plugin's hooks and rules would otherwise be another
-// Rumblestrip's.
+// Rumblestrip's. Its renovate.json must move that pin with the
+// workflows', or the next release leaves it behind.
 func filesGate(_ context.Context, o Options) Result {
 	current, err := os.ReadFile(filepath.Join(o.Dir, ".github", "workflows", "rumblestrip.yml"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -181,7 +182,11 @@ func filesGate(_ context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	return found(append(lines, settings...))
+	renovate, err := renovateMoves(o.Dir)
+	if err != nil {
+		return failed(err)
+	}
+	return found(slices.Concat(lines, settings, renovate))
 }
 
 func differing(dir string, want []initrepo.File) ([]string, error) {
@@ -215,6 +220,21 @@ func pluginPinned(dir string, rumblestripYML []byte) ([]string, error) {
 	}
 	if why := initrepo.PluginWhy(settings, v); why != "" {
 		return []string{at + why}, nil
+	}
+	return nil, nil
+}
+
+// WHY: without renovate.json, Renovate moves nothing; doctor says so.
+func renovateMoves(dir string) ([]string, error) {
+	config, err := files.ReadIn(dir, initrepo.RenovateFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	if why := initrepo.RenovateWhy(config); why != "" {
+		return []string{initrepo.RenovateFile + ":1: rumblestrip-files: T2: " + why}, nil
 	}
 	return nil, nil
 }
