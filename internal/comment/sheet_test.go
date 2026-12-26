@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/go-cmp/cmp"
 
@@ -115,6 +116,42 @@ func TestAFailedLabelOrStatusStopsThePost(t *testing.T) {
 		gh := &sheetGitHub{status: map[string]int{takeOff: 404, c.key: c.status}}
 		if err := on(gh).PostSheet(t.Context(), sheetOf(c.approval, c.approval == review.NothingToApprove)); err == nil {
 			t.Errorf("%s: GitHub's %d passed: %q", name, c.status, gh.writes)
+		}
+	}
+}
+
+// WHY: the fake fails each call in fail once with GitHub's 503, then
+// answers as next does.
+type flaky struct {
+	next ghapi.API
+	fail map[string]bool
+}
+
+func (f flaky) Call(ctx context.Context, r ghapi.Request) ([]byte, error) {
+	if key := r.Method + " " + r.Path; f.fail[key] {
+		f.fail[key] = false
+		return nil, fmt.Errorf("gh api: %w", &ghapi.HTTPError{Status: 503, Message: "(HTTP 503)"})
+	}
+	return f.next.Call(ctx, r)
+}
+
+// WHY: GitHub answers 5xx now and then. Taking the label off, updating
+// it, putting it on and posting the status each do twice what they do
+// once: GitHub's 5xx on them is tried again rather than failing the job.
+func TestAWriteThatMaySendTwiceIsTriedAgainOnA5xx(t *testing.T) {
+	for approval, keys := range map[review.State][]string{
+		review.Approved: {takeOff, "POST repos/o/r/statuses/h1"},
+		review.Waiting:  {"PATCH repos/o/r/labels/human-review", "POST repos/o/r/issues/7/labels"},
+	} {
+		gh := &sheetGitHub{status: map[string]int{takeOff: 404, "POST repos/o/r/labels": 422}}
+		fail := map[string]bool{}
+		for _, k := range keys {
+			fail[k] = true
+		}
+		retrying := ghapi.Retrying{API: flaky{next: gh, fail: fail}, Pause: func(context.Context, time.Duration) error { return nil }}
+		err := on(retrying).PostSheet(t.Context(), sheetOf(approval, false))
+		if last := gh.writes[len(gh.writes)-1]; err != nil || !strings.HasPrefix(last, "POST repos/o/r/statuses/h1 ") {
+			t.Errorf("%s, a 503 on %v: %v; the last write %q, want the status", approval, keys, err, last)
 		}
 	}
 }

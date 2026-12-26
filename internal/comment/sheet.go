@@ -78,17 +78,19 @@ func (c Comment) label(ctx context.Context, labels map[string]bool) error {
 }
 
 // WHY: the label is created, or updated when the repository has it, as gh
-// label create --force does, before the pull request takes it.
+// label create --force does, before the pull request takes it. Each write
+// but the creation does twice what it does once, so GitHub's 5xx is tried
+// again.
 func (c Comment) putOn(ctx context.Context, name string) error {
 	label := map[string]string{"name": name, "color": "FBCA04", "description": "Waiting for the owner's approval: Rumblestrip's comment says what to read"}
 	err := c.send(ctx, ghapi.Request{Method: http.MethodPost, Path: fmt.Sprintf("repos/%s/labels", c.Repo)}, label)
 	if status(err) == http.StatusUnprocessableEntity {
-		err = c.send(ctx, ghapi.Request{Method: http.MethodPatch, Path: fmt.Sprintf("repos/%s/labels/%s", c.Repo, url.PathEscape(name))}, label)
+		err = c.send(ctx, ghapi.Request{Method: http.MethodPatch, Path: fmt.Sprintf("repos/%s/labels/%s", c.Repo, url.PathEscape(name)), Repeat: ghapi.Again}, label)
 	}
 	if err != nil {
 		return err
 	}
-	return c.send(ctx, ghapi.Request{Method: http.MethodPost, Path: fmt.Sprintf("repos/%s/issues/%d/labels", c.Repo, c.Number)}, map[string][]string{"labels": {name}})
+	return c.send(ctx, ghapi.Request{Method: http.MethodPost, Path: fmt.Sprintf("repos/%s/issues/%d/labels", c.Repo, c.Number), Repeat: ghapi.Again}, map[string][]string{"labels": {name}})
 }
 
 // WHY: a write sends its fields as JSON.
@@ -103,9 +105,10 @@ func (c Comment) send(ctx context.Context, r ghapi.Request, fields any) error {
 }
 
 // WHY: a label the pull request doesn't carry is off already: GitHub's
-// 404 says so. Any other answer is a failure.
+// 404 says so. A 5xx is tried again, as taking it off twice does no harm;
+// any other answer is a failure.
 func (c Comment) takeOff(ctx context.Context, name string) error {
-	_, err := c.API.Call(ctx, ghapi.Request{Method: http.MethodDelete, Path: fmt.Sprintf("repos/%s/issues/%d/labels/%s", c.Repo, c.Number, url.PathEscape(name))})
+	_, err := c.API.Call(ctx, ghapi.Request{Method: http.MethodDelete, Path: fmt.Sprintf("repos/%s/issues/%d/labels/%s", c.Repo, c.Number, url.PathEscape(name)), Repeat: ghapi.Again})
 	if status(err) == http.StatusNotFound {
 		return nil
 	}
@@ -120,7 +123,8 @@ func status(err error) int {
 }
 
 // WHY: the ruleset waits on the status while it is pending, and the owner
-// reads its description in the checks list.
+// reads its description in the checks list. Posted twice, it reads the
+// same, so GitHub's 5xx is tried again.
 func (c Comment) status(ctx context.Context, s Sheet, link string) error {
 	state, description := "success", "Nothing to approve"
 	switch s.Approval {
@@ -131,7 +135,7 @@ func (c Comment) status(ctx context.Context, s Sheet, link string) error {
 	case review.NothingToApprove:
 	}
 	fields := map[string]string{"state": state, "context": approvalContext, "description": description, "target_url": link}
-	if err := c.send(ctx, ghapi.Request{Method: http.MethodPost, Path: fmt.Sprintf("repos/%s/statuses/%s", c.Repo, s.Head)}, fields); err != nil {
+	if err := c.send(ctx, ghapi.Request{Method: http.MethodPost, Path: fmt.Sprintf("repos/%s/statuses/%s", c.Repo, s.Head), Repeat: ghapi.Again}, fields); err != nil {
 		return fmt.Errorf("comment: the owner's approval status: %w", err)
 	}
 	return nil

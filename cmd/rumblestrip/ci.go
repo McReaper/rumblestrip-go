@@ -81,8 +81,9 @@ func pullRequestFlags(cmd *cobra.Command, repo *string, number *int) {
 	cmd.Flags().IntVar(number, "pr", 0, "the pull request's number")
 }
 
-// WHY: CI's commands act on what their flags name: one left out, or
-// empty, is the caller's mistake, said before any call to GitHub.
+// WHY: CI's commands act on what their flags name: one left out, empty,
+// or a number left at zero is the caller's mistake, said before any call
+// to GitHub. A branch named 0 is a name.
 func required(cmd *cobra.Command, names ...string) *cobra.Command {
 	cmd.PreRunE = func(cmd *cobra.Command, _ []string) error {
 		if missing := unnamed(cmd, names); len(missing) > 0 {
@@ -96,7 +97,7 @@ func required(cmd *cobra.Command, names ...string) *cobra.Command {
 func unnamed(cmd *cobra.Command, names []string) []string {
 	var missing []string
 	for _, n := range names {
-		if f := cmd.Flags().Lookup(n); f == nil || f.Value.String() == "" || f.Value.String() == "0" {
+		if f := cmd.Flags().Lookup(n); f == nil || f.Value.String() == "" || (f.Value.String() == "0" && strings.HasPrefix(f.Value.Type(), "int")) {
 			missing = append(missing, "--"+n)
 		}
 	}
@@ -174,7 +175,7 @@ func ciVerdictCommand(out io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := required(leaf("verdict", "Say whether every gate of a pull request's run passed and what comes next: the comment's status line, the run's summary, and the exit code", func(cmd *cobra.Command) error {
 		return runCIVerdict(cmd, out, o)
-	}), "repo", "pr", "run", "step-summary")
+	}), "repo", "pr", "run", "needs", "step-summary")
 	f := cmd.Flags()
 	pullRequestFlags(cmd, &o.run.Repo, &o.run.Number)
 	f.Int64Var(&o.run.ID, "run", 0, "the run's ID")

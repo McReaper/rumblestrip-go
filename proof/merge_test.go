@@ -173,6 +173,15 @@ func TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow(t *testing.T) {
 	}
 }
 
+// WHY: CI's commands refuse a flag they need left empty, or a number left
+// at zero, before any call to GitHub; a branch named 0 is a name.
+func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
+	out, code := runRumblestrip(t, t.TempDir(), "ci", "stack", "--repo", "o/r", "--pr", "0", "--base", "0", "--head", "", "--step-summary", "s.md")
+	if code != 1 || !strings.Contains(out, "rumblestrip ci stack: name --pr, --head\n") {
+		t.Errorf("exit %d, want it to name --pr and --head alone:\n%s", code, out)
+	}
+}
+
 // WHY: after a merge by the workflow's own token GitHub deletes no branch,
 // and moves a stack's next pull request onto the default branch without
 // rebasing it or running its check: the merge job merges as an App, and

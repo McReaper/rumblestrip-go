@@ -75,6 +75,18 @@ func TestRetryingTriesAgainAGetOrAPutOnly(t *testing.T) {
 	}
 }
 
+// WHY: a write that does twice what it does once, taking a label off say,
+// is tried again whatever its method.
+func TestRetryingTriesAgainAWriteThatMayBeSentTwice(t *testing.T) {
+	for _, method := range []string{"POST", "PATCH", "DELETE"} {
+		f := &failing{status: 503}
+		_, err := ghapi.Retrying{API: f, Pause: noPause}.Call(t.Context(), ghapi.Request{Method: method, Path: "x", Repeat: ghapi.Again})
+		if e, ok := errors.AsType[*ghapi.HTTPError](err); !ok || e.Status != 503 || f.calls != 3 {
+			t.Errorf("%s: %v after %d calls, want GitHub's 503 after 3", method, err, f.calls)
+		}
+	}
+}
+
 func TestRetryingTriesAgainA5xxOnly(t *testing.T) {
 	f := &failing{status: 404}
 	if _, err := (ghapi.Retrying{API: f, Pause: noPause}).Call(t.Context(), ghapi.Request{Method: "GET", Path: "x"}); err == nil || f.calls != 1 {

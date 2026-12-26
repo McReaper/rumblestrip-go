@@ -99,11 +99,12 @@ func sandboxAnswers(t *testing.T) map[string][]string {
 type world struct {
 	github      *fakeGitHub
 	unpublished bool
+	at          string
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	return &world{github: &fakeGitHub{answers: sandboxAnswers(t)}}
+	return &world{github: &fakeGitHub{answers: sandboxAnswers(t)}, at: candidate}
 }
 
 func (w *world) set(key, answer string) { w.github.answers[key] = []string{answer} }
@@ -114,6 +115,7 @@ func (w *world) check() sandbox.Check {
 		Published: func(_ context.Context, tag string) (bool, error) {
 			return !w.unpublished && tag == "sha-"+candidate, nil
 		},
+		At: func(context.Context) (string, error) { return w.at, nil },
 	}
 }
 
@@ -219,6 +221,8 @@ func TestTheJudgeRefusesAPullRequestItCantJudge(t *testing.T) {
 	}{
 		"off main": {func(w *world) { w.set("GET "+homeAPI+"compare/main..."+candidate, `{"status": "ahead"}`) }, "b8809c7 isn't on main (GitHub says it is ahead of it), and ci.yml publishes Rumblestrip's image for main's commits alone: push it and merge it first"},
 		"no image": {func(w *world) { w.unpublished = true }, "ghcr.io/mcreaper/rumblestrip:sha-" + candidate + " isn't published yet"},
+		// WHY: the judge plans the gates from its own code, the clone's.
+		"a clone at another commit": {func(w *world) { w.at = current }, "this clone is at a60e478, not at b8809c7, the candidate: run git checkout " + candidate + " here, then this again"},
 		"a downgrade": {func(w *world) {
 			w.set("GET "+homeAPI+"compare/"+candidate+"..."+current, `{"status": "ahead"}`)
 		}, "b8809c7 is no newer than a60e478, which the sandbox's main pins"},
