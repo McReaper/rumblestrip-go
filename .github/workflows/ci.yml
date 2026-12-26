@@ -66,8 +66,11 @@ jobs:
           docker exec --env BASE ci sh -euc '
             go build -o /tmp/rumblestrip ./cmd/rumblestrip
             /tmp/rumblestrip check --base "origin/$BASE" --pull-request'
+      # go test stops a package after 10 minutes unless told. The proof runs
+      # every tool on every case, some once per target system, and takes
+      # about that long.
       - name: Prove every rule on the trial
-        run: docker exec ci go test -race -count=1 ./...
+        run: docker exec ci go test -race -count=1 -timeout 20m ./...
       - name: Show that the race detector's proof ran
         run: |
           docker exec ci go test -race -count=1 -run '^TestRaceDetectorReportsEveryCase$' -v ./proof/ | grep -- '--- PASS: TestRaceDetectorReportsEveryCase'
