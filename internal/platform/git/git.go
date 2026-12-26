@@ -5,9 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
 // ErrOptionLikeRef is returned for a ref git would read as an option.
@@ -15,16 +16,14 @@ var ErrOptionLikeRef = errors.New("a ref may not start with '-'")
 
 // Run runs git with args in dir and returns its standard output.
 func Run(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		return "", fmt.Errorf("git %s: %w: %s", strings.Join(args, " "), err, strings.TrimSpace(string(exit.Stderr)))
-	}
+	out, err := run.Command(ctx, dir, append([]string{"git"}, args...)...)
 	if err != nil {
 		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
 	}
-	return string(out), nil
+	if out.Code != 0 {
+		return "", fmt.Errorf("git %s: exit status %d: %s", strings.Join(args, " "), out.Code, strings.TrimSpace(string(out.Stderr)))
+	}
+	return string(out.Stdout), nil
 }
 
 // Diff runs git diff with args in dir and returns its standard output,
