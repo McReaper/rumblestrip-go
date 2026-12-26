@@ -62,3 +62,39 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		t.Errorf("a commit with a staged token: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: an edit is judged where it writes, not where its path points: from
+// a subdirectory, through a symlink, into git's own directory, whose hooks
+// and settings could silence the checks, or as NotebookEdit names it.
+func TestThePreToolHookJudgesAnEditWhereItWrites(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".git/hooks", ".github", "sub"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(".github", filepath.Join(dir, "gh")); err != nil {
+		t.Fatal(err)
+	}
+	sub := filepath.Join(dir, "sub")
+	for _, c := range []struct {
+		tool, cwd, key, file string
+		code                 int
+	}{
+		{"Write", sub, "file_path", "../.github/x", 2},
+		{"Write", dir, "file_path", "gh/x", 2},
+		{"Edit", dir, "file_path", ".git/config", 2},
+		{"Write", sub, "file_path", filepath.Join(dir, ".git", "hooks", "pre-commit"), 2},
+		{"NotebookEdit", dir, "notebook_path", ".github/x.ipynb", 2},
+		{"Write", sub, "file_path", ".github/x", 0},
+		{"NotebookEdit", dir, "notebook_path", "notes.ipynb", 0},
+	} {
+		data, err := json.Marshal(map[string]any{"tool_name": c.tool, "cwd": c.cwd, "tool_input": map[string]string{c.key: c.file}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, code := hookRun(t, string(data), "pre-tool"); code != c.code {
+			t.Errorf("%s of %s from %s: exit %d, want %d\n%s", c.tool, c.file, c.cwd, code, c.code, out)
+		}
+	}
+}
