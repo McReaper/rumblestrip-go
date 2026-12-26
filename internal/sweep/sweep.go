@@ -19,6 +19,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
 // Finding is one rule the module breaks.
@@ -64,7 +65,7 @@ func load(dir, goos string) loaded {
 		Mode:  packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
 		Dir:   dir,
 		Tests: true,
-		Env:   append(os.Environ(), "GOOS="+goos),
+		Env:   append(os.Environ(), run.NoWorkspace, "GOOS="+goos),
 	}
 	pkgs, err := packages.Load(cfg, "./...")
 	if err != nil {

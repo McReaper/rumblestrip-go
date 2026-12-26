@@ -22,10 +22,10 @@ type Output struct {
 }
 
 // Cmd is a command to run: where, the variables it adds to the caller's
-// environment, its argv, and what it reads on its standard input, if
-// anything. Attached writes its output to Stdout and Stderr. Timeout is
-// how long it may run: its tool's Deadline when zero, and as long as the
-// caller lets it when NoDeadline.
+// environment and NoWorkspace, its argv, and what it reads on its standard
+// input, if anything. Attached writes its output to Stdout and Stderr.
+// Timeout is how long it may run: its tool's Deadline when zero, and as
+// long as the caller lets it when NoDeadline.
 type Cmd struct {
 	Dir     string
 	Env     []string
@@ -86,6 +86,14 @@ func analyses() []string {
 	return []string{"capslock", "deadcode", "gitleaks", "golangci-lint", "govulncheck", "nilaway"}
 }
 
+// NoWorkspace is the variable every tool runs with, and every Go package
+// loader Rumblestrip calls: it turns any go.work off.
+//
+// WHY: a go.work can replace what the module builds and move its go,
+// toolchain and godebug lines, and go install, as people install the
+// program, reads go.mod alone. Each check judges the module go.mod makes.
+const NoWorkspace = "GOWORK=off"
+
 // Command runs argv in dir with the caller's environment (see Run).
 func Command(ctx context.Context, dir string, argv ...string) (Output, error) {
 	return Run(ctx, Cmd{Dir: dir, Argv: argv})
@@ -128,7 +136,7 @@ func bounded(ctx context.Context, c Cmd) (context.Context, context.CancelFunc) {
 func command(ctx context.Context, c Cmd) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(cmd.Environ(), c.Env...)
+	cmd.Env = append(append(cmd.Environ(), NoWorkspace), c.Env...)
 	cmd.Stdin = c.Stdin
 	cmd.WaitDelay = 10 * time.Second
 	return cmd

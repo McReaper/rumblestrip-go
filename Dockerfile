@@ -122,9 +122,11 @@ COPY --from=bintools /out/ /usr/local/bin/
 COPY --from=build /out/rumblestrip /usr/local/bin/rumblestrip
 # The image runs as whichever user owns the repository it's given (CI's
 # runner, the developer on Linux), so Go's caches and HOME take any user, and
-# git trusts a repository whatever its owner.
+# git trusts a repository whatever its owner. No go command in it reads a
+# go.work: the checks judge the module go.mod makes.
 ENV PATH=/usr/local/go/bin:/go/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin \
     GOPATH=/go \
+    GOWORK=off \
     GOCACHE=/go/cache/go-build \
     GOLANGCI_LINT_CACHE=/go/cache/golangci-lint \
     HOME=/home/rumblestrip \
