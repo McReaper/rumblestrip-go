@@ -98,11 +98,13 @@ func TestAWorkflowChangeIsAnUpdateOnlyOnAPinsRef(t *testing.T) {
 
 // WHY: Renovate moves Rumblestrip's pin in the Claude Code settings with
 // the callers': the commit of the plugin's marketplace, and the release the
-// agent's commits name. Anything else there, another marketplace's ref, a
-// pin taken out and not put back, a deny rule, is more.
+// agent's commits name. Anything else there, another marketplace's ref,
+// even from the same repository, a ref the diff shows outside Rumblestrip's
+// entry, a pin taken out and not put back, a deny rule, is more.
 func TestASettingsChangeIsAnUpdateOnlyOnRumblestripsPin(t *testing.T) {
 	const (
-		hdr     = "@@ -2,7 +2,7 @@\n"
+		hdr     = "@@ -2,7 +2,7 @@\n" + `     "rumblestrip-go": {` + "\n"
+		mirror  = "@@ -2,7 +2,7 @@\n" + `     "mirror": {` + "\n"
 		ref     = `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "%s" },` + "\n"
 		trailer = `    "commit": "Co-authored-by: octo <1+octo@users.noreply.github.com>\nBuilt-with: Rumblestrip %s <https://github.com/McReaper/rumblestrip-go>",` + "\n"
 	)
@@ -115,7 +117,9 @@ func TestASettingsChangeIsAnUpdateOnlyOnRumblestripsPin(t *testing.T) {
 		hdr + "-" + fmt.Sprintf(ref, a) + "+" + fmt.Sprintf(ref, "main"):                                                                                                                          "changes more",
 		hdr + "-" + fmt.Sprintf(trailer, "v0.3.0") + "+" + strings.Replace(fmt.Sprintf(trailer, "v0.4.0"), "Rumblestrip v0.4.0 <", "Rumblestrip <", 1):                                            "changes more",
 		hdr + "-" + `      "Bash(git push -f *)",` + "\n" + "+" + `      "Bash(git push -f main)",` + "\n":                                                                                        "changes more",
-		hdr + "-" + fmt.Sprintf(ref, a): "goes with nothing",
+		hdr + "-" + fmt.Sprintf(ref, a):                                        "goes with nothing",
+		mirror + "-" + fmt.Sprintf(ref, a) + "+" + fmt.Sprintf(ref, b):         "changes more",
+		"@@ -5,1 +5,1 @@\n-" + fmt.Sprintf(ref, a) + "+" + fmt.Sprintf(ref, b): "changes more",
 	} {
 		files := []update.File{{Name: ".claude/settings.json", Status: "modified", Patch: patch}}
 		got := update.Why(bot, []update.Commit{signed(bot, "web-flow")}, files)

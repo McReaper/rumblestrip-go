@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"regexp"
 	"slices"
 )
 
@@ -54,6 +55,9 @@ func withSettingsManager(config []byte) ([]byte, bool) {
 // WHY: Renovate moves the settings' pin only with the manager there, as
 // init writes it, enabled, and grouped with the workflows' pins.
 func renovateEdits(config []byte) ([]edit, error) {
+	if !json.Valid(config) {
+		return nil, errShape
+	}
 	top, err := members(config, whole(config))
 	if err != nil {
 		return nil, err
@@ -229,3 +233,30 @@ func (d doc) strings(s span) (stringList, error) {
 
 // WHY: quoted, as JSON writes the string.
 func (l stringList) has(quoted string) bool { return slices.Contains(l.values, quoted) }
+
+// WHY: the pin counts only as Renovate reads it, with init's manager of
+// the settings, once and once only.
+func renovatePin(settings []byte) (Version, error) {
+	m, err := settingsManager()
+	if err != nil {
+		return Version{}, err
+	}
+	var fields map[string]json.RawMessage
+	var match []string
+	if err := json.Unmarshal(m.raw(), &fields); err != nil || json.Unmarshal(fields["matchStrings"], &match) != nil || len(match) != 1 {
+		return Version{}, errShape
+	}
+	re, err := regexp.Compile(match[0])
+	if err != nil {
+		return Version{}, err
+	}
+	found := re.FindAllSubmatch(settings, -1)
+	if len(found) != 1 {
+		return Version{}, errShape
+	}
+	digest, value := re.SubexpIndex("currentDigest"), re.SubexpIndex("currentValue")
+	if digest < 0 || value < 0 {
+		return Version{}, errShape
+	}
+	return Version{Tag: string(found[0][value]), Commit: string(found[0][digest])}, nil
+}

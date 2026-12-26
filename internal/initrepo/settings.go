@@ -97,7 +97,39 @@ func PluginWhy(settings []byte, v Version) string {
 	case got != v:
 		return fmt.Sprintf("it pins the plugin at %s (%.7s), and the workflows Rumblestrip at %s (%.7s): run rumblestrip init, which moves it to theirs", got.Tag, got.Commit, v.Tag, v.Commit)
 	}
+	return renovateReads(settings, v)
+}
+
+// WHY: Renovate and the merge check read the pin in the text, as init lays
+// out the marketplace entry, and before the commit attribution: settings
+// that pin the plugin for Claude Code otherwise, nothing moves.
+func renovateReads(settings []byte, v Version) string {
+	written, err := render("settings.json", templateData{Version: v, Owner: "owner", OwnerEmail: "owner@example.com"})
+	if err != nil {
+		return err.Error()
+	}
+	have, ok := marketplaceEntry(settings)
+	ours, oursOK := marketplaceEntry(written)
+	if !ok || !oursOK || string(settings[have.start:have.end]) != reindented(written[ours.start:ours.end], lineIndent(written, ours.start), lineIndent(settings, have.start)) {
+		return "its marketplace entry isn't laid out as init writes it, so Renovate can't move the pin: run rumblestrip init, which writes it again"
+	}
+	if pin, err := renovatePin(settings); err != nil || pin != v {
+		return "Renovate can't read the pin, which it reads only with the marketplaces before the attribution: put extraKnownMarketplaces before attribution"
+	}
 	return ""
+}
+
+func marketplaceEntry(settings []byte) (span, bool) {
+	top, err := members(settings, whole(settings))
+	s, ok := find(top, "extraKnownMarketplaces")
+	if err != nil || !ok {
+		return span{}, false
+	}
+	ms, err := members(settings, s)
+	if err != nil {
+		return span{}, false
+	}
+	return find(ms, "rumblestrip-go")
 }
 
 // WHY: init moves the pin forward only, so settings pinned at a later
@@ -151,6 +183,9 @@ func pinOf(settings []byte) Version {
 
 // WHY: settings that aren't a JSON object init can't edit.
 func settingsEdits(old, next []byte) ([]edit, bool) {
+	if !json.Valid(old) {
+		return nil, false
+	}
 	o, err := members(old, whole(old))
 	n, nerr := members(next, whole(next))
 	if err != nil || nerr != nil {
@@ -233,14 +268,9 @@ func memberText(key string, from []byte, s span) func(indent string) string {
 	}
 }
 
-// WHY: Rumblestrip's marketplace entry is init's whole, whatever order or
-// fields the repository's has.
-func replaced(cur []byte, want string) string {
-	if sameJSON(cur, []byte(want)) {
-		return string(cur)
-	}
-	return want
-}
+// WHY: Rumblestrip's marketplace entry is init's whole, as init lays it
+// out, which Renovate and the merge check read.
+func replaced(_ []byte, want string) string { return want }
 
 // WHY: the commit attribution is the owner's but for its trailer, which
 // names the release: init moves it, or adds it where it's gone.

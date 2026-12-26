@@ -57,7 +57,7 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 	bots := []map[string]any{commitBy(dependabot, "web-flow")}
 	mod := []map[string]string{changed("go.mod", ""), changed("template/go.sum", "")}
 	pin := "@@ -3,3 +3,3 @@ jobs:\n   pr:\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n"
-	settingsPin := "@@ -5,1 +5,1 @@\n-" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("a", 40) + `" },` + "\n+" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("b", 40) + `" },` + "\n"
+	settingsPin := "@@ -4,2 +4,2 @@\n" + `     "rumblestrip-go": {` + "\n-" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("a", 40) + `" },` + "\n+" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("b", 40) + `" },` + "\n"
 	for _, c := range []struct {
 		name  string
 		pr    botPR

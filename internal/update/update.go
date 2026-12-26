@@ -164,7 +164,7 @@ func (f File) why() string {
 	return fmt.Sprintf("%s (%s) is neither a module's go.mod or go.sum, a workflow, nor the Claude Code settings", f.Name, f.Status)
 }
 
-func (f File) pinsOnly(same func(was, is string) bool) string {
+func (f File) pinsOnly(same func(after, was, is string) bool) string {
 	if f.Patch == "" {
 		return f.Name + ": GitHub gives no diff of it"
 	}
@@ -176,7 +176,7 @@ func (f File) pinsOnly(same func(was, is string) bool) string {
 		}
 	}
 	if len(d.out) > 0 {
-		return fmt.Sprintf("%s: %q goes with nothing in its place", f.Name, d.out[0])
+		return fmt.Sprintf("%s: %q goes with nothing in its place", f.Name, d.out[0].line)
 	}
 	return ""
 }
@@ -185,7 +185,7 @@ func (f File) pinsOnly(same func(was, is string) bool) string {
 // its ref, then the version the ref is, as a comment.
 var pin = regexp.MustCompile(`^(\s*(?:- +)?uses: +)([^@\s]+)@[^\s#]+(?: +#.*)?$`)
 
-func samePin(was, is string) bool {
+func samePin(_, was, is string) bool {
 	w, i := pin.FindStringSubmatch(was), pin.FindStringSubmatch(is)
 	return w != nil && i != nil && w[1] == i[1] && w[2] == i[2]
 }
@@ -197,11 +197,17 @@ func samePin(was, is string) bool {
 var (
 	pluginRef = regexp.MustCompile(`"repo": "McReaper/rumblestrip-go", "ref": "[0-9a-f]{40}"`)
 	builtWith = regexp.MustCompile(`Built-with: Rumblestrip v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)? <`)
+	entryKey  = regexp.MustCompile(`^\s*"rumblestrip-go": \{$`)
 )
 
 // WHY: each pin the line takes out must come back in its place, at
 // another ref: a NUL, which no line of a diff GitHub gives holds, marks it.
-func samePluginPin(was, is string) bool {
+// A ref moves only in Rumblestrip's own marketplace entry, the line after
+// its key, not in another marketplace from the same repository.
+func samePluginPin(after, was, is string) bool {
+	if pluginRef.MatchString(was) && !entryKey.MatchString(after) {
+		return false
+	}
 	return strings.Contains(unpinned(was), "\x00") && unpinned(was) == unpinned(is)
 }
 
@@ -211,22 +217,31 @@ func unpinned(line string) string {
 
 // WHY: in a diff, the lines a change takes out come before those it puts
 // in their place. A pin's update takes out a pin and puts back the same
-// one at another ref, right after: any other line is more than that.
+// one at another ref, right after: any other line is more than that. Each
+// line taken out keeps the line of the file it came after.
 type diff struct {
-	out  []string
-	same func(was, is string) bool
+	out  []taken
+	last string
+	same func(after, was, is string) bool
 }
+
+type taken struct{ line, after string }
 
 func (d *diff) read(line string) bool {
 	switch {
 	case strings.HasPrefix(line, "-"):
-		d.out = append(d.out, line[1:])
+		d.out = append(d.out, taken{line[1:], d.last})
+		d.last = line[1:]
 		return true
 	case strings.HasPrefix(line, "+"):
 		return d.putBack(line[1:])
 	case strings.HasPrefix(line, `\`):
 		// WHY: "\ No newline at end of file" says nothing of the change.
 		return true
+	case strings.HasPrefix(line, "@@"):
+		d.last = ""
+	default:
+		d.last = strings.TrimPrefix(line, " ")
 	}
 	return len(d.out) == 0
 }
@@ -237,5 +252,5 @@ func (d *diff) putBack(line string) bool {
 	}
 	was := d.out[0]
 	d.out = d.out[1:]
-	return d.same(was, line)
+	return d.same(was.after, was.line, line)
 }
