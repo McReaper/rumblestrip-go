@@ -1,0 +1,14 @@
+# M3 and M6: a second library for a need, each one depguard denies: errors, loggers, randomness, the MCP and CLI
+# libraries, and in a test, testify and both gomocks. go.mod requires them all: an import go can't find fails the
+# type check, and depguard never runs.
+!isolated
+golangci/depguard internal/notes/internal/m3libs/libs.go:4 import 'math/rand' is not allowed from list 'one\-library\-per\-need': M3: use math/rand/v2
+golangci/depguard internal/notes/internal/m3libs/libs.go:6 import 'github\.com/mark3labs/mcp\-go/mcp' is not allowed from list 'one\-library\-per\-need': M3: the MCP library is
+golangci/depguard internal/notes/internal/m3libs/libs.go:7 import 'github\.com/pkg/errors' is not allowed from list 'one\-library\-per\-need': M3: use the standard errors package
+golangci/depguard internal/notes/internal/m3libs/libs.go:8 import 'github\.com/rs/zerolog' is not allowed from list 'one\-library\-per\-need': M3/M7: log through log/slog
+golangci/depguard internal/notes/internal/m3libs/libs.go:9 import 'github\.com/sirupsen/logrus' is not allowed from list 'one\-library\-per\-need': M3/M7: log through log/slog
+golangci/depguard internal/notes/internal/m3libs/libs.go:10 import 'github\.com/urfave/cli/v3' is not allowed from list 'one\-library\-per\-need': M3: the CLI library is
+golangci/depguard internal/notes/internal/m3libs/libs.go:11 import 'go\.uber\.org/zap' is not allowed from list 'one\-library\-per\-need': M3/M7: log through log/slog
+golangci/depguard internal/notes/internal/m3libs/libs_test.go:4 import 'github\.com/golang/mock/gomock' is not allowed from list 'one\-library\-per\-need': M6/E6: no mocks
+golangci/depguard internal/notes/internal/m3libs/libs_test.go:5 import 'github\.com/stretchr/testify/assert' is not allowed from list 'one\-library\-per\-need': M3/M6: compare with
+golangci/depguard internal/notes/internal/m3libs/libs_test.go:6 import 'go\.uber\.org/mock/gomock' is not allowed from list 'one\-library\-per\-need': M6/E6: no mocks
