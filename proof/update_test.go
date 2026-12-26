@@ -303,42 +303,55 @@ func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 // WHY: a bot's dependency update gets Rumblestrip's comment and labels
 // only when something of the owner's waits, or waited, so the owner reads
 // what they approve: a pin in .github/, a new power. One that changes
-// nothing of theirs merges without a word.
+// nothing of theirs merges without a word. The step runs the rumblestrip
+// built here on a change whose review is as the case says, and posts the
+// owner's approval status the ruleset requires, pending while they have
+// something to approve.
 func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *testing.T) {
-	sheet := stepRun(t, checkWorkflow, "Post the review sheet and the owner's approval status")
-	fake := `rumblestrip() {
-  echo "rumblestrip $*" >> "$LOG"
-  case "$*" in
-  *--approval*) echo "$STATE" ;;
-  *--labels*) echo "+human-review" ;;
-  *comment*) echo "https://x/c" ;;
-  *) echo "the sheet" ;;
-  esac
-}
-`
+	none, theirs := sheetApp(t, trialCase{name: "no change"}), sheetApp(t, caseNamed(t, "t2-review-sheet"))
 	for _, c := range []struct {
-		update, state, before, status string
-		comments                      bool
+		app, update, approved, before, status string
+		comments                              bool
 	}{
-		{"true", "none", "", "success", false},
-		{"true", "none", "yes", "success", true},
-		{"true", "waiting", "", "pending", true},
-		{"true", "approved", "yes", "success", true},
-		{"false", "waiting", "", "pending", true},
+		{none, "true", "false", "", "success", false},
+		{none, "true", "false", "yes", "success", true},
+		{theirs, "true", "false", "", "pending", true},
+		{theirs, "true", "true", "yes", "success", true},
+		{none, "false", "false", "", "success", true},
 	} {
 		comments := []map[string]any{{"id": 41, "user": map[string]string{"login": "octo"}, "body": "Looks right to me."}}
 		if c.before != "" {
 			comments = append(comments, map[string]any{"id": 42, "user": map[string]string{"login": "github-actions[bot]"}, "body": "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n✅ Every check passes."})
 		}
 		gh := fakeGitHub(t,
-			route{"GET repos/o/r/issues/7/comments?per_page=100", []string{jsonOf(t, comments)}},
+			route{"GET repos/o/r/issues/7/comments?*", []string{jsonOf(t, comments)}},
+			route{"POST repos/o/r/issues/7/comments", []string{`{"id": 43, "html_url": "https://x/c43"}`}},
+			route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
+			route{"POST repos/o/r/labels", []string{`{"name": "human-review"}`}},
+			route{"POST repos/o/r/issues/7/labels", []string{`[{"name": "human-review"}]`}},
+			route{"DELETE repos/o/r/issues/7/labels/human-review", []string{httpError(404, "Label does not exist")}},
 			route{"POST repos/o/r/statuses/abc", []string{`{"state": "success", "context": "Rumblestrip / Owner approval"}`}},
 		)
 		out := filepath.Join(t.TempDir(), "output")
-		_, code, log := runStep(t, sheet.with(fake, gh), "UPDATE="+c.update, "STATE="+c.state, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED=false", "GITHUB_OUTPUT="+out)
-		commented := strings.Contains(log, "rumblestrip comment")
-		if status := gh.field(t, "state"); code != 0 || commented != c.comments || status != c.status || readFile(t, out) != "approval="+c.state+"\n" {
-			t.Errorf("update %s, approval %s, commented before %q: exit %d, commented %v, want %v; status %s, want %s:\n%s", c.update, c.state, c.before, code, commented, c.comments, status, c.status, log)
+		stdout, code, log := runStep(t, stepRun(t, checkWorkflow, "Post the review sheet and the owner's approval status").with(sheetFake, gh),
+			"APP="+c.app, "RUMBLESTRIP="+built(t, "rumblestrip"), "UPDATE="+c.update, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED="+c.approved, "GITHUB_OUTPUT="+out)
+		commented := strings.Contains(log, " repos/o/r/issues/7/comments ") || strings.Contains(log, " repos/o/r/issues/comments/42 ")
+		if status := gh.field(t, "state"); code != 0 || commented != c.comments || status != c.status || gh.field(t, "context") != approvalStatus || !strings.HasPrefix(readFile(t, out), "approval=") {
+			t.Errorf("%s, update %s, approved %s, commented before %q: exit %d, commented %v, want %v; status %s, want %s:\n%s\n%s", filepath.Base(c.app), c.update, c.approved, c.before, code, commented, c.comments, status, c.status, stdout, log)
 		}
 	}
+}
+
+// WHY: the review sheet's job runs rumblestrip in the checkout of the
+// pull request: here, the app at $APP.
+const sheetFake = `rumblestrip() { (cd "$APP" && "$RUMBLESTRIP" "$@"); }
+`
+
+// WHY: the checkout of a pull request that makes c's change, whose base is
+// origin/main, as actions/checkout leaves it.
+func sheetApp(t *testing.T, c trialCase) string {
+	t.Helper()
+	dir := changeOf(t, c)
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "base")
+	return dir
 }
