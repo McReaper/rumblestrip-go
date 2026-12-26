@@ -136,8 +136,8 @@ const (
 // another member's approval counts for nothing, and the owner's "changes
 // requested" withdraws theirs. Each approved commit's files stay approved,
 // an older head's included, but only an approval of the head approves the
-// head. A tree GitHub no longer gives approves nothing, and the step goes
-// on. The owner's login is matched whatever its case. The reviews and
+// head. A tree GitHub no longer gives, its 404, approves nothing, and the
+// step goes on. The owner's login is matched whatever its case. The reviews and
 // trees are GitHub's, recorded on the sandbox's pull request #49, then cut
 // down.
 func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
@@ -177,6 +177,23 @@ func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
 	}
 	if !strings.Contains(log, "::notice::GitHub gives no tree of approved commit "+sandboxLost+": what it approved holds no longer") {
 		t.Errorf("the step doesn't say the lost commit's files approve nothing:\n%s", log)
+	}
+}
+
+// WHY: only GitHub's 404 says a tree is gone. A tree GitHub fails to give
+// otherwise stops the step: the job never posts the owner's approval as
+// withdrawn because a call failed.
+func TestAFailedTreeStopsTheApprovalStep(t *testing.T) {
+	gh := fakeGitHub(t,
+		route{"GET repos/o/r/pulls/7/reviews?*", []string{readFile(t, filepath.Join("testdata", "approval", "reviews-owner-approves-head.json"))}},
+		route{"GET repos/o/r/git/trees/*", []string{httpError(403, "Resource not accessible by integration")}},
+	)
+	step := stepRun(t, checkWorkflow, "Which commits has the owner approved?")
+	out := filepath.Join(t.TempDir(), "output")
+	stdout, code, _ := runStep(t, step.with(approvalStepFake, gh), "PR=7", "HEAD="+sandboxHead, "OWNER=mcreaper",
+		"RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "Resource not accessible by integration (HTTP 403)") {
+		t.Errorf("exit %d, output written %v; want the step to stop, with GitHub's words:\n%s", code, err == nil, stdout)
 	}
 }
 
