@@ -16,7 +16,10 @@ func archGate(ctx context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	lines := make([]string, 0, len(r.Imports)+len(r.Outside))
+	lines, err := wiringFindings(o.Dir)
+	if err != nil {
+		return failed(err)
+	}
 	for _, i := range r.Imports {
 		lines = append(lines, fmt.Sprintf("%s:%d: %s", i.File, i.Line, importRule(i)))
 	}

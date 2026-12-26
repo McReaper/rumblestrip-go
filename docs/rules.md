@@ -2,7 +2,7 @@
 
 Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof: a tool upgrade that drops a rule fails.
 
-There are three levels:
+Three levels:
 
 - **Blocking:** a failure stops CI.
 - **Partial:** CI checks part of the criterion, and the rest is guided.
@@ -271,22 +271,22 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - `pkg/` imports only `pkg/` from the app;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
-  - every package sits in the layout.
-- `AGENTS.md` says where code goes, and a template test fails on any path it names that doesn't exist.
+  - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
+- `AGENTS.md` says where code goes. A template test checks each path it names exists.
 
-Proof: `e1-boundaries`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e7-wiring`. Left to review: where a new feature goes.
 
 ## E3: additive extension (guided)
 
 The template's reference slices, `add` and `list`, show where a feature goes. Left to review: changes to shared code.
 
-An app's copy of the template drifts from Rumblestrip's. A platform change reaches an app by hand.
+An app's copy of the template drifts: a platform change reaches it by hand.
 
 ## E4: an explicit domain model (partial)
 
-- `rumblestrip-vet typedid`: no id of a bare string or integer in the domain.
-- `rumblestrip-vet domainconv`: a domain type is built by its Parse function, never converted outside the domain.
-- Each module has a glossary, and a template test checks it.
+- `rumblestrip-vet typedid`: no domain id of a bare string or integer, except a Parse function's input.
+- `rumblestrip-vet domainconv`: outside the domain, a domain type comes from its Parse function, not a conversion, literal, concatenation or generic call.
+- A template test checks module glossaries.
 
 Proof: `e4-typed-ids`.
 
@@ -349,7 +349,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The checks close Go's ways around them:
+The checks close them:
 
 - a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
@@ -362,13 +362,13 @@ The checks close Go's ways around them:
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.
 - **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
-- **A unit test weakened along with its code:** mutation only sees the lines the change adds.
+- **A unit test weakened with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
 
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
-- Every message is written for the agent: the rule, why it exists, and the fix.
+- Every message tells the agent the rule, why it exists, and the fix.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).
