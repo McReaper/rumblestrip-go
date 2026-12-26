@@ -82,20 +82,22 @@ func TestRumblestripsSizeLeavesOutItsCasesTemplateAndModules(t *testing.T) {
 	}
 }
 
-// WHY: the owner reads the spec, not the code (ADR 9), so the size is the
-// agent's to fix, approved or not. Only CI knows a pull request's own
-// base: locally, a branch holds the branches below it in its stack.
-func TestTheSizeBlocksAPullRequestApprovedOrNotAndWaitsForCI(t *testing.T) {
+// WHY: the owner reads the spec, not the code (ADR 9), so the size is
+// never theirs to approve. Only CI knows a pull request's own base:
+// locally, a branch holds the branches below it in its stack.
+func TestTheSizeBlocksOnlyAPullRequestJudgedAgainstItsOwnBase(t *testing.T) {
 	all := guard.Check(guard.Diff{Files: []guard.File{added("internal/notes/notes.go", 401)}})
-	covered, err := guard.Covered(t.Context(), all, guard.Approval{Dir: ".", Head: true})
-	if err != nil {
-		t.Fatal(err)
+	if diff := cmp.Diff([]string{"size-lines"}, rules(all)); diff != "" {
+		t.Fatalf("Check (-want +got):\n%s", diff)
 	}
-	if got := guard.Blocking(all, false, nil); len(got) != 0 {
+	if all[0].NeedsApproval() {
+		t.Error("the size waits for the owner")
+	}
+	if got := guard.Blocking(all, false); len(got) != 0 {
 		t.Errorf("locally: %v blocks", rules(got))
 	}
-	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Blocking(all, true, covered))); diff != "" {
-		t.Errorf("in CI, approved (-want +got):\n%s", diff)
+	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Blocking(all, true))); diff != "" {
+		t.Errorf("a pull request (-want +got):\n%s", diff)
 	}
 }
 

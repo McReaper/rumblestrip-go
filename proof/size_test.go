@@ -8,16 +8,23 @@ import (
 	"testing"
 )
 
+// WHY: CI runs the Guard gate against the pull request's own base.
+func pullRequestGuard(t *testing.T, dir string) (string, int) {
+	t.Helper()
+	return runRumblestrip(t, dir, "check", "--only", "guard", "--base", "base", "--pull-request")
+}
+
 // WHY: the owner reads the spec, not the code (ADR 9), so their approval
-// of a change over the size read nothing: the agent splits it into a
-// stack. Only CI knows a pull request's own base: locally, a branch holds
-// the branches below it in its stack, so its commits and its check go on.
+// of a change over the size would read nothing: the size is never theirs,
+// and the agent splits the change into a stack. Only CI knows a pull
+// request's own base: locally, a branch holds the branches below it in
+// its stack, so its commits and its check go on.
 func TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack(t *testing.T) {
 	big := changeOf(t, caseNamed(t, "guard-size"))
-	if out, code := guardRun(t, big, "--ci", "--approved"); code != 1 || !strings.Contains(out, "Blocking: fix these") {
-		t.Errorf("the merge check, approved: exit %d\n%s", code, out)
+	if out, code := guardRun(t, big); code != 0 || !strings.Contains(out, "Blocking: fix these") || strings.Contains(out, "Needs the owner's approval") {
+		t.Errorf("locally, the size is the agent's, not the owner's: exit %d\n%s", code, out)
 	}
-	out, code := runRumblestrip(t, big, "check", "--only", "guard", "--base", "base", "--pull-request")
+	out, code := pullRequestGuard(t, big)
 	if code != 1 || !strings.Contains(out, "FAIL guard\n") || !strings.Contains(out, ":0: size-lines: T3: this change touches 408 production lines, the limit is 400: split it") {
 		t.Errorf("a pull request: exit %d\n%s", code, out)
 	}
@@ -32,8 +39,8 @@ func TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack(t *testing.
 
 // WHY: Rumblestrip is laid out by command, not by module, and its cases
 // and template are apps it judges: its own size is its own code's lines,
-// in no module. The base's go.mod names it. Approved, the change's other
-// findings wait for no one: the renamed trial builds no more.
+// in no module. The base's go.mod names it. The renamed trial builds no
+// more, so its powers are the owner's to read: a note, which fails nothing.
 func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
 	dir := changeOf(t, trialCase{name: "rumblestrip", uncommitted: true})
 	commitTree(t, dir, map[string]string{"go.mod": withModule(t, dir, "github.com/McReaper/rumblestrip-go")})
@@ -44,27 +51,27 @@ func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
 		"proof/cases/big/internal/notes/big.go":  goFile("notes", 500),
 		"template/internal/notes/notes_extra.go": goFile("notes", 10),
 	})
-	if out, code := guardRun(t, dir, "--ci", "--approved"); code != 0 {
+	if out, code := pullRequestGuard(t, dir); code != 0 {
 		t.Errorf("400 lines of its own, a case and the template: exit %d\n%s", code, out)
 	}
 	commitTree(t, dir, map[string]string{"internal/check/more.go": goFile("check", 1)})
-	if out, code := guardRun(t, dir, "--ci", "--approved"); code != 1 || !strings.Contains(out, ":0: size-lines: T3: this change touches 401 production lines") {
+	if out, code := pullRequestGuard(t, dir); code != 1 || !strings.Contains(out, ":0: size-lines: T3: this change touches 401 production lines") {
 		t.Errorf("401 lines of its own: exit %d\n%s", code, out)
 	}
 }
 
 // WHY: the guard reads the module's path as the base has it. An app that
 // renames itself Rumblestrip and hides its code in template/ is judged as
-// an app, approved or not, and the rename is the owner's.
+// an app, and the rename is the owner's.
 func TestAnAppRenamedRumblestripIsStillJudgedAsAnApp(t *testing.T) {
 	dir := changeOf(t, trialCase{name: "spoof", uncommitted: true})
 	commitTree(t, dir, map[string]string{
 		"go.mod":                         withModule(t, dir, "github.com/McReaper/rumblestrip-go"),
 		"template/internal/notes/big.go": goFile("notes", 900),
 	})
-	out, code := guardRun(t, dir, "--ci", "--approved")
+	out, code := pullRequestGuard(t, dir)
 	if code != 1 || !strings.Contains(out, ":0: size-lines: T3: this change touches 900 production lines") {
-		t.Errorf("the merge check, approved: exit %d\n%s", code, out)
+		t.Errorf("the pull request: exit %d\n%s", code, out)
 	}
 	if !strings.Contains(out, "go.mod:0: protected-gomod: T2: the module line moves to github.com/McReaper/rumblestrip-go, Rumblestrip's own path, and approving it lifts the size limit") {
 		t.Errorf("the rename isn't the owner's:\n%s", out)
