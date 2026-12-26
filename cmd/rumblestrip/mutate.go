@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
+	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/mutate"
 	"github.com/spf13/cobra"
 )
@@ -62,8 +63,9 @@ func runMutate(ctx context.Context, out io.Writer, o mutateOptions) error {
 // WHY: on GitHub, mutation is one more check: a lived mutant is a finding
 // at its line, which the owner reads as the change the tests missed.
 func mutationResult(r mutate.Report, o mutateOptions) check.Result {
+	gate := ci.Mutation()
 	res := check.Result{
-		ID: "mutate", Gate: "mutate", Title: "Mutation",
+		ID: gate.ID, Gate: gate.ID, Title: gate.Title,
 		Purpose: fmt.Sprintf("The tests catch the changes made to the lines the pull request added: %.0f%% of them at least.", 100*o.min),
 	}
 	if r.Score >= o.min {
