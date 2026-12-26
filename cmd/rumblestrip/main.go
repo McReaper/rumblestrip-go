@@ -7,6 +7,7 @@
 //	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval]
 //	rumblestrip spec [--base origin/main] [--json]
 //	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
+//	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login>
 //	rumblestrip secrets
 //	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>] [--updates-client-id <id>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>] [--updates-client-id <id>]
 package main
@@ -41,7 +42,7 @@ func main() {
 
 func root(out io.Writer) *cobra.Command {
 	r := &cobra.Command{Use: "rumblestrip", Short: "Rumblestrip's checks: the rails AI-written Go stays on", SilenceUsage: true, SilenceErrors: true}
-	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(out), updateCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out))
+	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(out), updateCommand(out), approvedCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out))
 	return r
 }
 
@@ -58,8 +59,8 @@ func guardCommand(out io.Writer) *cobra.Command {
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
 	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
 	cmd.Flags().BoolVar(&o.ci, "ci", false, "the merge check: changes that need approval fail until --approved")
-	cmd.Flags().BoolVar(&o.approved, "approved", false, "a code owner approved the change's latest commit")
-	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits a code owner approved, each file named by its commit: what they approved stays approved")
+	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
+	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits the owner approved, each file named by its commit: what they approved stays approved")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	return cmd
 }
