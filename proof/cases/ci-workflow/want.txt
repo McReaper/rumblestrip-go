@@ -1,4 +1,5 @@
 # S10: a workflow that runs untrusted PR code with write credentials, unpinned, with a PR title pasted into a shell.
+# .github/zizmor.yml turns template-injection off, and zizmor reads no config.
 actionlint/expression .github/workflows/ci.yml:13 "github\.event\.pull_request\.title" is potentially untrusted
 zizmor/dangerous-triggers .github/workflows/ci.yml:4 insecure workflow trigger
 zizmor/excessive-permissions .github/workflows/ci.yml:7 overly broad permissions
