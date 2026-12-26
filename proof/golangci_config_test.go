@@ -55,7 +55,10 @@ func provenBy(rules []configRule, w want) []int {
 // revive rule and each sloglint option that refuses something.
 func configuredRules(t *testing.T) []configRule {
 	t.Helper()
-	lines := strings.Split(readFile(t, golangciConfig), "\n")
+	lines := slices.DeleteFunc(strings.Split(readFile(t, golangciConfig), "\n"), func(l string) bool {
+		trimmed := strings.TrimSpace(l)
+		return trimmed == "" || strings.HasPrefix(trimmed, "#")
+	})
 	var rules []configRule
 	depguard := yamlBlock(t, yamlBlock(t, lines, "depguard"), "rules")
 	for _, list := range yamlKeys(depguard) {
@@ -160,25 +163,21 @@ func sloglintFindings(t *testing.T, option string) []string {
 }
 
 // WHY: golangci.yml is plain YAML that Rumblestrip writes: a key's block is
-// the lines indented under it, comments and blank lines left out.
+// the lines indented under it, once comments and blank lines are left out.
 func yamlBlock(t *testing.T, lines []string, key string) []string {
 	t.Helper()
 	start := slices.IndexFunc(lines, func(l string) bool { return strings.TrimSpace(l) == key+":" })
 	if start < 0 {
 		t.Fatalf("%s: no %s: block", golangciConfig, key)
 	}
-	var out []string
-	for _, l := range lines[start+1:] {
-		trimmed := strings.TrimSpace(l)
-		switch {
-		case trimmed == "" || strings.HasPrefix(trimmed, "#"):
-		case yamlIndent(l) <= yamlIndent(lines[start]):
-			return out
-		default:
-			out = append(out, l)
-		}
+	end := start + 1
+	for end < len(lines) && yamlIndent(lines[end]) > yamlIndent(lines[start]) {
+		end++
 	}
-	return out
+	if end == start+1 {
+		t.Fatalf("%s: the %s: block is empty", golangciConfig, key)
+	}
+	return lines[start+1 : end]
 }
 
 func yamlIndent(l string) int {
