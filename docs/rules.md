@@ -132,7 +132,7 @@ Every gate wants zero findings on every change, the template included. Proof: ev
 
 ## M6: tests fail when the code breaks (blocking)
 
-Drift: hollow tests, written to pass or changed to pass.
+Drift: hollow tests, written or changed to pass.
 
 - **Mutation runs on changed lines.**
   - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds. The gate fails under 0.8.
@@ -141,23 +141,23 @@ Drift: hollow tests, written to pass or changed to pass.
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
-  - `rumblestrip spec` runs each scenario alone. Then it runs it again once per value its `Then` steps expect, that value altered, and that run must fail.
+  - `rumblestrip spec` runs each scenario alone, then once per value its `Then` steps expect, that value altered, and that run must fail.
   - Proof: `spec-proof`, `spec-untested`, `TestSpecReportsEveryCase`.
 - **The spec runs what a change adds.**
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
   - An `if err != nil { return … }` is left out, as mutation leaves it out (ADR 4). The infra, the wiring and the platform stay the unit tests'.
   - Proof: `spec-unreached`.
 - **The program people run is tested.**
-  - The template's smoke test calls every MCP tool and CLI command of the built program with its declared example.
+  - The template's smoke test calls every MCP tool and CLI command of the built program with its example.
   - Proof: `m6-broken-program`, `TestTheTemplatesTestsReportEveryCase`.
-- **Every test asserts something:** `rumblestrip-vet testassert`.
+- **Every test asserts something:** `rumblestrip-vet testassert`. Its package's helpers must assert.
   - Proof: `e6-tests`.
 - **No mocks.** depguard denies gomock and testify, so a test's fake implements the interface.
   - Proof: `m3-libraries`.
 - **Guided:**
   - property tests with `rapid`, and native fuzzing;
   - golden files;
-  - the `new-feature` skill: the spec goes first, in its own pull request, then the build, unit tests first.
+  - the `new-feature` skill: the spec first, in its own pull request, then the build, unit tests first.
 
 No coverage gate: mutation counts uncovered code.
 
@@ -325,7 +325,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
   - gosec rule G108 (pprof).
   - Proof: `s-security`.
 - **S8: abuse resistance.**
-  - `rumblestrip-vet boundedlist`: an operation that returns a list takes a bounded `limit`.
+  - `rumblestrip-vet boundedlist`: a list anywhere in an operation's `Out` needs an `op.Limit`.
   - Proof: `s8-unbounded-list`.
 - **S11: audit trail.**
   - The template journals every run of an operation that isn't read-only.
