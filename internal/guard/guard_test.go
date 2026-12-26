@@ -258,6 +258,7 @@ func TestARemovedGoLineIsTheOwnersAsAnAddedOneIs(t *testing.T) {
 	d := guard.Diff{Files: []guard.File{
 		{Path: "go.mod", Status: 'M', Gone: []string{"toolchain go1.26.12", "\texample.com/old v1.0.0"}},
 		{Path: "sub/go.mod", Status: 'M', Gone: []string{"go 1.26.0 // needed", "toolchain go1.26.12"}, Added: []guard.Line{{N: 3, Text: "go 1.27.0"}}},
+		{Path: "other/go.mod", Status: 'M', Gone: []string{"\tgo 1.26.0 // needed"}},
 	}}
 	var subjects []string
 	for _, f := range guard.Check(d) {
@@ -267,6 +268,7 @@ func TestARemovedGoLineIsTheOwnersAsAnAddedOneIs(t *testing.T) {
 		"protected-gomod go.mod:0 the toolchain line, go1.26.12, is removed",
 		"protected-gomod sub/go.mod:3 the go line moves to 1.27.0",
 		"protected-gomod sub/go.mod:0 the toolchain line, go1.26.12, is removed",
+		"protected-gomod other/go.mod:0 the go line, 1.26.0, is removed",
 	}
 	if diff := cmp.Diff(want, subjects); diff != "" {
 		t.Errorf("Check (-want +got):\n%s", diff)
