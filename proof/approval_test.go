@@ -191,7 +191,7 @@ func TestAFailedTreeStopsTheApprovalStep(t *testing.T) {
 	step := stepRun(t, checkWorkflow, "Which commits has the owner approved?")
 	out := filepath.Join(t.TempDir(), "output")
 	stdout, code, _ := runStep(t, step.with(approvalStepFake, gh), "PR=7", "HEAD="+sandboxHead, "OWNER=mcreaper",
-		"RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+		"RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "Resource not accessible by integration (HTTP 403)") {
 		t.Errorf("exit %d, output written %v; want the step to stop, with GitHub's words:\n%s", code, err == nil, stdout)
 	}
