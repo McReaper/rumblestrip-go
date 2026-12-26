@@ -33,9 +33,15 @@ type Request struct {
 // method.
 type Repeat int
 
-// Again sends it again whatever its method: sent twice, it does what it
-// does once, as taking a label off or posting a status does.
-const Again Repeat = 1
+// The other ways to send a request: Again sends it again whatever its
+// method, as sent twice it does what it does once, as taking a label off
+// or posting a status does. Once sends it once whatever its method, when
+// GitHub may have done it, and what follows reads whether it did, as a
+// merge.
+const (
+	Again Repeat = 1
+	Once  Repeat = 2
+)
 
 // API calls GitHub's REST API.
 type API interface {
@@ -133,7 +139,7 @@ func statusLine(line string) int {
 
 // Retrying calls API again when GitHub answers a GET or a PUT with a 5xx,
 // which it does now and then, up to three tries, pausing longer each time;
-// and any request whose Repeat says Again.
+// and any request whose Repeat says Again, but none that says Once.
 // Pause waits, or returns the context's error once it is done; nil is
 // Sleep.
 //
@@ -164,7 +170,7 @@ func (rt Retrying) Call(ctx context.Context, r Request) ([]byte, error) {
 
 func retried(r Request, err error) bool {
 	e, ok := errors.AsType[*HTTPError](err)
-	return ok && e.Status >= 500 && (r.Repeat == Again || r.Method == http.MethodGet || r.Method == http.MethodPut)
+	return ok && e.Status >= 500 && r.Repeat != Once && (r.Repeat == Again || r.Method == http.MethodGet || r.Method == http.MethodPut)
 }
 
 // Sleep waits d, or until ctx is done, and returns ctx's error then.

@@ -111,6 +111,7 @@ func mergeGitHub(t *testing.T, state, result string) github {
 		route{"GET repos/o/r/pulls/7/merge-async/u1 2026-03-10", []string{jsonOf(t, merge)}},
 		route{"GET repos/o/r/issues/7/comments?*", []string{jsonOf(t, []map[string]any{{"id": 42, "body": sheet}})}},
 		route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
+		route{"GET repos/o/r/rules/branches/main", []string{`[{"type": "pull_request", "ruleset_id": 1}]`}},
 	)
 }
 

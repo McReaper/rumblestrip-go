@@ -39,8 +39,9 @@ func mergeGitHub(t *testing.T, state, result string) *fakeGitHub {
 		"GET repos/o/r/pulls/7":     `{"number": 7, "merge_commit_sha": "m1"}`,
 		"GET users/octo 2026-03-10": `{"login": "octo", "id": 1, "type": "User"}`,
 		"GET repos/o/r/pulls?state=open&base=feat%2Fx 2026-03-10": `[{"number": 9, "state": "open", "base": {"ref": "feat/x"}}]`,
-		mergeKey:  `{"status": "queued", "details": {"uuid": "u1"}}`,
-		followKey: jsonOf(t, map[string]any{"status": status, "details": map[string]string{"message": message}}),
+		mergeKey:                            `{"status": "queued", "details": {"uuid": "u1"}}`,
+		"GET repos/o/r/rules/branches/main": `[{"type": "pull_request", "ruleset_id": 1}]`,
+		followKey:                           jsonOf(t, map[string]any{"status": status, "details": map[string]string{"message": message}}),
 	})
 }
 
@@ -94,7 +95,8 @@ func TestAMergedOrMovedPullRequestIsAnotherRunsToMerge(t *testing.T) {
 // WHY: only GitHub's answer says the merge happened. A merge it refuses,
 // whether it starts or not, gives no uuid of, or leaves pending, fails
 // Merge, saying why in the log and the comment; none passes for "already
-// merged or queued". The merge queue takes it as GitHub says it does.
+// merged or queued". The merge queue takes it as GitHub says it does, and
+// one may hold a merge GitHub gave no uuid of.
 func TestOnlyGitHubsAnswerSaysTheMergeHappened(t *testing.T) {
 	for _, c := range []struct {
 		name   string
@@ -106,7 +108,15 @@ func TestOnlyGitHubsAnswerSaysTheMergeHappened(t *testing.T) {
 		{"refused", "failed Repository rule violations found", func(*fakeGitHub) {}, "❌ GitHub refused the merge: Repository rule violations found"},
 		{"refused at once", "", func(gh *fakeGitHub) { delete(gh.answers, mergeKey) }, "❌ GitHub refused the merge: Pull Request is not mergeable"},
 		{"no uuid", "", func(gh *fakeGitHub) { gh.answers[mergeKey] = `{"status": "queued", "details": {}}` }, "❌ GitHub gave no merge to follow: re-run the Merge job."},
-		{"no answer", "", func(gh *fakeGitHub) { gh.answers[mergeKey] = "" }, "❌ GitHub gave no merge to follow: re-run the Merge job."},
+		{"no uuid, with a merge queue", "", func(gh *fakeGitHub) {
+			gh.answers[mergeKey] = `{"status": "queued", "details": {}}`
+			gh.answers["GET repos/o/r/rules/branches/main"] = `[{"type": "pull_request"}, {"type": "merge_queue"}]`
+		}, "❌ GitHub gave no merge to follow: the repository's merge queue holds it."},
+		{"no uuid, the rules unread", "", func(gh *fakeGitHub) {
+			gh.answers[mergeKey] = `{"status": "queued", "details": {}}`
+			gh.status["GET repos/o/r/rules/branches/main"] = 403
+		}, "❌ GitHub gave no merge to follow: re-run the Merge job."},
+		{"an empty answer", "", func(gh *fakeGitHub) { gh.answers[mergeKey] = "" }, "❌ GitHub gave no merge to follow: re-run the Merge job."},
 		{"pending", "queued", func(*fakeGitHub) {}, "❌ The merge is still pending after five minutes: re-run the Merge job."},
 	} {
 		gh := mergeGitHub(t, "open false h1", c.result)
@@ -148,4 +158,47 @@ func TestTheMergeStopsWithoutARelease(t *testing.T) {
 	if _, err := merging(failing).Land(t.Context()); err == nil || errors.As(err, &refused) || len(failing.calls) != 1 {
 		t.Errorf("GitHub's 502: %v after %d calls, want GitHub's error and no merge", err, len(failing.calls))
 	}
+}
+
+// WHY: GitHub may have merged the pull request though it answered the
+// merge with a 5xx: the merge is sent once, and the pull request, read
+// again, says whether it merged. A 5xx on one that didn't merge says
+// nothing of it: Merge fails, to run again, and blames no refusal.
+func TestAMergeGitHubAnswered5xxIsReadAgain(t *testing.T) {
+	for merged, want := range map[bool]string{true: "✅ Merged into `main` as m1. Next in the stack: #9.", false: ""} {
+		gh := mergeGitHub(t, "open false h1", "merged")
+		after := mergeGitHub(t, "closed true h1", "").answers[pullKey]
+		down := failingMerge{gh, 502, merged, after}
+		got, err := merging(ghapi.Retrying{API: down, Pause: func(context.Context, time.Duration) error { return nil }}).Land(t.Context())
+		puts := 0
+		for _, c := range gh.calls {
+			if c.Method == "PUT" {
+				puts++
+			}
+		}
+		_, refusal := errors.AsType[ci.Refusal](err)
+		if puts != 1 || got.Status != want || refusal || (err == nil) != merged || (err != nil && !strings.Contains(err.Error(), "re-run the Merge job")) {
+			t.Errorf("merged %v: %+v, %v after %d merges; want status %q, and a plain error to re-run Merge when it didn't merge", merged, got, err, puts, want)
+		}
+	}
+}
+
+// WHY: GitHub answers the merge with status, having merged it when merged
+// is true: the pull request reads then as after.
+type failingMerge struct {
+	*fakeGitHub
+	status int
+	merged bool
+	after  string
+}
+
+func (f failingMerge) Call(ctx context.Context, r ghapi.Request) ([]byte, error) {
+	if r.Method != "PUT" {
+		return f.fakeGitHub.Call(ctx, r)
+	}
+	f.calls = append(f.calls, r)
+	if f.merged {
+		f.answers[pullKey] = f.after
+	}
+	return nil, fmt.Errorf("gh api: %w", &ghapi.HTTPError{Status: f.status, Message: fmt.Sprintf("gh: Server Error (HTTP %d)", f.status)})
 }

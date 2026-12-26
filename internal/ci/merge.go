@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -94,7 +95,7 @@ func (m Merge) Land(ctx context.Context) (Merged, error) {
 	}
 	uuid, err := m.start(ctx, pr.Title, message)
 	if err != nil {
-		return Merged{}, err
+		return m.unstarted(ctx, err, next)
 	}
 	return m.follow(ctx, uuid, next)
 }
@@ -153,16 +154,16 @@ func (m Merge) next(ctx context.Context, branch string) (string, error) {
 	return strings.Join(numbers, ", "), nil
 }
 
-// WHY: a merge GitHub refuses, or gives no uuid of, has nothing to follow.
+// WHY: the merge is sent once: GitHub may have merged it though it answered
+// a 5xx, and unstarted reads whether it did.
 func (m Merge) start(ctx context.Context, title, message string) (string, error) {
 	body, err := json.Marshal(map[string]string{"merge_method": "squash", "sha": m.Head, "commit_title": fmt.Sprintf("%s (#%d)", title, m.Number), "commit_message": message})
 	if err != nil {
 		return "", fmt.Errorf("ci: %w", err)
 	}
-	out, err := m.API.Call(ctx, ghapi.Request{Method: http.MethodPut, Path: fmt.Sprintf("repos/%s/pulls/%d/merge-async", m.Repo, m.Number), Version: mergeAPI, Body: body})
+	out, err := m.API.Call(ctx, ghapi.Request{Method: http.MethodPut, Path: fmt.Sprintf("repos/%s/pulls/%d/merge-async", m.Repo, m.Number), Version: mergeAPI, Body: body, Repeat: ghapi.Once})
 	if err != nil {
-		why := refused(err)
-		return "", Refusal{"GitHub refused the merge", why, "❌ GitHub refused the merge: " + why}
+		return "", err
 	}
 	var started struct {
 		Details struct {
@@ -170,9 +171,54 @@ func (m Merge) start(ctx context.Context, title, message string) (string, error)
 		} `json:"details"`
 	}
 	if err := json.Unmarshal(out, &started); err != nil || started.Details.UUID == "" {
-		return "", Refusal{"GitHub gave no merge to follow", fmt.Sprintf("GitHub's answer to the merge of #%d names no merge: %s", m.Number, out), "❌ GitHub gave no merge to follow: re-run the Merge job."}
+		return "", noMerge{out}
 	}
 	return started.Details.UUID, nil
+}
+
+// WHY: an answer to the merge that names no merge to follow.
+type noMerge struct{ answer []byte }
+
+func (n noMerge) Error() string {
+	return fmt.Sprintf("GitHub's answer names no merge: %s", n.answer)
+}
+
+// WHY: a merge that didn't start may have merged all the same: the pull
+// request, read again, says so. Otherwise GitHub's 4xx refused it; a 5xx,
+// or no answer, says nothing of it, and Merge runs again.
+func (m Merge) unstarted(ctx context.Context, err error, next string) (Merged, error) {
+	var pr pull
+	if rerr := m.get(ctx, fmt.Sprintf("repos/%s/pulls/%d", m.Repo, m.Number), &pr); rerr != nil {
+		return Merged{}, errors.Join(err, rerr)
+	}
+	if pr.Merged {
+		return m.settled(ctx, asyncMerge{Status: "merged"}, next)
+	}
+	if _, ok := errors.AsType[noMerge](err); ok {
+		return Merged{}, Refusal{"GitHub gave no merge to follow", fmt.Sprintf("the merge of #%d: %v", m.Number, err), "❌ GitHub gave no merge to follow: " + m.then(ctx)}
+	}
+	if e, ok := errors.AsType[*ghapi.HTTPError](err); ok && e.Status >= 400 && e.Status < 500 {
+		why := refused(err)
+		return Merged{}, Refusal{"GitHub refused the merge", why, "❌ GitHub refused the merge: " + why}
+	}
+	return Merged{}, fmt.Errorf("ci: GitHub gave no answer to the merge of #%d, which hasn't merged: re-run the Merge job: %w", m.Number, err)
+}
+
+// WHY: a repository whose default branch takes a merge queue may hold the
+// pull request in it; any other, or one whose rules can't be read, runs
+// Merge again.
+func (m Merge) then(ctx context.Context) string {
+	var rules []rule
+	err := m.read(ctx, ghapi.Request{Method: http.MethodGet, Path: fmt.Sprintf("repos/%s/rules/branches/%s", m.Repo, url.PathEscape(m.Default))}, &rules)
+	if err == nil && slices.ContainsFunc(rules, func(r rule) bool { return r.Type == "merge_queue" }) {
+		return "the repository's merge queue holds it."
+	}
+	return "re-run the Merge job."
+}
+
+// WHY: a rule of the branch, as GitHub lists those in force.
+type rule struct {
+	Type string `json:"type"`
 }
 
 // WHY: GitHub says why it refused in its answer's message, which gh prints
