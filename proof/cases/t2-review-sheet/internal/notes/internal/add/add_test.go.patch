@@ -1,0 +1,7 @@
+@@
+ 	_, err := add.New(&memStore{err: boom}, fixedClock).Run(context.Background(), add.Args{Title: "x"})
+-	if !errors.Is(err, boom) {
+-		t.Fatalf("err = %v, want it to wrap %v", err, boom)
++	if err == nil {
++		t.Fatal("no error")
+ 	}

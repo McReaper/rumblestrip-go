@@ -1,6 +1,7 @@
 package proof_test
 
 import (
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -128,7 +129,7 @@ func gatesNamed(t *testing.T, name string) []string {
 func gateFindings(t *testing.T, dir string, gates []string) []string {
 	t.Helper()
 	withZizmor(t)
-	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Base: "base", PullRequest: true, Race: raceRunner, Only: gates})
+	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Base: "base", PullRequest: true, Race: raceRunner, Only: gates, VulnDB: vulnDB(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +141,60 @@ func gateFindings(t *testing.T, dir string, gates []string) []string {
 		lines = append(lines, slices.Concat(r.Findings, r.Notes)...)
 	}
 	return lines
+}
+
+// WHY: the proof reads a snapshot of the vulnerability database, with the
+// advisories m8-vulnerable-dep calls: a new advisory in the live one would
+// change what the trial finds and redden every pull request. An app's gate
+// reads the live one.
+func vulnDB(t *testing.T) string {
+	t.Helper()
+	u, err := fileURL(filepath.Join("testdata", "vulndb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u
+}
+
+func fileURL(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	p := filepath.ToSlash(abs)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String(), nil
+}
+
+// WHY: the dependencies gate reads the database it is given, here the
+// snapshot, which holds what m8-vulnerable-dep calls, or one that holds
+// nothing.
+func TestTheDependenciesGateReadsTheDatabaseItIsGiven(t *testing.T) {
+	dir := overlay(t, caseNamed(t, "m8-vulnerable-dep"))
+	empty := t.TempDir()
+	if err := os.Mkdir(filepath.Join(empty, "index"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"db.json": `{"modified":"2026-01-01T00:00:00Z"}`, "modules.json": "[]"} {
+		if err := os.WriteFile(filepath.Join(empty, "index", name), []byte(text+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	emptyDB, err := fileURL(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for db, want := range map[string]bool{vulnDB(t): true, emptyDB: false} {
+		results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{"dependencies"}, VulnDB: db})
+		if err != nil || len(results) != 1 || results[0].Err != nil {
+			t.Fatalf("%s: %v %+v", db, err, results)
+		}
+		if got := strings.Contains(strings.Join(results[0].Findings, "\n"), "GO-2026-5970"); got != want {
+			t.Errorf("with %s: GO-2026-5970 found %v, want %v: %q", db, got, want, results[0].Findings)
+		}
+	}
 }
 
 // WHY: a gate's finding says where first: a file and its line, and the

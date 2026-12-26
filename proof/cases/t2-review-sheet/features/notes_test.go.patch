@@ -1,0 +1,5 @@
+@@
+ func (w *world) refusedWith(message string) error {
+-	if w.last.code != 1 || !strings.Contains(w.last.stderr, message) {
++	if w.last.code != 1 && !strings.Contains(w.last.stderr, message) {
+ 		said, _, _ := strings.Cut(strings.TrimSpace(w.last.stderr), "\n")
