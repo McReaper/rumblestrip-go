@@ -1,7 +1,9 @@
-# M4: plumbing written outside internal/platform/: an atomic write, a rename in a root, a path made relative, and a Windows call.
+# M4: plumbing written outside internal/platform/: an atomic write, a rename in a root, a path made relative, and a Windows and a Linux call.
 # plumb_windows.go is built for Windows only: its depguard finding appears only when lint runs with GOOS=windows.
+# plumb_linux.go is built for Linux only, and its finding appears only with GOOS=linux.
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:14 use of `os\.CreateTemp` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:24 use of `os\.Rename` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:32 use of `root\.Rename` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/forbidigo internal/notes/internal/m4plumb/plumb.go:40 use of `filepath\.Rel` forbidden because "M4: plumbing lives once, in internal/platform/
 golangci/depguard internal/notes/internal/m4plumb/plumb_windows.go:3 import 'golang\.org/x/sys/windows' is not allowed from list 'plumbing': M4: plumbing lives once, in internal/platform/
+golangci/depguard internal/notes/internal/m4plumb/plumb_linux.go:3 import 'golang\.org/x/sys/unix' is not allowed from list 'plumbing': M4: plumbing lives once, in internal/platform/
