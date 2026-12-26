@@ -126,6 +126,31 @@ func TestANewDependencyIsTheOwnersCallButABumpOrAnIndirectOneIsNot(t *testing.T)
 	}
 }
 
+// WHY: go.mod takes a tab between a line's name and its version, and a
+// comment after it. Neither hides a move of the compiler.
+func TestTheGoLineMovesUnderATabOrAComment(t *testing.T) {
+	d := guard.Diff{Files: []guard.File{{
+		Path: "go.mod", Status: 'M',
+		Added: []guard.Line{
+			{N: 3, Text: "go\t1.27.0"},
+			{N: 5, Text: "toolchain go1.27.1 // needed by a dependency"},
+			{N: 6, Text: "go 1.27.2//no space"},
+		},
+	}}}
+	var subjects []string
+	for _, f := range guard.Check(d) {
+		subjects = append(subjects, fmt.Sprintf("%s %d %s", f.Rule, f.Line, f.Subject()))
+	}
+	want := []string{
+		"protected-gomod 3 the go line moves to 1.27.0",
+		"protected-gomod 5 the toolchain line moves to go1.27.1",
+		"protected-gomod 6 the go line moves to 1.27.2",
+	}
+	if diff := cmp.Diff(want, subjects); diff != "" {
+		t.Errorf("Check (-want +got):\n%s", diff)
+	}
+}
+
 // WHY: when only the dependencies moved, a power came through a library the
 // app already called. One that stays inside the program merges on the
 // checks; one that reaches outside waits, naming the library (ADR 10). A

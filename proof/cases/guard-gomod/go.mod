@@ -1,6 +1,6 @@
 module github.com/McReaper/rumblestrip-go/template
 
-go 1.27.0
+go 1.27.0 // proof: the go line moved, on purpose
 
 toolchain go1.26.12
 
