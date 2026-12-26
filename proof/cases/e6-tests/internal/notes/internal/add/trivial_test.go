@@ -19,3 +19,14 @@ func TestAddRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func runAdd(t *testing.T) {
+	t.Helper()
+	if _, err := add.New(okStore{}, time.Now).Run(t.Context(), add.Args{Title: "x"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAddRunsThroughAHelper(t *testing.T) {
+	runAdd(t)
+}

@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"fmt"
 	"os"
 	"regexp"
 	"strings"
@@ -89,12 +90,33 @@ func (c *code) lineCount(p string) int {
 	return n
 }
 
-func (c *code) changedSince(ctx context.Context, commit string) (int, error) {
+// WHY: a shallow clone lacks the commits before its last few. The share
+// of code changed since one of those is unknown, so its doc is due rather
+// than taken as fresh. The reason says why it is unknown.
+func (c *code) changedSince(ctx context.Context, commit string) (share int, unknown string, err error) {
+	if unknown, err = c.unmeasured(ctx, commit); err != nil || unknown != "" {
+		return 0, unknown, err
+	}
 	changed, err := c.linesSince(ctx, commit)
 	if err != nil || c.lines == 0 {
-		return 0, err
+		return 0, "", err
 	}
-	return changed * 100 / c.lines, nil
+	return changed * 100 / c.lines, "", nil
+}
+
+func (c *code) unmeasured(ctx context.Context, commit string) (string, error) {
+	isCommit, err := git.Run(ctx, c.dir, "rev-list", "--no-walk", "--ignore-missing", commit+"^{commit}", "--")
+	if err != nil || strings.TrimSpace(isCommit) != "" {
+		return "", err
+	}
+	there, err := git.Run(ctx, c.dir, "rev-list", "--no-walk", "--ignore-missing", "--objects", commit, "--")
+	if err != nil {
+		return "", err
+	}
+	if strings.TrimSpace(there) != "" {
+		return fmt.Sprintf("against %.12s, which is no commit", commit), nil
+	}
+	return fmt.Sprintf("against commit %.12s, which this clone lacks", commit), nil
 }
 
 // WHY: the lines added and removed both count, so rewriting a function

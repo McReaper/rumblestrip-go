@@ -19,6 +19,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 )
 
@@ -407,6 +408,25 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 	}
 }
 
+// WHY: the owner asks the agent to turn a gate off or back on, so the
+// settings let it edit the gates file, and deny the other files Rumblestrip
+// keeps in .rumblestrip/. The pre-tool hook refuses any other file there.
+func TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile(t *testing.T) {
+	var project claudeSettings
+	if err := json.Unmarshal([]byte(initFiles(t)[".claude/settings.json"]), &project); err != nil {
+		t.Fatal(err)
+	}
+	var denied []string
+	for _, rule := range project.Permissions.Deny {
+		if f, ok := strings.CutPrefix(rule, "Edit(./.rumblestrip/"); ok {
+			denied = append(denied, ".rumblestrip/"+strings.TrimSuffix(f, ")"))
+		}
+	}
+	if want := []string{ghapp.RepoFile, staledocs.File}; !slices.Equal(denied, want) {
+		t.Errorf("the settings deny editing %q in .rumblestrip/, want %q and never %s", denied, want, guard.GatesFile)
+	}
+}
+
 // WHY: the commit on the default branch is Rumblestrip's merge job's; the
 // agent's own commits and pull requests name Rumblestrip, not Claude, without
 // a prompt saying so, and the commits the release, as the merge job's do.
@@ -637,8 +657,8 @@ func TestTheCIInitWritesPassesTheWorkflowGates(t *testing.T) {
 	}
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
-	check(t, nil, actionlintFindings(t, dir))
-	check(t, nil, zizmorFindings(t, dir))
+	check(t, nil, findingsOf(t, "actionlint/", dir))
+	check(t, nil, findingsOf(t, "zizmor/", dir))
 }
 
 // WHY: the plugin is how an app gets Rumblestrip's skills, rules and hooks;
@@ -683,7 +703,7 @@ func TestThePluginShipsWhatItsManifestsAndHooksName(t *testing.T) {
 
 func hookRun(t *testing.T, input string, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), append([]string{"hook"}, args...)...)
+	cmd := exec.CommandContext(t.Context(), built(t), append([]string{"hook"}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	if err == nil {

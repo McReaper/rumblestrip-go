@@ -53,8 +53,12 @@ func ParseTitle(s string) (Title, error) {
 	return Title(t), nil
 }
 
+// WHY: a note's id ends with the second it was created in, in this layout,
+// so the store finds the newest notes by their names alone.
+const IDTime = "20060102t150405"
+
 func New(title Title, body string, at time.Time) Note {
 	at = at.UTC()
-	id := NoteID(slug.Make(string(title)) + "-" + at.Format("20060102t150405"))
+	id := NoteID(slug.Make(string(title)) + "-" + at.Format(IDTime))
 	return Note{ID: id, Title: title, Body: body, Created: at}
 }

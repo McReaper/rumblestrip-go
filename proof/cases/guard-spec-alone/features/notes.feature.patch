@@ -1,0 +1,7 @@
+@@
++
++  @wip
++  Scenario: A note can be renamed
++    Given I add the note "Groceries" with the text "milk"
++    When I run "rename-note --from Groceries --to Shopping"
++    Then the list shows the note "Shopping"
