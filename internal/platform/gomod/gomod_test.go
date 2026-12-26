@@ -1,6 +1,11 @@
 package gomod_test
 
 import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -21,6 +26,49 @@ func TestCommitSaysWhichModuleItCouldntFetch(t *testing.T) {
 	t.Setenv("GOPROXY", "off")
 	_, err := gomod.Commit(t.Context(), "example.com/nowhere", "v1.0.0")
 	if err == nil || !strings.Contains(err.Error(), "example.com/nowhere@v1.0.0") {
+		t.Errorf("err = %v, want the module named", err)
+	}
+}
+
+// WHY: the image is built before a tag names its commit, and the module
+// proxy gives the commit's tag. A fake proxy answers as proxy.golang.org
+// does, into a module cache of the test's own, with the checksum database
+// off. The test runs in a module whose toolchain no one can download: the
+// go command doesn't read it.
+func TestVersionGivesTheTagOfACommit(t *testing.T) {
+	const rev = "3832a0c6d24a0f1bf9b594015fa6a58e6f8e4e3b"
+	proxy := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		answers := map[string]string{
+			"/example.com/m/@v/" + rev + ".info": `{"Version":"v1.2.0","Time":"2026-12-24T10:45:41Z"}`,
+			"/example.com/m/@v/v1.2.0.mod":       "module example.com/m\n",
+		}
+		if body, ok := answers[r.URL.Path]; ok {
+			if _, err := io.WriteString(w, body); err != nil {
+				t.Error(err)
+			}
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer proxy.Close()
+	app := t.TempDir()
+	if err := os.WriteFile(filepath.Join(app, "go.mod"), []byte("module app\n\ngo 1.26.0\n\ntoolchain go1.99.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(app)
+	t.Setenv("GOPROXY", proxy.URL)
+	t.Setenv("GOSUMDB", "off")
+	t.Setenv("GOMODCACHE", t.TempDir())
+	t.Setenv("GOFLAGS", "-modcacherw")
+	if got, err := gomod.Version(t.Context(), "example.com/m", rev); err != nil || got != "v1.2.0" {
+		t.Errorf("Version = %q, %v; want the commit's tag, v1.2.0", got, err)
+	}
+}
+
+func TestVersionSaysWhichModuleItCouldntAsk(t *testing.T) {
+	t.Setenv("GOPROXY", "off")
+	_, err := gomod.Version(t.Context(), "example.com/nowhere", "3832a0c")
+	if err == nil || !strings.Contains(err.Error(), "example.com/nowhere@3832a0c") {
 		t.Errorf("err = %v, want the module named", err)
 	}
 }

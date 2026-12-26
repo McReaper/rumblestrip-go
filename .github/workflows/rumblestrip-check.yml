@@ -266,14 +266,13 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
       - name: Which release is Rumblestrip?
+        # The image's rumblestrip names its own: the tag of the commit it
+        # was built from, else that commit, short. The module proxy gives
+        # the tag; when it doesn't answer, the commit is the release, and
+        # the job goes on to post the owner's approval.
         id: release
-        env:
-          RUMBLESTRIP_VERSION: ${{ needs.version.outputs.rumblestrip }}
         run: |
-          info=$(go mod download -json "github.com/McReaper/rumblestrip-go@$RUMBLESTRIP_VERSION")
-          # A commit no release tags reads as its short id, not as a pseudo-version.
-          release=$(printf '%s' "$info" | jq -r .Version | sed -E 's/^v[0-9]+\.[0-9]+\.[0-9]+-(.*\.)?[0-9]{14}-([0-9a-f]{7})[0-9a-f]{5}$/\2/')
-          echo "release=$release" >> "$GITHUB_OUTPUT"
+          echo "release=$(rumblestrip version)" >> "$GITHUB_OUTPUT"
       - name: Which commits has the owner approved?
         # Those the owner approved since they last requested changes, as
         # rumblestrip approved reads them: another member's approval counts
