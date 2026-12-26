@@ -1,0 +1,7 @@
+@@
++
++  @wip
++  Scenario: The notes export as Markdown
++    Given the note "Groceries"
++    When I export the notes
++    Then the export starts with "# Groceries"

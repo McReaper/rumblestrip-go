@@ -232,7 +232,7 @@ func bypassLines(ctx context.Context, dir string) []string {
 	}
 	var lines []string
 	for _, f := range guard.Check(d) {
-		if !f.NeedsApproval() {
+		if !f.NeedsApproval() && !f.PullRequestOnly() {
 			lines = append(lines, fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message))
 		}
 	}
@@ -242,7 +242,8 @@ func bypassLines(ctx context.Context, dir string) []string {
 // WHY: what the merge check refuses outright, stopped before it enters the
 // history: a bypass in the change, a secret, a key or an env file staged.
 // A repository with no origin/main yet has no change to read: the bypasses
-// wait for the merge check.
+// wait for the merge check. So does the size, which a branch measures with
+// the branches below it in its stack.
 func beforeCommit(ctx context.Context, dir string) string {
 	lines := bypassLines(ctx, dir)
 	leaks, err := gitleaks.Scan(ctx, dir, "--pre-commit", "--staged")

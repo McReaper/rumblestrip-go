@@ -36,7 +36,7 @@ func checkCommand(out io.Writer) *cobra.Command {
 // WHY: the hook before a push judges as rumblestrip check does with no
 // flag, so a push the agent's own check passed goes through.
 func checkDefaults() check.Options {
-	return check.Options{Base: "origin/main", Race: runtime.GOOS == "linux"}
+	return check.Options{Base: "origin/main", Race: runtime.GOOS == "linux", VulnDB: vulnDB}
 }
 
 // WHY: --github changes how the results are written, not what is checked.

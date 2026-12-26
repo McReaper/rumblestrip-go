@@ -1,0 +1,3 @@
+# T1: a package Go can't type hides its code from the analyzers. Their gate fails on its own, on the package's error and on the analysis it skipped, whatever lint's typecheck says.
+rumblestrip-vet/load internal/notes/internal/unbuilt/unbuilt.go:6 /template/internal/notes/internal/unbuilt does not load: undefined: start$
+rumblestrip-vet/analysis internal/notes/internal/unbuilt/unbuilt.go:1 /template/internal/notes/internal/unbuilt: analysis skipped due to errors in package$

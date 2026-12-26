@@ -26,7 +26,7 @@ func TestASheetWithNothingForTheOwnerSaysTheChangeMergesByItself(t *testing.T) {
 func TestASheetListsTheSpecFirstThenWhatElseNeedsApproval(t *testing.T) {
 	s := review.Sheet{
 		Spec:     []spec.Change{{Kind: spec.Disabled, File: "features/notes.feature", Line: 7, Name: "A note is listed"}},
-		Approval: []review.Item{{File: "go.mod", Line: 9, Text: "a new dependency, example.com/x"}, {Text: "this change touches 401 production lines, the limit is 400"}},
+		Approval: []review.Item{{File: "go.mod", Line: 9, Text: "a new dependency, example.com/x"}, {Text: "internal/notes can now reach the network"}},
 		State:    review.Waiting,
 	}
 	got := s.Markdown("")
@@ -34,7 +34,7 @@ func TestASheetListsTheSpecFirstThenWhatElseNeedsApproval(t *testing.T) {
 		"**Waiting for you:** read what is below, then approve the pull request.\n",
 		"- A note is listed, disabled: tagged `@wip`, it stops running (`features/notes.feature:7`)\n",
 		"- a new dependency, example.com/x (`go.mod:9`)\n",
-		"- this change touches 401 production lines, the limit is 400 (`the change`)\n",
+		"- internal/notes can now reach the network (`the change`)\n",
 		"<sub>[Rumblestrip](https://github.com/McReaper/rumblestrip-go)</sub>\n",
 	} {
 		if !strings.Contains(got, want) {

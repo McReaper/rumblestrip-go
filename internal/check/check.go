@@ -35,6 +35,10 @@ type Options struct {
 	PullRequest bool
 	// Only names the gates to run by their ID; empty runs every one.
 	Only []string
+	// VulnDB is the URL of the vulnerability database govulncheck reads,
+	// the live one when empty. No flag sets it, so an app's gate always
+	// reads the live one: only the proofs give it their snapshot.
+	VulnDB string
 }
 
 // Result is one gate's outcome: Gate is its name in the log, Title and
@@ -196,7 +200,8 @@ func gates(o Options) []gate {
 		gate{Gate{"dependencies", "dependencies", "Dependencies", "go.mod and go.sum are as go mod tidy writes them, and the code calls no function with a known vulnerability."}, dependenciesGate},
 		gate{Gate{"go-test", "go test", "Tests", "Every test passes, but the spec's: Spec runs those."}, testGate},
 		gate{Gate{"spec", "spec", "Spec", "Each built scenario passes, and fails once a value it expects is altered."}, specGate},
-		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no //nolint, no skipped test, no build tag that hides a file."}, guardGate},
+		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no nolint comment, no skipped test, no build tag that hides a file. " +
+			"A pull request changes " + strconv.Itoa(guard.MaxProductionLines) + " lines of code at most, in one module."}, guardGate},
 		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most."}, docsGate})
 	gs = append(gs, fileGates()...)
 	if o.Title != "" {
