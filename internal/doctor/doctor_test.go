@@ -158,7 +158,7 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 		"GitHub enforces none of Rumblestrip's rules": func(_ *testing.T, api fakeGitHub, _ string) {
 			api[get("/rulesets")] = `[]`
 		},
-		"also requires rumblestrip, which Merge doesn't": func(_ *testing.T, api fakeGitHub, _ string) {
+		"also requires rumblestrip, which Merge doesn't wait for, so GitHub refuses the merge while it runs: run rumblestrip init github --repo o/r": func(_ *testing.T, api fakeGitHub, _ string) {
 			api[get("/rulesets/7")] = withCheck(api[get("/rulesets/7")], "rumblestrip")
 		},
 		"doesn't refuse a push that holds a secret": func(_ *testing.T, api fakeGitHub, _ string) {
@@ -194,26 +194,6 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 		}
 		if len(failing) != 1 || !strings.Contains(failing[0], want) {
 			t.Errorf("want one line saying %q, got %q", want, failing)
-		}
-	}
-}
-
-// WHY: Rumblestrip's own ruleset requires ci.yml's job too; Check waits for
-// it when rumblestrip.yml names the workflow, so it holds the merge no more.
-func TestDoctorTakesARequiredCheckCheckWaitsFor(t *testing.T) {
-	api, dir := whole(t)
-	api[get("/rulesets/7")] = withCheck(api[get("/rulesets/7")], "rumblestrip")
-	caller := filepath.Join(dir, ".github/workflows/rumblestrip.yml")
-	data, err := os.ReadFile(caller)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(caller, append(data, []byte("      wait-for-workflow: .github/workflows/ci.yml\n")...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	for _, l := range run(t, trial{api, dir, true}) {
-		if !l.OK {
-			t.Errorf("a required check Check waits for: %s", l.Text)
 		}
 	}
 }

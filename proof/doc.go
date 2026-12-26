@@ -13,7 +13,8 @@
 // as the template has it when the case removes it. Lines starting with #
 // are comments. "!isolated" runs the case alone, rather than with the
 // others. "!delete <path>" removes a clean file or folder first.
-// "!expect-none <tool>" wants no finding from that tool.
+// "!expect-none <tool>" wants no finding from that tool. "!uncommitted"
+// leaves a guard case's change in the working tree, uncommitted.
 //
 // A patch is a unified diff without line numbers. Each hunk starts at a
 // line starting with @@; what comes before the first is a comment. The
