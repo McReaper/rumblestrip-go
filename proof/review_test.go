@@ -68,7 +68,7 @@ func TestReviewWritesTheSheetForThePullRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := sheetLine.ReplaceAllString(footerVersion.ReplaceAllString(out, ") VERSION</sub>"), "$1:N")
-	if diff := cmp.Diff(sheetLine.ReplaceAllString(string(want), "$1:N"), got); code != 0 || diff != "" {
+	if diff := cmp.Diff(string(want), got); code != 0 || diff != "" {
 		t.Errorf("exit %d, sheet (-want +got):\n%s", code, diff)
 	}
 	labels, _ := runRumblestrip(t, dir, "review", "--base", "base", "--labels")

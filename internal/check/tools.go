@@ -116,7 +116,11 @@ func eachSystem(f func(goos string) Result) (map[string][]string, error) {
 }
 
 func vulnGate(ctx context.Context, o Options) Result {
-	out, err := run.Command(ctx, o.Dir, "govulncheck", "./...")
+	argv := []string{"govulncheck", "./..."}
+	if o.VulnDB != "" {
+		argv = []string{"govulncheck", "-db", o.VulnDB, "./..."}
+	}
+	out, err := run.Command(ctx, o.Dir, argv...)
 	r := ran{out, err}.result(3, out.Stdout)
 	r.Findings = keep(r.Findings, "Vulnerability #")
 	return r

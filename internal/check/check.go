@@ -35,6 +35,10 @@ type Options struct {
 	PullRequest bool
 	// Only names the gates to run by their ID; empty runs every one.
 	Only []string
+	// VulnDB is the URL of the vulnerability database govulncheck reads,
+	// the live one when empty. No flag sets it, so an app's gate always
+	// reads the live one: only the proofs give it their snapshot.
+	VulnDB string
 }
 
 // Result is one gate's outcome: Gate is its name in the log, Title and

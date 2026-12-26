@@ -29,5 +29,10 @@
 // what it pins so; the template's holds the rest.
 //
 // govulncheck reads testdata/vulndb, a snapshot of the vulnerability
-// database, so that a new advisory changes no finding.
+// database, so that a new advisory changes no finding: the proofs run, and
+// build rumblestrip, with it. It holds the advisories m8-vulnerable-dep
+// calls, as golang.org/x/vulndb has them in data/osv, in the layout
+// govulncheck reads: ID/<id>.json, and index/modules.json listing each by
+// module with the version that fixes it. Another advisory is copied in the
+// same way, from a newer golang.org/x/vulndb.
 package proof

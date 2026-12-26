@@ -30,8 +30,7 @@ func applyPatch(target, patch string) (string, error) {
 	return strings.Join(lines, "\n") + "\n", nil
 }
 
-// WHY: what comes before the first @@ says what the patch is for. An
-// empty line in a hunk is an empty line it keeps: editors strip the space.
+// WHY: what comes before the first @@ says what the patch is for.
 func parseHunks(patch string) ([][]string, error) {
 	var hunks [][]string
 	for line := range strings.Lines(patch) {
@@ -40,9 +39,7 @@ func parseHunks(patch string) ([][]string, error) {
 		case strings.HasPrefix(line, "@@"):
 			hunks = append(hunks, nil)
 		case len(hunks) == 0:
-		case line == "":
-			hunks[len(hunks)-1] = append(hunks[len(hunks)-1], " ")
-		case strings.ContainsAny(line[:1], " -+"):
+		case line == "" || strings.ContainsAny(line[:1], " -+"):
 			hunks[len(hunks)-1] = append(hunks[len(hunks)-1], line)
 		default:
 			return nil, fmt.Errorf("%q starts with none of ' ', '-' and '+'", line)
@@ -51,7 +48,32 @@ func parseHunks(patch string) ([][]string, error) {
 	if len(hunks) == 0 {
 		return nil, errors.New("no hunk: each starts with a line that starts with @@")
 	}
+	for i, h := range hunks {
+		var err error
+		if hunks[i], err = endHunk(h); err != nil {
+			return nil, fmt.Errorf("hunk %d: %w", i+1, err)
+		}
+	}
 	return hunks, nil
+}
+
+// WHY: an empty line in a hunk is an empty line it keeps, as editors strip
+// the space, unless only empty lines follow it: those part the hunks.
+func endHunk(h []string) ([]string, error) {
+	for len(h) > 0 && h[len(h)-1] == "" {
+		h = h[:len(h)-1]
+	}
+	changes := false
+	for i, l := range h {
+		if l == "" {
+			h[i] = " "
+		}
+		changes = changes || h[i][0] != ' '
+	}
+	if !changes {
+		return nil, errors.New("it changes nothing: no line starts with '-' or '+'")
+	}
+	return h, nil
 }
 
 // WHY: a hunk that keeps and removes no line adds its lines at the end,
@@ -108,7 +130,8 @@ func linesMatch(got, want []string) bool {
 }
 
 // WHY: "..." in a line a hunk keeps or removes stands for any text: a
-// date or a version the template moves.
+// date or a version the template moves. It needs no escape: any text
+// holds "..." itself too.
 func lineMatches(got, want string) bool {
 	if !strings.Contains(want, "...") {
 		return got == want
@@ -201,13 +224,13 @@ func TestAPatchChangesTheLinesItFindsOnce(t *testing.T) {
 	for _, c := range []struct{ patch, want string }{
 		{"@@\n a\n-b\n+B\n", "a\nB\n{\"reread\":\"2026-11-15\"}\nb\n"},
 		{"@@\n-{\"reread\":\"...\"}\n+{\"reread\":\"2027-01-01\"}\n", "a\nb\n{\"reread\":\"2027-01-01\"}\nb\n"},
-		{"note\n@@ -4 +4,2 @@\n+c\n+\n", "a\nb\n{\"reread\":\"2026-11-15\"}\nb\nc\n\n"},
+		{"note\n@@ -4 +4,2 @@\n+c\n+\n\n\n", "a\nb\n{\"reread\":\"2026-11-15\"}\nb\nc\n\n"},
 	} {
 		if got, err := applyPatch(target, c.patch); err != nil || got != c.want {
 			t.Errorf("patch %q: %q, %v; want %q", c.patch, got, err, c.want)
 		}
 	}
-	for _, patch := range []string{"@@\n-b\n+B\n", "@@\n-c\n", "@@\n*a\n", "a\n"} {
+	for _, patch := range []string{"@@\n-b\n+B\n", "@@\n-c\n", "@@\n*a\n", "a\n", "@@\n a\n\n"} {
 		if got, err := applyPatch(target, patch); err == nil {
 			t.Errorf("patch %q: %q, want an error", patch, got)
 		}

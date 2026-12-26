@@ -129,24 +129,39 @@ func output(ctx context.Context, dir string, argv ...string) (string, error) {
 	return strings.TrimSpace(string(out.Stdout)), nil
 }
 
-// WHY: the module's path is its go.mod's module line. The go command
-// would first fetch the Go the go line names, and one it can't fetch, far
-// off or offline, would stop the guard: capslock says instead that the
-// program's powers can't be read, and the owner approves.
-func modulePath(dir string) (_ string, err error) {
+// WHY: the module's path and Go are its go.mod's module and go lines. The
+// go command would first fetch the Go the go line names, and one it can't
+// fetch, far off or offline, would stop the guard: it says instead that
+// the program's powers can't be read, and the owner approves.
+type goMod struct {
+	path, goVersion string
+}
+
+func readGoMod(dir string) (_ goMod, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
-		return "", fmt.Errorf("open %s: %w", dir, err)
+		return goMod{}, fmt.Errorf("open %s: %w", dir, err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	data, err := root.ReadFile("go.mod")
 	if err != nil {
-		return "", fmt.Errorf("the module's path: %w", err)
+		return goMod{}, fmt.Errorf("the module's path: %w", err)
 	}
-	if p := modfile.ModulePath(data); p != "" {
-		return p, nil
+	f, err := modfile.ParseLax("go.mod", data, nil)
+	switch {
+	case err != nil:
+		return goMod{}, fmt.Errorf("the module's path: %w", err)
+	case f.Module == nil:
+		return goMod{}, errors.New("the module's path: go.mod has no module line")
+	case f.Go == nil:
+		return goMod{path: f.Module.Mod.Path}, nil
 	}
-	return "", errors.New("the module's path: go.mod has no module line")
+	return goMod{f.Module.Mod.Path, f.Go.Version}, nil
+}
+
+func modulePath(dir string) (string, error) {
+	m, err := readGoMod(dir)
+	return m.path, err
 }
 
 // WHY: git archive writes the base's tree without touching the repository:

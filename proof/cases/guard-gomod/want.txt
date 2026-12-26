@@ -2,5 +2,5 @@
 # names a Go far off, which no image has and none can fetch, so the case holds whatever Go runs it.
 !isolated
 guard/protected-gomod go.mod:"go 1.99.0" the go and toolchain lines choose the compiler and the language
-# capslock can't read a module whose Go it can't fetch: the change waits for the owner.
-guard/protected-capability :0 the program's powers over the world can't be read \(
+# capslock reads the code with the Go that runs the checks, older than the go line: the change waits for the owner.
+guard/protected-capability :0 the program's powers over the world can't be read \(the go line names Go 1\.99\.0, newer than Go \S+, which runs the checks\)

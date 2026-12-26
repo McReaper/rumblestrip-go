@@ -210,7 +210,7 @@ var tidyLine = regexp.MustCompile(`^([^:]+):(\d+): tidy: (.*)$`)
 // gate rumblestrip check runs, not a go mod tidy of its own.
 func tidyFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{"dependencies"}})
+	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{"dependencies"}, VulnDB: vulnDB(t)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -341,15 +341,52 @@ func govulnFindings(t *testing.T, dir string) []finding {
 // reads the live one.
 func vulnDB(t *testing.T) string {
 	t.Helper()
-	abs, err := filepath.Abs(filepath.Join("testdata", "vulndb"))
+	u, err := fileURL(filepath.Join("testdata", "vulndb"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	return u
+}
+
+func fileURL(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
 	}
 	p := filepath.ToSlash(abs)
 	if !strings.HasPrefix(p, "/") {
 		p = "/" + p
 	}
-	return (&url.URL{Scheme: "file", Path: p}).String()
+	return (&url.URL{Scheme: "file", Path: p}).String(), nil
+}
+
+// WHY: the dependencies gate reads the database it is given, here the
+// snapshot, which holds what m8-vulnerable-dep calls, or one that holds
+// nothing.
+func TestTheDependenciesGateReadsTheDatabaseItIsGiven(t *testing.T) {
+	dir := overlay(t, caseNamed(t, "m8-vulnerable-dep"))
+	empty := t.TempDir()
+	if err := os.Mkdir(filepath.Join(empty, "index"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for name, text := range map[string]string{"db.json": `{"modified":"2026-01-01T00:00:00Z"}`, "modules.json": "[]"} {
+		if err := os.WriteFile(filepath.Join(empty, "index", name), []byte(text+"\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	emptyDB, err := fileURL(empty)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for db, want := range map[string]bool{vulnDB(t): true, emptyDB: false} {
+		results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{"dependencies"}, VulnDB: db})
+		if err != nil || len(results) != 1 || results[0].Err != nil {
+			t.Fatalf("%s: %v %+v", db, err, results)
+		}
+		if got := strings.Contains(strings.Join(results[0].Findings, "\n"), "GO-2026-5970"); got != want {
+			t.Errorf("with %s: GO-2026-5970 found %v, want %v: %q", db, got, want, results[0].Findings)
+		}
+	}
 }
 
 func calledVuln(m govulnMessage) (finding, bool) {
