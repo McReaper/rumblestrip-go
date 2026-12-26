@@ -144,7 +144,8 @@ func TestContainersStopWithTheirSession(t *testing.T) {
 // WHY: a symlink outside the repository can lead into it, and the image
 // sees neither: the launcher resolves the hook's paths on the host, and
 // hands the image the root's own, as RUMBLESTRIP_HOST_ROOT names it. A path
-// that leads nowhere is refused before the image reads it.
+// that leads nowhere is refused before the image reads it. An input that
+// holds no paths goes as it is.
 func TestTheHooksPathsAreResolvedOnTheHost(t *testing.T) {
 	root, outside := t.TempDir(), t.TempDir()
 	if err := os.Mkdir(filepath.Join(root, ".github"), 0o750); err != nil {
@@ -163,6 +164,10 @@ func TestTheHooksPathsAreResolvedOnTheHost(t *testing.T) {
 	if got.code != 0 || len(r.docker.input) != 1 || r.docker.input[0] != want {
 		t.Errorf("an edit through a symlink ended %d; the image read %q, want %q", got.code, r.docker.input, want)
 	}
+	if got := r.run(t, "null", "hook", "pre-tool"); got.code != 0 || r.docker.input[len(r.docker.input)-1] != "null" {
+		t.Errorf("an input of null ended %d; the image read %q, want it as it is", got.code, r.docker.input)
+	}
+	r.docker.input = r.docker.input[:1]
 	for _, file := range []string{filepath.Join(outside, "gone"), filepath.Join(outside, "gone", "x")} {
 		got = r.run(t, `{"tool_name":"Write","cwd":"`+root+`","tool_input":{"file_path":"`+file+`"}}`, "hook", "pre-tool")
 		if got.code != 2 || !strings.Contains(got.err, "can't be resolved on this machine") || len(r.docker.input) != 1 {
