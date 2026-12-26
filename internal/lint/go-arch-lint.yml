@@ -6,7 +6,7 @@
 #   internal/<m>/internal/infra        I/O adapters
 #   internal/<m>/internal/<feature>    a vertical slice
 #   internal/platform/<p>              the shared kernel, which knows no module
-#   pkg/<lib>                          libraries
+#   pkg/<lib>                          libraries, pure: the standard library, outside modules and pkg/ only
 #
 # The compiler already keeps other modules out of a module's internal
 # directory: these rules add what it can't see. A Go file in no component is
@@ -33,7 +33,9 @@ deps:
   command: { anyProjectDeps: true, anyVendorDeps: true }
   contract: { anyProjectDeps: true, anyVendorDeps: true }
   infra: { anyProjectDeps: true, anyVendorDeps: true }
-  library: { anyProjectDeps: true, anyVendorDeps: true }
   domain: { mayDependOn: [domain, library] }
+  # The domain imports pkg/: a library reaching a module would be its way
+  # around the layout.
+  library: { mayDependOn: [library], anyVendorDeps: true }
   slice: { mayDependOn: [contract, domain, platform, library], anyVendorDeps: true }
   platform: { mayDependOn: [platform, library], anyVendorDeps: true }

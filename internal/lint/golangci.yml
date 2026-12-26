@@ -139,25 +139,38 @@ linters:
               desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
             - pkg: golang.org/x/sys/unix
               desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
-        pure-domain:
+        # The domain may import pkg/, so pkg/ is pure too: a helper there
+        # would be the domain's door to the world.
+        pure:
           files:
             - "**/internal/*/internal/domain/**"
+            - "${base-path}/pkg/**"
             - "!$test"
           deny:
             - pkg: os
-              desc: "M10/E1: the domain does no I/O; take the data as arguments"
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: io/fs
-              desc: "M10/E1: the domain does no I/O; take the data as arguments"
-            - pkg: net
-              desc: "M10/E1: the domain does no I/O; take the data as arguments"
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
+            - pkg: path/filepath
+              desc: "M10/E1: the domain and pkg/ do no I/O, and filepath reads the disk; take the data as arguments, and use path for slash-separated names"
+            - pkg: net$
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
+            - pkg: net/http
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
+            - pkg: net/rpc
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
+            - pkg: net/smtp
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
+            - pkg: net/textproto
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: os/exec
-              desc: "M10/E1: the domain does no I/O; take the data as arguments"
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: database/sql
-              desc: "M10/E1: the domain does no I/O; take the data as arguments"
+              desc: "M10/E1: the domain and pkg/ do no I/O; take the data as arguments"
             - pkg: log/slog
-              desc: "M7: the domain doesn't log; return an error and let the caller decide"
+              desc: "M7: the domain and pkg/ don't log; return an error and let the caller decide"
             - pkg: reflect
-              desc: "T2: no reflection in the domain; it hides dependencies from the architecture tests"
+              desc: "T2: no reflection in the domain or pkg/; it hides dependencies from the architecture tests"
             - pkg: crypto/rand
               desc: "M10: randomness comes in as an argument"
             - pkg: math/rand/v2
@@ -172,9 +185,11 @@ linters:
         - pattern: ^http\.(DefaultClient|Get|Post|PostForm|Head)$
           msg: "S8/M11: build an http.Client with a timeout and pass it in"
         - pattern: ^time\.(Now|Since|Until)$
-          msg: "M10: the domain takes the time as an argument; inject a clock (func() time.Time)"
+          msg: "M10: the domain and pkg/ take the time as an argument; inject a clock (func() time.Time)"
+        - pattern: ^time\.(Sleep|After|AfterFunc|Tick|NewTicker|NewTimer)$
+          msg: "M10: the domain and pkg/ never wait on the clock; return, and let the caller wait"
         - pattern: ^os\.(Getenv|LookupEnv|Environ)$
-          msg: "M10: the domain takes configuration as arguments"
+          msg: "M10: the domain and pkg/ take configuration as arguments"
         - pattern: ^panic$
           msg: "M7/M11: return an error; a panic is for a broken invariant only, in platform code"
         - pattern: ^recover$
@@ -251,10 +266,10 @@ linters:
       # Foreign formats are decoded at the I/O edges, in their own casing.
       - path: (^|/)internal/([^/]+/internal/infra|platform)/
         linters: [tagliatelle]
-      # Clock and environment are banned in the domain only.
-      - path-except: (^|/)internal/[^/]+/internal/domain/
+      # Clock and environment are banned in the domain and pkg/ only.
+      - path-except: (^|/)internal/[^/]+/internal/domain/|^pkg/
         linters: [forbidigo]
-        text: "^use of `(time\\.(Now|Since|Until)|os\\.(Getenv|LookupEnv|Environ))`"
+        text: "^use of `(time\\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer)|os\\.(Getenv|LookupEnv|Environ))`"
       # Only main exits.
       - path: (^|/)cmd/[^/]+/main\.go$
         linters: [forbidigo]

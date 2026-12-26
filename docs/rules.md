@@ -27,7 +27,7 @@ internal/<m>/internal/domain/      pure: no I/O, no clock, no log
 internal/<m>/internal/<feature>/   a vertical slice: Run(ctx, Args) (Out, error), its tool, its command
 internal/<m>/internal/infra/       I/O adapters
 internal/platform/                 the shared kernel, which knows no module
-pkg/<lib>/                         libraries
+pkg/<lib>/                         libraries, pure
 ```
 
 Go's nested `internal/` makes importing another module's inside a compile error. Each operation has one `Args` struct. Its `json` tags make the MCP arguments and the CLI flags (`template/internal/platform/op`).
@@ -198,7 +198,7 @@ Proof: `m3-consistency`.
 ## M4: one home per rule (partial)
 
 - dupl catches copies of 35 tokens or more inside a package, in production code.
-- `rumblestrip sweep` refuses a domain rule copied outside the domain, running dupl's engine across packages. Slices may share code.
+- `rumblestrip sweep` refuses a domain rule copied outside the domain. Slices may share code.
 - Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/windows` and `x/sys/unix`.
 
 Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left to review: a rule rewritten another way.
@@ -247,8 +247,8 @@ Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`,
 
 ## M10: testability (blocking)
 
-- depguard's `pure-domain` rule keeps these out of the domain: `os`, `net`, `os/exec`, `database/sql`, `log/slog`, `reflect` and randomness.
-- forbidigo refuses `time.Now` and `os.Getenv` in the domain.
+- depguard's `pure` rule keeps these out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `database/sql`, `log/slog`, `reflect` and randomness.
+- forbidigo refuses `time.Now`, `time.Sleep` and `os.Getenv` there.
 - gochecknoglobals and gochecknoinits.
 - *Guided:* the template reads its configuration once, at startup.
 
@@ -266,8 +266,9 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
 
 ## E1, E2, E7: boundaries and structure (blocking)
 
-- go-arch-lint, a gate of `rumblestrip check`, holds the layout:
+- go-arch-lint holds the layout:
   - the domain imports the standard library and `pkg/` only;
+  - `pkg/` imports only `pkg/` from the app;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
   - every package sits in the layout.
