@@ -3,11 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
@@ -29,47 +29,35 @@ type hookInput struct {
 	Cwd       string `json:"cwd"`
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
-		FilePath string `json:"file_path"`
-		Command  string `json:"command"`
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		Command      string `json:"command"`
 	} `json:"tool_input"`
+	unresolved error
 }
 
 // WHY: in Rumblestrip's image, the plugin's launcher mounts the repository
 // at RUMBLESTRIP_ROOT, while Claude Code still gives the hook the host's
-// paths, under RUMBLESTRIP_HOST_ROOT.
+// paths, under RUMBLESTRIP_HOST_ROOT. A path the image can't follow is
+// left out, and the edit through it refused (see preToolHook).
 func readHookInput(in io.Reader) (hookInput, error) {
 	var h hookInput
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		return h, fmt.Errorf("read the hook's input: %w", err)
 	}
-	if host, root := os.Getenv("RUMBLESTRIP_HOST_ROOT"), os.Getenv("RUMBLESTRIP_ROOT"); host != "" && root != "" {
-		m := hostPaths{host: host, root: root}
-		h.Cwd = m.inImage(h.Cwd)
-		h.ToolInput.FilePath = m.inImage(h.ToolInput.FilePath)
+	host, root := os.Getenv("RUMBLESTRIP_HOST_ROOT"), os.Getenv("RUMBLESTRIP_ROOT")
+	if host == "" || root == "" {
+		return h, nil
+	}
+	m := pretool.Host{Root: host, Image: root}
+	file, ferr := m.Path(h.Cwd, h.ToolInput.FilePath)
+	notebook, nerr := m.Path(h.Cwd, h.ToolInput.NotebookPath)
+	cwd, cerr := m.Path("", h.Cwd)
+	h.ToolInput.FilePath, h.ToolInput.NotebookPath, h.unresolved = file, notebook, errors.Join(ferr, nerr, cerr)
+	if cerr == nil {
+		h.Cwd = cwd
 	}
 	return h, nil
-}
-
-type hostPaths struct{ host, root string }
-
-var gitBashDrive = regexp.MustCompile(`^/([a-zA-Z])(/|$)`)
-
-// WHY: Windows spells a path with backslashes, either case of its drive
-// letter, or Git Bash's /c/; a path outside the repository stays as given.
-func (m hostPaths) inImage(p string) string {
-	host := strings.TrimSuffix(strings.ReplaceAll(m.host, `\`, "/"), "/")
-	q := strings.ReplaceAll(p, `\`, "/")
-	windows := len(host) >= 2 && host[1] == ':'
-	if g := gitBashDrive.FindStringSubmatch(q); windows && g != nil {
-		q = g[1] + ":/" + q[len(g[0]):]
-	}
-	if len(q) < len(host) || len(q) > len(host) && q[len(host)] != '/' {
-		return p
-	}
-	if prefix := q[:len(host)]; prefix == host || windows && strings.EqualFold(prefix, host) {
-		return m.root + q[len(host):]
-	}
-	return p
 }
 
 func hookCommand() *cobra.Command {
@@ -135,7 +123,10 @@ func preToolHook(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, Dir: h.Cwd}))
+	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}))
+	if h.unresolved != nil && pretool.Edits(h.ToolName) {
+		r = "T2: where this edit writes can't be told from the host's path (" + h.unresolved.Error() + "), so it may be the owner's: edit the file by its plain path"
+	}
 	if r == "" && h.ToolName == "Bash" && pretool.Commits(h.ToolInput.Command) {
 		r = beforeCommit(cmd.Context(), h.Cwd)
 	}

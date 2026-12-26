@@ -87,3 +87,63 @@ func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.
 		}
 	}
 }
+
+// WHY: the hook runs in Rumblestrip's image, where Claude Code's paths are
+// the host's: a Linux one, or a Windows one in any of its spellings. Each
+// is read as the host reads it, then from the repository mounted in the
+// image. A spelling the image can't follow is refused, and so is git's own
+// directory, whose hooks and settings could silence the checks.
+func TestThePreToolHookReadsTheHostsPathsAsTheHostDoes(t *testing.T) {
+	dir := t.TempDir()
+	for _, d := range []string{".git/hooks", ".github/workflows", "sub"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.Symlink(filepath.Join(".github", "workflows"), filepath.Join(dir, "wf")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("RUMBLESTRIP_ROOT", dir)
+	for _, c := range []struct {
+		host, cwd, tool, file string
+		refused               bool
+	}{
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/../repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/../u/repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u//repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "../repo/.github/x", true},
+		{"/home/u/repo", "/home/u/repo/sub", "Write", "../.github/x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/wf/../x", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/.git/hooks/pre-commit", true},
+		{"/home/u/repo", "/home/u/repo", "Edit", "/home/u/repo/.git/config", true},
+		{"/home/u/repo", "/home/u/repo", "NotebookEdit", "/home/u/repo/.github/x.ipynb", true},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/.rumblestrip/gates.json", false},
+		{"/home/u/repo", "/home/u/repo/sub", "Write", "x.go", false},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/other/.github/x", false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `..\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\..\u\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `\\?\C:\Users\u\repo\.github\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github./x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `GITHUB~1\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github::$INDEX_ALLOCATION/x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `c:\users\U\REPO\.GitHub\x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `/c/Users/u/repo/.github/x`, true},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\repo\.rumblestrip\gates.json`, false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo\sub`, "Write", `x.go`, false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `D:\elsewhere\.github\x`, false},
+	} {
+		t.Setenv("RUMBLESTRIP_HOST_ROOT", c.host)
+		key := "file_path"
+		if c.tool == "NotebookEdit" {
+			key = "notebook_path"
+		}
+		data, err := json.Marshal(map[string]any{"tool_name": c.tool, "cwd": c.cwd, "tool_input": map[string]string{key: c.file}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, code := hookRun(t, string(data), "pre-tool"); (code == 2) != c.refused || code != 0 && code != 2 {
+			t.Errorf("%s of %s from %s on %s: exit %d, want refused %v\n%s", c.tool, c.file, c.cwd, c.host, code, c.refused, out)
+		}
+	}
+}

@@ -155,6 +155,8 @@ func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
 		{dir, ".GitHub/x", true},
 		{dir, "gone", true},
 		{dir, "loop", true},
+		{dir, ".git/hooks/pre-commit", true},
+		{sub, "../.GIT/config", true},
 		{sub, filepath.Join(dir, ".github", "x"), true},
 		{sub, "../.github/x", true},
 		{sub, "../.rumblestrip/app.json", true},
@@ -169,6 +171,48 @@ func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
 		got := pretool.Check(pretool.Tool{Name: "Write", FilePath: c.file, Dir: c.dir})
 		if (got != "") != c.refused {
 			t.Errorf("an edit of %s from %s: refused %q, want refused %v", c.file, c.dir, got, c.refused)
+		}
+	}
+}
+
+// WHY: NotebookEdit names the notebook it writes in notebook_path.
+func TestANotebookEditIsJudgedByItsNotebook(t *testing.T) {
+	dir := repository(t)
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: ".github/x.ipynb", Dir: dir}); r == "" {
+		t.Error("a notebook in .github/ passes")
+	}
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: "notes.ipynb", Dir: dir}); r != "" {
+		t.Errorf("a notebook in the code is refused: %s", r)
+	}
+}
+
+// WHY: the image reads the host's paths as the host does: from its cwd,
+// "." and ".." taken, in either case, a Windows name's trailing dots and
+// spaces dropped. What the image can't follow fails.
+func TestTheHostsPathsAreReadAsTheHostReadsThem(t *testing.T) {
+	linux := pretool.Host{Root: "/home/u/repo", Image: "/work"}
+	windows := pretool.Host{Root: `C:\Users\u\repo`, Image: "/work"}
+	for _, c := range []struct {
+		host      pretool.Host
+		cwd, path string
+		want      string
+	}{
+		{linux, "/home/u/repo/sub", "../.github/x", "/work/.github/x"},
+		{linux, "/home/u/repo", "/home/u//repo/./a/../.github/x", "/work/.github/x"},
+		{linux, "/home/u/repo", "/home/u/other/x", "/home/u/other/x"},
+		{linux, "/home/u/repo", "/home/u/repository/x", "/home/u/repository/x"},
+		{windows, `C:\Users\u\repo\sub`, `..\.github \x`, "/work/.github/x"},
+		{windows, `C:\Users\u\repo`, `\Users\U\Repo\x.go`, "/work/x.go"},
+		{windows, `C:\Users\u\repo`, `/c/users/u/repo/x.go`, "/work/x.go"},
+		{windows, `C:\Users\u\repo`, `D:\x\y`, "D:/x/y"},
+	} {
+		if got, err := c.host.Path(c.cwd, c.path); err != nil || got != c.want {
+			t.Errorf("%s from %s on %s: %q, %v; want %q", c.path, c.cwd, c.host.Root, got, err, c.want)
+		}
+	}
+	for _, p := range []string{`\\?\C:\Users\u\repo\x`, `\\server\share\x`, `GITHUB~1\x`, `x.go:stream`, `...\x`, `.. \x`, `C:\Users\U~1\repo\x`} {
+		if got, err := windows.Path(`C:\Users\u\repo`, p); err == nil {
+			t.Errorf("%s: %q, want an error", p, got)
 		}
 	}
 }

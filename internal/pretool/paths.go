@@ -13,28 +13,40 @@ import (
 // WHY: an edit writes where the system takes its path, not where its text
 // points: from the agent's directory dir, through ".." and symlinks, and
 // in any case on Windows and macOS. So the path is resolved as the system
-// would, then read from the root of the repository that holds it, wherever
-// the agent works: slash-separated and in lower case, or "" when no
-// repository holds it. Nothing under .GitHub/ is the app's on Linux either.
-func inRepository(dir, file string) (string, error) {
+// would, at, then read from the root of the repository that holds it,
+// wherever the agent works: rel, slash-separated and in lower case, or ""
+// when no repository holds it. Nothing under .GitHub/ is the app's on
+// Linux either.
+func inRepository(dir, file string) (at, rel string, err error) {
 	p := filepath.FromSlash(file)
 	if !filepath.IsAbs(p) {
 		abs, err := filepath.Abs(dir)
 		if err != nil {
-			return "", err
+			return "", "", err
 		}
 		p = abs + string(filepath.Separator) + p
 	}
-	at, err := resolve(p)
-	if err != nil {
-		return "", err
+	if at, err = resolve(p); err != nil {
+		return "", "", err
 	}
 	root, err := repositoryRoot(at)
 	if err != nil || root == "" {
-		return "", err
+		return at, "", err
 	}
-	rel, _ := files.Rel(root, at)
-	return strings.ToLower(rel), nil
+	rel, _ = files.Rel(root, at)
+	return at, strings.ToLower(rel), nil
+}
+
+// WHY: git reads its hooks, and core.hooksPath, from its own directory:
+// an edit there could silence the checks before a commit, in any
+// repository, a worktree's main checkout included.
+func inGitDir(at string) bool {
+	for name := range strings.SplitSeq(filepath.ToSlash(at), "/") {
+		if strings.EqualFold(name, ".git") {
+			return true
+		}
+	}
+	return false
 }
 
 // WHY: the system takes each ".." after the symlinks before it, so the
@@ -62,15 +74,35 @@ func step(dir, name string) (string, error) {
 	case "..":
 		return filepath.Dir(dir), nil
 	}
+	p, err := lookup(dir, name)
+	if err != nil || p == "" {
+		return filepath.Join(dir, name), err
+	}
+	return filepath.EvalSymlinks(p)
+}
+
+// WHY: Windows and macOS find a name in any case, and the image resolves
+// their paths: an entry that differs only in case is the one they reach.
+// "" when dir holds neither.
+func lookup(dir, name string) (string, error) {
 	p := filepath.Join(dir, name)
 	_, err := os.Lstat(p)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case err == nil:
 		return p, nil
-	case err != nil:
+	case !errors.Is(err, fs.ErrNotExist):
 		return "", err
 	}
-	return filepath.EvalSymlinks(p)
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	for _, e := range entries {
+		if strings.EqualFold(e.Name(), name) {
+			return filepath.Join(dir, e.Name()), nil
+		}
+	}
+	return "", err
 }
 
 // WHY: a repository's root holds its .git: a directory, or a file in a

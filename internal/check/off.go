@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -42,21 +43,36 @@ func TurnedOff(dir string) (map[string]string, error) {
 	return parseOff(data)
 }
 
-// TurnedOffAt returns the gates turned off as the commit base of the git
-// repository at dir has OffFile; none when it has none.
-func TurnedOffAt(ctx context.Context, dir, base string) (map[string]string, error) {
+// WHY: a file the base holds was checked when it merged, by the
+// Rumblestrip of its day. What this one can't read in it, a gate it
+// doesn't know or a reason missing, is skipped with a remark, and the gate
+// runs: a typo or a renamed gate would otherwise fail every pull request,
+// the one that fixes the file included.
+func offAt(ctx context.Context, dir, base string) (map[string]string, []string, error) {
 	if err := git.CheckRef(base); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	listed, err := git.Run(ctx, dir, "ls-tree", "--name-only", base, "--", OffFile)
 	if err != nil || strings.TrimSpace(listed) == "" {
-		return map[string]string{}, err
+		return map[string]string{}, nil, err
 	}
 	data, err := git.Run(ctx, dir, "show", base+":./"+OffFile)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return parseOff([]byte(data))
+	var f offFile
+	if err := json.Unmarshal([]byte(data), &f); err != nil {
+		return map[string]string{}, []string{fmt.Sprintf("the base's %s isn't JSON (%v), so every gate runs", OffFile, err)}, nil
+	}
+	off, remarks := map[string]string{}, []string(nil)
+	for _, id := range slices.Sorted(maps.Keys(f.Off)) {
+		if err := checkOff(id, f.Off[id]); err != nil {
+			remarks = append(remarks, "the base's "+err.Error()+", so it is skipped")
+			continue
+		}
+		off[id] = f.Off[id]
+	}
+	return off, remarks, nil
 }
 
 // WHY: every gate runs unless its owner says otherwise (ADR 11), so a gate
@@ -68,16 +84,23 @@ func parseOff(data []byte) (map[string]string, error) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("read %s: %w", OffFile, err)
 	}
-	known := knownGateIDs()
 	for id, why := range f.Off {
-		if !slices.Contains(known, id) {
-			return nil, fmt.Errorf("%s turns off %q, which is no gate; the gates are %s", OffFile, id, strings.Join(known, ", "))
-		}
-		if strings.TrimSpace(why) == "" {
-			return nil, fmt.Errorf("%s turns off %s without saying why", OffFile, id)
+		if err := checkOff(id, why); err != nil {
+			return nil, err
 		}
 	}
 	return f.Off, nil
+}
+
+func checkOff(id, why string) error {
+	known := knownGateIDs()
+	if !slices.Contains(known, id) {
+		return fmt.Errorf("%s turns off %q, which is no gate; the gates are %s", OffFile, id, strings.Join(known, ", "))
+	}
+	if strings.TrimSpace(why) == "" {
+		return fmt.Errorf("%s turns off %s without saying why", OffFile, id)
+	}
+	return nil
 }
 
 // WHY: the file names gates as CI's jobs do, the lint of every system and
