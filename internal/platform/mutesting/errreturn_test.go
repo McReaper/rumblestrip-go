@@ -28,14 +28,80 @@ type withSource struct {
 	drops              bool
 }
 
-const checks = "package a\n\nfunc parse(c client, dir string, n int) (int, error) {\n" +
-	"\tif err := os.MkdirAll(dir, 0o750); err != nil {\n\t\treturn 0, fmt.Errorf(\"create: %w\", err)\n\t}\n" +
-	"\tv, err := c.Get(n)\n\tif err != nil {\n\t\treturn 0, err\n\t}\n" +
-	"\tif tooMany(n) || err != nil {\n\t\treturn 0, err\n\t}\n" +
-	"\tif errors.Is(err, fs.ErrExist) {\n\t\treturn 0, fmt.Errorf(\"note %d already exists\", n)\n\t}\n" +
-	"\tif err != nil {\n\t\tlog(err)\n\t\treturn 0, err\n\t}\n" +
-	"\tif err != nil {\n\t\treturn 0, ErrNoKey\n\t}\n" +
-	"\tif n == 0 {\n\t\tv = 1\n\t} else if err != nil {\n\t\treturn 0, err\n\t}\n\treturn v, nil\n}\n"
+const checks = `package a
+
+func parse(c client, dir string, n int) (int, error) {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		return 0, fmt.Errorf("create %s: %w", dir, err)
+	}
+	v, err := c.Get(n)
+	if err != nil {
+		return 0, err
+	}
+	if tooMany(n) || err != nil {
+		return 0, err
+	}
+	if errors.Is(err, fs.ErrExist) {
+		return 0, fmt.Errorf("note %d already exists", n)
+	}
+	if err != nil {
+		log(err)
+		return 0, err
+	}
+	if err != nil {
+		return 0, ErrNoKey
+	}
+	if n == 0 {
+		v = 1
+	} else if err != nil {
+		return 0, err
+	}
+	if err != nil {
+		return 0, wrap("open", err)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("%w: %v", ErrNotFound, err)
+	}
+	if err != nil {
+		return 0, classify(404, err)
+	}
+	if err != nil {
+		return 0, wrap(doSomething(), err)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("get %s: %w", label(n), err)
+	}
+	return v, nil
+}
+`
+
+const paths = `package a
+
+func run(op string, ch chan error) error {
+	switch op {
+	case "save":
+		err := save()
+		if err != nil {
+			return err
+		}
+	}
+	select {
+	case err := <-ch:
+		if err != nil {
+			return err
+		}
+	default:
+	}
+	err := load()
+	if err != nil {
+		return fmt.Errorf(
+			"load: %w",
+			err,
+		)
+	}
+	return nil
+}
+`
 
 func TestAMutantThatOnlyDropsAnErrorReturnIsMarked(t *testing.T) {
 	for _, c := range []withSource{
@@ -46,7 +112,15 @@ func TestAMutantThatOnlyDropsAnErrorReturnIsMarked(t *testing.T) {
 		{"a block of two statements", "branch/if", checks, 19, false},
 		{"a sentinel in place of the error", "branch/if", checks, 22, false},
 		{"an error's return after an else", "branch/if", checks, 27, true},
+		{"an error wrapped in words", "branch/if", checks, 30, true},
+		{"a sentinel under the %w", "branch/if", checks, 33, false},
+		{"a code beside the error", "branch/if", checks, 36, false},
+		{"another call beside the error", "branch/if", checks, 39, false},
+		{"another call in fmt.Errorf's arguments", "branch/if", checks, 42, false},
 		{"an expression mutant on the same line", "expression/remove", checks, 9, false},
+		{"an error's return in a switch case", "branch/if", paths, 8, true},
+		{"an error's return in a select case", "branch/if", paths, 14, true},
+		{"an error's return on several lines", "branch/if", paths, 20, true},
 	} {
 		if got := escapedIn(t, c).DropsErrorReturn; got != c.drops {
 			t.Errorf("%s: DropsErrorReturn = %v, want %v", c.name, got, c.drops)

@@ -3,14 +3,19 @@ package mutesting
 import (
 	"go/ast"
 	"go/token"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
 )
 
 // ErrCheck reports whether s is `if err != nil`, that condition alone,
 // with no else and one return in its block.
 //
-// WHY: such a block runs only when a call fails (ADR 4). Mutation and the
-// spec's reach both leave it out, so they share this one test. A rule in
-// the condition, like `tooMany(n) || err != nil`, is behaviour.
+// WHY: such a block runs only when a call fails (ADR 4). The spec's reach
+// leaves every one out. Mutation leaves one out only when its return
+// passes the error on, as is or wrapped in words. A rule in the
+// condition, like `tooMany(n) || err != nil`, is behaviour for both.
 func ErrCheck(s *ast.IfStmt) bool {
 	return errCheck(s) != nil
 }
@@ -66,18 +71,93 @@ func leftOut(list []ast.Stmt) *ast.ReturnStmt {
 	return soleReturn(s)
 }
 
-// WHY: a return that passes the error on, as is or wrapped. One that
-// answers a sentinel error or a value instead is a refusal, behaviour.
+// WHY: a return that passes the error on, as is or wrapped in words.
+// One that answers a sentinel error, a code or another call's result
+// makes a decision, behaviour.
 func errReturn(s *ast.IfStmt) bool {
 	r := errCheck(s)
 	if r == nil || len(r.Results) == 0 {
 		return false
 	}
-	last := r.Results[len(r.Results)-1]
-	if c, ok := last.(*ast.CallExpr); ok && len(c.Args) > 0 {
-		last = c.Args[len(c.Args)-1]
+	switch last := r.Results[len(r.Results)-1].(type) {
+	case *ast.Ident:
+		return last.Name == "err"
+	case *ast.CallExpr:
+		if isErrorf(last.Fun) {
+			return errorfWrapsErr(last.Args)
+		}
+		return onlyWords(last.Args)
 	}
-	return name(last) == "err"
+	return false
+}
+
+func isErrorf(fun ast.Expr) bool {
+	s, ok := fun.(*ast.SelectorExpr)
+	return ok && name(s.X) == "fmt" && s.Sel.Name == "Errorf"
+}
+
+// WHY: the format's one %w takes err, and its other arguments only name
+// values: a call among them, or a sentinel under the %w, decides.
+func errorfWrapsErr(args []ast.Expr) bool {
+	if len(args) < 2 {
+		return false
+	}
+	format, _ := stringLit(args[0])
+	at := wrapVerb(format)
+	return at >= 0 && at+1 < len(args) && name(args[at+1]) == "err" && !slices.ContainsFunc(args[1:], hasCall)
+}
+
+var verb = regexp.MustCompile(`%[^a-zA-Z%]*[a-zA-Z%]`)
+
+// WHY: the index of the argument the one %w takes, or -1. A format that
+// picks its arguments with [n] or * is too clever to judge.
+func wrapVerb(format string) int {
+	at, n := -1, 0
+	for _, v := range verb.FindAllString(format, -1) {
+		switch {
+		case strings.HasSuffix(v, "%"):
+			continue
+		case strings.ContainsAny(v, "[*"), strings.HasSuffix(v, "w") && at >= 0:
+			return -1
+		case strings.HasSuffix(v, "w"):
+			at = n
+		}
+		n++
+	}
+	return at
+}
+
+// WHY: a wrap like `errors.Wrap(err, "open")` adds words, but a number
+// like 404 is a code, a decision.
+func onlyWords(args []ast.Expr) bool {
+	errs := 0
+	for _, a := range args {
+		if name(a) == "err" {
+			errs++
+		} else if _, ok := stringLit(a); !ok {
+			return false
+		}
+	}
+	return errs == 1
+}
+
+func stringLit(e ast.Expr) (string, bool) {
+	b, ok := e.(*ast.BasicLit)
+	if !ok || b.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(b.Value)
+	return s, err == nil
+}
+
+func hasCall(e ast.Expr) bool {
+	found := false
+	ast.Inspect(e, func(n ast.Node) bool {
+		_, call := n.(*ast.CallExpr)
+		found = found || call
+		return !found
+	})
+	return found
 }
 
 // WHY: nilaway can't see that a call answers whenever its error is nil, so
