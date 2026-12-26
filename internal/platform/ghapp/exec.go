@@ -4,8 +4,9 @@ import (
 	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"strconv"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
 // Identity is the app's bot user, who commits and pushes.
@@ -50,11 +51,12 @@ type Bot struct {
 
 // Exec runs argv as the app, its standard streams the caller's.
 func Exec(ctx context.Context, argv []string, b Bot) error {
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Env = Env(os.Environ(), b.Token, b.Identity)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w", argv[0], err)
+	code, err := run.Attached(ctx, run.Cmd{
+		Env: Env(nil, b.Token, b.Identity), Argv: argv,
+		Stdin: os.Stdin, Stdout: os.Stdout, Stderr: os.Stderr,
+	})
+	if err == nil && code != 0 {
+		err = fmt.Errorf("%s: exit status %d", argv[0], code)
 	}
-	return nil
+	return err
 }

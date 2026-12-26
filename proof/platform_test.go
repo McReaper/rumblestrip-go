@@ -3,6 +3,7 @@ package proof_test
 import (
 	"bytes"
 	"encoding/json"
+	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -744,4 +745,38 @@ func TestTheAppCodeOwnersLeaveTheRereadsToTheAgent(t *testing.T) {
 	if harness < 0 || free < harness {
 		t.Errorf("CODEOWNERS must list /%s with no owner after /.rumblestrip/:\n%s", staledocs.File, strings.Join(lines, "\n"))
 	}
+}
+
+// WHY: run gives every process Rumblestrip starts a deadline, so a hung
+// tool can't hang the hook or the gate that started it. A process started
+// anywhere else would have none.
+func TestOnlyRunStartsAProcess(t *testing.T) {
+	var found []string
+	for _, root := range []string{"../cmd", "../internal"} {
+		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				found = append(found, startsAProcess(t, path)...)
+			}
+			return err
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(found) > 0 {
+		t.Errorf("only internal/platform/run starts a process:\n%s", strings.Join(found, "\n"))
+	}
+}
+
+func startsAProcess(t *testing.T, path string) []string {
+	t.Helper()
+	slash := filepath.ToSlash(path)
+	if !strings.HasSuffix(slash, ".go") || strings.HasSuffix(slash, "_test.go") || strings.Contains(slash, "/testdata/") || strings.HasPrefix(slash, "../internal/platform/run/") {
+		return nil
+	}
+	var found []string
+	for _, call := range regexp.MustCompile(`\b(exec\.Command(Context)?|os\.StartProcess)\(`).FindAllString(readFile(t, path), -1) {
+		found = append(found, slash+": "+call)
+	}
+	return found
 }

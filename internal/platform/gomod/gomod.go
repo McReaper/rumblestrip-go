@@ -2,11 +2,11 @@
 package gomod
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"io/fs"
+	"slices"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
@@ -37,17 +37,37 @@ func License(ctx context.Context, module, version string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	for _, name := range []string{"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "COPYING.md", "LICENSE-MIT", "LICENSE-APACHE"} {
-		data, err := files.ReadIn(m.Dir, name)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return "", fmt.Errorf("the license of %s@%s: %w", module, version, err)
-		}
-		return string(data), nil
+	names, err := files.Names(m.Dir)
+	if err != nil {
+		return "", fmt.Errorf("the license of %s@%s: %w", module, version, err)
 	}
-	return "", nil
+	var first error
+	for _, name := range licenseFiles(names) {
+		data, err := files.ReadIn(m.Dir, name)
+		if err == nil {
+			return string(data), nil
+		}
+		if first == nil {
+			first = fmt.Errorf("the license of %s@%s: %w", module, version, err)
+		}
+	}
+	return "", first
+}
+
+// WHY: a module names its license file as it likes, in any case: LICENSE,
+// License, LICENSE.rst, COPYING. Its names that read as one come in this
+// order, the first that reads wins: a folder named license doesn't.
+func licenseFiles(names []string) []string {
+	known := []string{
+		"LICENSE", "LICENSE.md", "LICENSE.txt", "LICENSE.rst", "LICENCE", "LICENCE.md", "LICENCE.txt",
+		"COPYING", "COPYING.md", "COPYING.txt", "LICENSE-MIT", "LICENSE-APACHE",
+	}
+	rank := func(name string) int {
+		return slices.IndexFunc(known, func(k string) bool { return strings.EqualFold(k, name) })
+	}
+	found := slices.DeleteFunc(slices.Clone(names), func(name string) bool { return rank(name) < 0 })
+	slices.SortStableFunc(found, func(a, b string) int { return cmp.Compare(rank(a), rank(b)) })
+	return found
 }
 
 func download(ctx context.Context, module, version string) (downloaded, error) {

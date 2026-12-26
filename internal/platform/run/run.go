@@ -1,4 +1,5 @@
-// Package run starts the external tools Rumblestrip drives.
+// Package run starts the external tools Rumblestrip drives, each with a
+// deadline.
 package run
 
 import (
@@ -8,6 +9,9 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"slices"
+	"strings"
+	"time"
 )
 
 // Output is what a finished command printed and how it exited.
@@ -19,14 +23,47 @@ type Output struct {
 
 // Cmd is a command to run: where, the variables it adds to the caller's
 // environment, its argv, and what it reads on its standard input, if
-// anything. Attached writes its output to Stdout and Stderr.
+// anything. Attached writes its output to Stdout and Stderr. Timeout is
+// how long it may run, its tool's Deadline when zero.
 type Cmd struct {
-	Dir    string
-	Env    []string
-	Argv   []string
-	Stdin  io.Reader
-	Stdout io.Writer
-	Stderr io.Writer
+	Dir     string
+	Env     []string
+	Argv    []string
+	Stdin   io.Reader
+	Stdout  io.Writer
+	Stderr  io.Writer
+	Timeout time.Duration
+}
+
+// Deadline is how long argv may run before it is stopped, by its tool and
+// the go command's or docker's subcommand.
+//
+// WHY: a hung tool would hang the hook or the gate that started it. Each
+// bound is well past the tool's slowest honest run. CI gives a gate 30
+// minutes. go test runs a whole module's tests, and go-mutesting runs them
+// once a mutant. docker exec runs any of Rumblestrip's commands, mutate
+// included. The analyses load the whole module, and gitleaks may read its
+// whole history. The rest answer within seconds.
+func Deadline(argv []string) time.Duration {
+	tool, sub := strings.TrimSuffix(argv[0][strings.LastIndexAny(argv[0], `/\`)+1:], ".exe"), ""
+	if len(argv) > 1 {
+		sub = argv[1]
+	}
+	switch {
+	case tool == "docker" && sub == "exec":
+		return 3 * time.Hour
+	case tool == "go-mutesting":
+		return 2 * time.Hour
+	case tool == "go" && sub == "test":
+		return time.Hour
+	case tool == "docker" && sub == "pull", slices.Contains(analyses(), tool):
+		return 30 * time.Minute
+	}
+	return 10 * time.Minute
+}
+
+func analyses() []string {
+	return []string{"capslock", "deadcode", "gitleaks", "golangci-lint", "govulncheck", "nilaway"}
 }
 
 // Command runs argv in dir with the caller's environment (see Run).
@@ -34,42 +71,60 @@ func Command(ctx context.Context, dir string, argv ...string) (Output, error) {
 	return Run(ctx, Cmd{Dir: dir, Argv: argv})
 }
 
-// Run runs c. It returns an error only when the command could not run; a
-// non-zero exit is reported in Output.Code.
+// Run runs c. It returns an error when the command could not run, or ran
+// past its deadline; a non-zero exit is reported in Output.Code.
 func Run(ctx context.Context, c Cmd) (Output, error) {
-	argv := c.Argv
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.Dir = c.Dir
-	cmd.Env = append(cmd.Environ(), c.Env...)
-	cmd.Stdin = c.Stdin
+	ctx, cancel := bounded(ctx, c)
+	defer cancel()
+	cmd := command(ctx, c)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
-	err := cmd.Run()
-	out := Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
-	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
-		out.Code = exit.ExitCode()
-		return out, nil
-	}
-	if err != nil {
-		return out, fmt.Errorf("%s: %w", argv[0], err)
-	}
-	return out, nil
+	code, err := outcome(ctx, c.Argv[0], cmd.Run())
+	return Output{Stdout: stdout.Bytes(), Stderr: stderr.Bytes(), Code: code}, err
 }
 
 // Attached runs c with its output going straight to c.Stdout and c.Stderr,
-// as it comes, and returns its exit code. It returns an error only when the
-// command could not run.
+// as it comes, and returns its exit code. It returns an error when the
+// command could not run, or ran past its deadline.
 func Attached(ctx context.Context, c Cmd) (int, error) {
+	ctx, cancel := bounded(ctx, c)
+	defer cancel()
+	cmd := command(ctx, c)
+	cmd.Stdout, cmd.Stderr = c.Stdout, c.Stderr
+	return outcome(ctx, c.Argv[0], cmd.Run())
+}
+
+func bounded(ctx context.Context, c Cmd) (context.Context, context.CancelFunc) {
+	d := c.Timeout
+	if d == 0 {
+		d = Deadline(c.Argv)
+	}
+	return context.WithTimeoutCause(ctx, d, fmt.Errorf("stopped after %s, its deadline: %w", d, context.DeadlineExceeded))
+}
+
+// WHY: a tool stopped at its deadline can leave children that hold its
+// output open, as go test leaves its test binaries; Wait stops waiting for
+// them after WaitDelay.
+func command(ctx context.Context, c Cmd) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(cmd.Environ(), c.Env...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
-	err := cmd.Run()
+	cmd.Stdin = c.Stdin
+	cmd.WaitDelay = 10 * time.Second
+	return cmd
+}
+
+// WHY: a tool stopped at its deadline, or as the caller gave up, exits as
+// if killed; that is no verdict of the tool's, so it is an error.
+func outcome(ctx context.Context, tool string, err error) (int, error) {
+	if err == nil {
+		return 0, nil
+	}
+	if ctx.Err() != nil {
+		return -1, fmt.Errorf("%s: %w", tool, context.Cause(ctx))
+	}
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
 		return exit.ExitCode(), nil
 	}
-	if err != nil {
-		return 0, fmt.Errorf("%s: %w", c.Argv[0], err)
-	}
-	return 0, nil
+	return 0, fmt.Errorf("%s: %w", tool, err)
 }
