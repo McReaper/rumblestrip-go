@@ -4,9 +4,9 @@ import "testing"
 
 const testTool = "test/"
 
-// WHY: some rules live in the template's own tests (the smoke test), not
-// in a linter; a case breaks the program, and each failing test is a
-// finding, at the line of the check that failed.
+// WHY: the Tests gate runs the app's tests and Rumblestrip's own smoke
+// test of the programs it builds; a case breaks the program, and each
+// failure is a finding, a test's at the line of the check that failed.
 func TestTheTemplatesTestsReportEveryCase(t *testing.T) {
 	proveTool(t, testTool)
 }

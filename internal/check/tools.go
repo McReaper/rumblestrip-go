@@ -2,6 +2,7 @@ package check
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/build"
 	"maps"
@@ -145,7 +146,17 @@ func vulnGate(ctx context.Context, o Options) Result {
 	return r
 }
 
+// WHY: the program people run is judged beside its tests, by Rumblestrip
+// itself (see smokeFindings).
 func testGate(ctx context.Context, o Options) Result {
+	r := goTests(ctx, o)
+	smoked, err := smokeFindings(ctx, o.Dir)
+	r.Findings = append(r.Findings, smoked...)
+	r.Err = errors.Join(r.Err, err)
+	return r
+}
+
+func goTests(ctx context.Context, o Options) Result {
 	pkgs, err := testedPackages(ctx, o.Dir)
 	if err != nil {
 		return failed(err)

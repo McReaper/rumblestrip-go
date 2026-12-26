@@ -148,9 +148,9 @@ Drift: hollow tests, written or changed to pass.
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
   - An `if err != nil { return … }` is left out, as in mutation (ADR 4). The infra, the wiring and the platform stay the unit tests'.
   - Proof: `spec-unreached`.
-- **The program people run is tested.**
-  - The template's smoke test calls every MCP tool and CLI command of the built program with its example.
-  - Proof: `m6-broken-program`, `TestTheTemplatesTestsReportEveryCase`.
+- **The program people run starts.**
+  - Tests run each built program's `--help`, and an MCP server's `mcp` command, which must list a tool.
+  - Proof: `m6-broken-program`, `m6-program-wont-start`, `TestTheTemplatesTestsReportEveryCase`.
 - **Every test asserts something:** `rumblestrip-vet testassert`. Its package's helpers must assert.
   - Proof: `e6-tests`.
 - **No mocks.** depguard denies gomock and testify, so a test's fake implements the interface.
