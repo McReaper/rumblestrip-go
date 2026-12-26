@@ -13,3 +13,8 @@ func System() (*x509.CertPool, string, error) {
 	pool, err := x509.SystemCertPool()
 	return pool, mime.TypeByExtension(".html"), err
 }
+
+func Settings(at time.Time) ([]string, time.Time, error) {
+	exts, err := mime.ExtensionsByType("text/html")
+	return exts, at.In(time.Local).Local(), err
+}

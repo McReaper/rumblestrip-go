@@ -21,3 +21,15 @@ func Kind(ext string) string {
 func Roots() (*x509.CertPool, error) {
 	return x509.SystemCertPool()
 }
+
+func Extensions(kind string) ([]string, error) {
+	return mime.ExtensionsByType(kind)
+}
+
+func Here(at time.Time) time.Time {
+	return at.In(time.Local)
+}
+
+func Mine(at time.Time) time.Time {
+	return at.Local()
+}

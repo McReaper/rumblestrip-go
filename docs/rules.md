@@ -250,7 +250,7 @@ Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`,
 ## M10: testability (blocking)
 
 - depguard (`pure`) keeps the standard library's doors out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `syscall`, `database/sql`, `log/slog`, `reflect` and randomness. capslock holds an outside module's for approval.
-- forbidigo refuses `time.Now`, `time.Sleep`, `os.Getenv`, `time.LoadLocation`, `mime.TypeByExtension` and `x509.SystemCertPool` there.
+- forbidigo refuses `time.Now`, `time.Sleep`, `os.Getenv`, `time.LoadLocation`, `time.Local`, `mime.TypeByExtension`, `mime.ExtensionsByType` and `x509.SystemCertPool` there.
 - gochecknoglobals and gochecknoinits.
 - *Guided:* the template reads its configuration once, at startup.
 
