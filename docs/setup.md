@@ -10,9 +10,9 @@
 
 ## 2. The files the repository keeps
 
-- `.github/workflows/rumblestrip.yml`, `rumblestrip-approval.yml` and `rumblestrip-renovate.yml`: they call Rumblestrip's checks and Renovate at the version they pin.
+- `.github/workflows/rumblestrip.yml`, `rumblestrip-approval.yml` and `rumblestrip-renovate.yml`: they call Rumblestrip's checks and Renovate at their pin.
 - `renovate.json`: Renovate proposes each update a week after release. Rumblestrip merges the Go modules' once green. You approve and merge each Rumblestrip release.
-- `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval on them.
+- `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval.
 - `.claude/settings.json`: turns Rumblestrip's plugin on, refuses what reaches past it (merging, a force push, skipping hooks, editing `.github/`), and names you co-author of the agent's commits.
 - `.rumblestrip/app.json`: names the agent's App by its Client ID, no secret. It's yours.
 
@@ -23,15 +23,15 @@ Once Rumblestrip's workflow is on the default branch:
 - **The default branch** takes changes only through a pull request, squash-merged. It needs two checks from GitHub Actions: `Pull request / Check`, every check passed, and `Rumblestrip / Owner approval`, your approval of what is yours.
 - **Tags**: only you create or move one, and a published release can't change.
 - **A push holding a known secret** is refused, where GitHub offers it: public repositories, or with Secret Protection.
-- **Each App's secrets**, so Rumblestrip merges as the agent's App, and Renovate runs as the updates App.
+- **Each App's secrets**, so Rumblestrip merges as the agent's App, and Renovate as the updates App.
 - Merged branches are deleted, and a branch behind its base can be updated.
 
 ## The agent's machine
 
-The plugin runs the agent's checks in Rumblestrip's image, through Docker, as CI does. Run `/rumblestrip:setup` in Claude Code once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, and not in a git submodule.
+The plugin runs the agent's checks in Rumblestrip's image, through Docker, like CI. In Claude Code 2.1.324 or later, run `/rumblestrip:setup` once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse every command and edit. The image runs on x86-64 only, not in a git submodule.
 
 ## Harder to undo: managed settings
 
-The agent could edit `.claude/settings.json`. To stop that, copy [`managed-settings.json`](managed-settings.json) to the machine's managed settings: `C:\Program Files\ClaudeCode\managed-settings.json` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux. No other settings override it.
+The agent could edit `.claude/settings.json`. To keep its refusals and the plugin on anyway, copy [`managed-settings.json`](managed-settings.json) to the machine's managed settings: `C:\Program Files\ClaudeCode\managed-settings.json` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux. Only CI checks the plugin's version.
 
-Settings and hooks only slow the agent down; GitHub's rules are what hold.
+Settings and hooks only slow the agent; GitHub's rules hold.

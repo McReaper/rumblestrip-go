@@ -3,7 +3,7 @@
 ## Decision
 
 - The `go` line is the newest Go that the pinned golangci-lint can analyze, because golangci-lint must be built with a Go at least as new. The `toolchain` line is that release's latest patch.
-- The release must be one that Go still supports, and govulncheck fails on any vulnerability the code calls.
+- The release must be one that Go still supports. govulncheck fails on any vulnerability the code calls, in the standard library too.
 - Moving either line is a protected change, so it needs the owner's approval.
 
 ## Why
@@ -13,4 +13,4 @@
 
 ## Consequences
 
-When a Go release reaches end of life, govulncheck fails the gate before anything ships. Moving to the next release is a reviewed change, made together with golangci-lint.
+Nothing fails the day a Go release reaches end of life. It gets no more fixes, so govulncheck fails the gate once a vulnerability the code calls is found in it. Moving to the next release is a reviewed change, made together with golangci-lint.
