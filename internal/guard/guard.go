@@ -23,16 +23,17 @@ const (
 )
 
 // Check returns every rule d breaks that its lines show: bypasses, which
-// block everywhere, and protected changes and size, which need a code
-// owner's approval before merge (see NeedsApproval). A key or an env file
-// committed is gitleaks', with Rumblestrip's rules.
+// block everywhere, protected changes, which need a code owner's approval
+// before merge (see NeedsApproval), and the size, which blocks a pull
+// request (see PullRequestOnly). A key or an env file committed is
+// gitleaks', with Rumblestrip's rules.
 func Check(d Diff) []Finding {
 	var out []Finding
 	for _, f := range d.Files {
 		out = append(out, bypasses(f)...)
 		out = append(out, protected(f)...)
 	}
-	return append(out, size(d)...)
+	return append(append(out, size(d)...), renamed(d)...)
 }
 
 // Run reads the change from base to the working tree of the git repository
@@ -79,16 +80,17 @@ func (f Finding) Subject() string {
 
 // NeedsApproval reports whether f is a change the owner may approve rather
 // than a rule broken: the spec, the harness, a dependency or the go line, a
-// library's API, a new power over the world, or a change over the size.
+// library's API, or a new power over the world.
 func (f Finding) NeedsApproval() bool {
-	return strings.HasPrefix(f.Rule, "protected-") || strings.HasPrefix(f.Rule, "size-")
+	return strings.HasPrefix(f.Rule, "protected-")
 }
 
 // PullRequestOnly reports whether f judges a pull request, which only a
 // run against its own base can tell: CI's. Locally, a branch also holds the
-// branches below it in its stack.
+// branches below it in its stack: the spec's, or the parts a big change
+// was split into.
 func (f Finding) PullRequestOnly() bool {
-	return f.Rule == "spec-alone"
+	return f.Rule == "spec-alone" || strings.HasPrefix(f.Rule, "size-")
 }
 
 // Blocking returns the findings that fail the guard: the broken rules.

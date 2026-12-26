@@ -1,0 +1,5 @@
+@@
+ 		Name:        "add_note",
+-		Description: "Adds a note and returns its id. Never overwrites: a second note with the same title in the same second is refused.",
++		Description: "Adds a note and returns its id. Never overwrites: a note with the same title in the same second is refused.",
+ 		Effect:      op.Additive,

@@ -1,0 +1,8 @@
+@@
+ // dropped from the letters they sit on.
+-func Make(s string) string {
++func Make(s string, sep string) string {
+ 	bare := strings.Map(dropMarks, norm.NFKD.String(s))
+-	return strings.ToLower(strings.Join(strings.FieldsFunc(bare, isSeparator), "-"))
++	return strings.ToLower(strings.Join(strings.FieldsFunc(bare, isSeparator), sep))
+ }

@@ -21,28 +21,47 @@ func Module(p string) (dir, name string, ok bool) {
 	return m[1], m[2], true
 }
 
+const rumblestrip = "github.com/McReaper/rumblestrip-go"
+
+// WHY: the owner reads the spec, not the code (ADR 9), so approving a big
+// change read nothing: the agent splits it, and a stack keeps each part on
+// the one below. A change that can't be split is the owner's to decide.
+const split = "split it into pull requests within the limit, each on the branch of the one below, stacked with gh stack link; " +
+	"if it can't be split, stop and ask the owner"
+
 func size(d Diff) []Finding {
-	lines := 0
-	var modules []string
-	for _, f := range d.Files {
-		if !isProduction(f.Path) {
-			continue
-		}
-		lines += len(f.Added) + f.Removed
-		if _, m, ok := Module(f.Path); ok && !slices.Contains(modules, m) {
-			modules = append(modules, m)
-		}
-	}
+	lines, modules := measure(d)
 	var out []Finding
 	if lines > MaxProductionLines {
 		out = append(out, Finding{"size-lines", "", 0, fmt.Sprintf(
-			"T3: this change touches %d production lines, the limit is %d: split it into changes a reviewer can read", lines, MaxProductionLines)})
+			"T3: this change touches %d production lines, the limit is %d: %s", lines, MaxProductionLines, split)})
 	}
 	if len(modules) > MaxModules {
 		out = append(out, Finding{"size-modules", "", 0, fmt.Sprintf(
-			"T3/E2: this change touches %d modules (%s): change one module per pull request", len(modules), strings.Join(modules, ", "))})
+			"T3/E2: this change touches %d modules (%s), the limit is %d: %s", len(modules), strings.Join(modules, ", "), MaxModules, split)})
 	}
 	return out
+}
+
+// WHY: Rumblestrip itself is laid out by command, not by module (ADR 11),
+// and its cases and its template are apps it judges, each a Go module of
+// its own: its size is its own code's lines, in no module.
+func measure(d Diff) (lines int, modules []string) {
+	own := d.Module == rumblestrip
+	for _, f := range d.Files {
+		if !isProduction(f.Path) || own && isFixture(f.Path) {
+			continue
+		}
+		lines += len(f.Added) + f.Removed
+		if _, m, ok := Module(f.Path); ok && !own && !slices.Contains(modules, m) {
+			modules = append(modules, m)
+		}
+	}
+	return lines, modules
+}
+
+func isFixture(p string) bool {
+	return strings.HasPrefix(p, "proof/cases/") || strings.HasPrefix(p, "template/")
 }
 
 func isProduction(p string) bool {
