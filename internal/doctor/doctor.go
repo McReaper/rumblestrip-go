@@ -33,7 +33,13 @@ type Repository struct {
 
 // Run checks each piece Rumblestrip needs on r, in the order init sets them.
 func Run(ctx context.Context, r Repository) []Line {
-	return []Line{app(r), secrets(ctx, r), ruleset(ctx, r), pushProtection(ctx, r), image(ctx, r)}
+	have := secretNames(ctx, r)
+	return []Line{
+		app(r), updates(r),
+		have.check(appSecrets{"the App's secrets", "RUMBLESTRIP_APP", "Rumblestrip can't merge", "Rumblestrip merges as the App"}),
+		have.check(appSecrets{"the updates App's secrets", "RENOVATE_APP", "Renovate can't run", "Renovate runs as the updates App"}),
+		ruleset(ctx, r), pushProtection(ctx, r), image(ctx, r),
+	}
 }
 
 func app(r Repository) Line {
@@ -47,24 +53,54 @@ func app(r Repository) Line {
 	return Line{true, "the agent's App: " + ghapp.RepoFile + " names " + id}
 }
 
-func secrets(ctx context.Context, r Repository) Line {
+// WHY: Renovate runs every night from the caller init writes, and reads
+// renovate.json, which it needs: without either, no update comes.
+func updates(r Repository) Line {
+	for _, f := range []string{".github/workflows/rumblestrip-renovate.yml", "renovate.json"} {
+		if _, err := files.ReadIn(r.Dir, f); err != nil {
+			return Line{false, "the updates: no " + f + ", so Renovate proposes none: run rumblestrip init"}
+		}
+	}
+	return Line{true, "the updates: Renovate runs every night, as renovate.json says"}
+}
+
+type secretList struct {
+	repo  string
+	names []string
+	err   error
+}
+
+func secretNames(ctx context.Context, r Repository) secretList {
 	var got struct {
 		Secrets []struct {
 			Name string `json:"name"`
 		} `json:"secrets"`
 	}
 	if err := r.get(ctx, "repos/"+r.Name+"/actions/secrets", &got); err != nil {
-		return Line{false, "the App's secrets: " + err.Error()}
+		return secretList{repo: r.Name, err: err}
 	}
-	var names []string
+	l := secretList{repo: r.Name}
 	for _, s := range got.Secrets {
-		names = append(names, s.Name)
+		l.names = append(l.names, s.Name)
 	}
-	missing, _ := diff([]string{"RUMBLESTRIP_APP_CLIENT_ID", "RUMBLESTRIP_APP_KEY"}, names)
+	return l
+}
+
+// WHY: each App's workflow mints its token from the App's Client ID and
+// key, which init github stores as two secrets named alike.
+type appSecrets struct {
+	line, prefix, without, with string
+}
+
+func (l secretList) check(s appSecrets) Line {
+	if l.err != nil {
+		return Line{false, s.line + ": " + l.err.Error()}
+	}
+	missing, _ := diff([]string{s.prefix + "_CLIENT_ID", s.prefix + "_KEY"}, l.names)
 	if len(missing) > 0 {
-		return Line{false, "the App's secrets: " + strings.Join(missing, " and ") + " missing, so Rumblestrip can't merge: run rumblestrip init github --repo " + r.Name}
+		return Line{false, s.line + ": " + strings.Join(missing, " and ") + " missing, so " + s.without + ": run rumblestrip init github --repo " + l.repo}
 	}
-	return Line{true, "the App's secrets: both there, so Rumblestrip merges as the App"}
+	return Line{true, s.line + ": both there, so " + s.with}
 }
 
 func pushProtection(ctx context.Context, r Repository) Line {

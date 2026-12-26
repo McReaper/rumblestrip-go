@@ -24,14 +24,17 @@ func (f fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
 
 const commit = "0123456789abcdef0123456789abcdef01234567"
 
-// WHY: a repository init set up whole: the App named, its secrets, the
-// ruleset as init writes it, push protection on, and a published pin.
+// WHY: a repository init set up whole: the App named, Renovate's caller
+// and config, both Apps' secrets, the ruleset as init writes it, push
+// protection on, and a published pin.
 func whole(t *testing.T) (fakeGitHub, string) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, content := range map[string]string{
-		".rumblestrip/app.json":             `{"client_id": "Iv23abc"}`,
-		".github/workflows/rumblestrip.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n",
+		".rumblestrip/app.json":                      `{"client_id": "Iv23abc"}`,
+		".github/workflows/rumblestrip.yml":          "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n",
+		".github/workflows/rumblestrip-renovate.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v1.0.0\n",
+		"renovate.json":                              "{}\n",
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
 			t.Fatal(err)
@@ -45,7 +48,7 @@ func whole(t *testing.T) (fakeGitHub, string) {
 		t.Fatal(err)
 	}
 	return fakeGitHub{
-		get("/actions/secrets"): `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}, {"name": "RUMBLESTRIP_APP_KEY"}]}`,
+		get("/actions/secrets"): `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}, {"name": "RUMBLESTRIP_APP_KEY"}, {"name": "RENOVATE_APP_CLIENT_ID"}, {"name": "RENOVATE_APP_KEY"}]}`,
 		get("/rulesets"):        `[{"id": 7, "name": "main: a change merges once its checks pass and the owner approved what is theirs"}]`,
 		get("/rulesets/7"):      string(ruleset),
 		get(""):                 `{"security_and_analysis": {"secret_scanning_push_protection": {"status": "enabled"}}}`,
@@ -93,8 +96,19 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 			t.Helper()
 			remove(t, filepath.Join(dir, ".rumblestrip/app.json"))
 		},
-		"RUMBLESTRIP_APP_KEY missing": func(_ *testing.T, api fakeGitHub, _ string) {
-			api[get("/actions/secrets")] = `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}]}`
+		"RUMBLESTRIP_APP_KEY missing, so Rumblestrip can't merge": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("/actions/secrets")] = `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}, {"name": "RENOVATE_APP_CLIENT_ID"}, {"name": "RENOVATE_APP_KEY"}]}`
+		},
+		"RENOVATE_APP_CLIENT_ID missing, so Renovate can't run": func(_ *testing.T, api fakeGitHub, _ string) {
+			api[get("/actions/secrets")] = `{"secrets": [{"name": "RUMBLESTRIP_APP_CLIENT_ID"}, {"name": "RUMBLESTRIP_APP_KEY"}, {"name": "RENOVATE_APP_KEY"}]}`
+		},
+		"no .github/workflows/rumblestrip-renovate.yml, so Renovate proposes none": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			remove(t, filepath.Join(dir, ".github/workflows/rumblestrip-renovate.yml"))
+		},
+		"no renovate.json, so Renovate proposes none": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			remove(t, filepath.Join(dir, "renovate.json"))
 		},
 		"GitHub enforces none of Rumblestrip's rules": func(_ *testing.T, api fakeGitHub, _ string) {
 			api[get("/rulesets")] = `[]`
