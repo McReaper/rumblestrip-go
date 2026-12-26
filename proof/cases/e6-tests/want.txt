@@ -1,6 +1,8 @@
 # E6/M6: a white-box test (package add, not add_test), even in export_test.go, which the linter skips by default, a helper without t.Helper, and a temp dir the test never cleans.
+# A test that only calls a helper is judged by the helper's body: this one fails only on an error.
 golangci/testpackage internal/notes/internal/add/whitebox_test.go:1 package should be `add_test` instead of `add`
 golangci/thelper internal/notes/internal/add/whitebox_test.go:8 test helper function should start from t\.Helper\(\)
 golangci/usetesting internal/notes/internal/add/whitebox_test.go:9 os\.MkdirTemp\(\) could be replaced by t\.TempDir\(\) in scratch
 rumblestrip-vet/testassert internal/notes/internal/add/trivial_test.go:16 M6: TestAddRuns only fails on an error or a nil
+rumblestrip-vet/testassert internal/notes/internal/add/trivial_test.go:30 M6: TestAddRunsThroughAHelper only fails on an error or a nil
 golangci/testpackage internal/notes/internal/add/export_test.go:1 package should be `add_test` instead of `add`
