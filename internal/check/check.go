@@ -8,6 +8,7 @@ package check
 import (
 	"context"
 	"fmt"
+	"os"
 	"runtime"
 	"slices"
 	"strconv"
@@ -16,6 +17,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"golang.org/x/tools/go/packages"
 )
@@ -118,7 +120,7 @@ func Package(ctx context.Context, o Options, pattern string) []Result {
 // Compiles reports whether the packages pattern names in the module at dir
 // compile for the host's system, their tests included.
 func Compiles(ctx context.Context, dir, pattern string) bool {
-	cfg := &packages.Config{Context: ctx, Mode: packages.NeedName | packages.NeedTypes, Dir: dir, Tests: true}
+	cfg := &packages.Config{Context: ctx, Mode: packages.NeedName | packages.NeedTypes, Dir: dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace)}
 	pkgs, err := packages.Load(cfg, pattern)
 	if err != nil {
 		return false

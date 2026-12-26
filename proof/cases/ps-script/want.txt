@@ -1,4 +1,5 @@
 # Scripts: a PowerShell installer with an alias, Write-Host, Invoke-Expression, and a password taken as plain text and never used.
+# The PSScriptAnalyzerSettings.psd1 beside it excludes the Invoke-Expression rule, and Rumblestrip gives its own settings.
 psscriptanalyzer/PSAvoidUsingPlainTextForPassword scripts/install.ps1:2 should not use String type
 psscriptanalyzer/PSReviewUnusedParameter scripts/install.ps1:2 declared but not used
 psscriptanalyzer/PSAvoidUsingCmdletAliases scripts/install.ps1:5 'gci' is an alias of 'Get-ChildItem'
