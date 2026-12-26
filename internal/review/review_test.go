@@ -3,7 +3,6 @@ package review_test
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -86,17 +85,65 @@ func TestTheStatusAndTheLabelFollowTheOwnersApproval(t *testing.T) {
 }
 
 // WHY: GitHub notifies the account an @name outside code names: a sheet
-// saying a scenario got its @wip tag would ping someone called wip.
+// saying a scenario got its @wip tag would ping someone called wip. The
+// gates file's words reach the sheet too, in code, where a mention, a link,
+// an HTML comment or a heading stays text.
 func TestTheSheetMentionsNoOne(t *testing.T) {
 	var changes []spec.Change
 	for _, k := range []spec.ChangeKind{spec.Added, spec.Changed, spec.Removed, spec.Disabled} {
 		changes = append(changes, spec.Change{Kind: k, File: "features/notes.feature", Line: 7, Name: "A note is listed"})
 	}
-	got := review.Sheet{Spec: changes, State: review.Waiting}.Markdown("v1.0.0")
-	outside := regexp.MustCompile("`[^`]*`").ReplaceAllString(got, "")
-	if strings.Contains(outside, "@") {
-		t.Errorf("the sheet has an @ outside code:\n%s", got)
+	gates := gatesSheet(t, `{"off": {"@octocat": "Ask @octocat <!-- hidden --> [why](https://example.com) or `+"`go vet`"+`\n# now", "go-arch-lint": "ends in a tick`+"`"+`"}}`)
+	got := review.Sheet{Spec: changes, Approval: gates.Approval, State: review.Waiting}.Markdown("v1.0.0")
+	outside := outsideCode(got)
+	for _, bad := range []string{"@", "<!-- hidden", "](https://example.com", "\n# now"} {
+		if strings.Contains(outside, bad) {
+			t.Errorf("the sheet has %q outside code:\n%s", bad, got)
+		}
 	}
+	if len(gates.Approval) != 2 {
+		t.Errorf("the sheet names %d gates, want 2:\n%s", len(gates.Approval), got)
+	}
+}
+
+// WHY: a code span opens with a run of backticks and closes at the next
+// run of the same length, as CommonMark reads it.
+func outsideCode(s string) string {
+	var b strings.Builder
+	for s != "" {
+		i := strings.IndexByte(s, '`')
+		if i < 0 {
+			b.WriteString(s)
+			break
+		}
+		b.WriteString(s[:i])
+		n := len(s[i:]) - len(strings.TrimLeft(s[i:], "`"))
+		rest := s[i+n:]
+		end := closingRun(rest, n)
+		if end < 0 {
+			b.WriteString(s[i : i+n])
+			s = rest
+			continue
+		}
+		s = rest[end+n:]
+	}
+	return b.String()
+}
+
+func closingRun(s string, n int) int {
+	for i := 0; i < len(s); {
+		j := strings.IndexByte(s[i:], '`')
+		if j < 0 {
+			return -1
+		}
+		start := i + j
+		run := len(s[start:]) - len(strings.TrimLeft(s[start:], "`"))
+		if run == n {
+			return start
+		}
+		i = start + run
+	}
+	return -1
 }
 
 func gitIn(t *testing.T, dir string, args ...string) {
@@ -106,10 +153,9 @@ func gitIn(t *testing.T, dir string, args ...string) {
 	}
 }
 
-// WHY: the owner asks the agent to turn a check off, and approves the
-// pull request from its sheet: it says which check and the reason the file
-// gives, and the pull request waits for them.
-func TestTheSheetSaysWhichCheckTheChangeTurnsOffAndWhy(t *testing.T) {
+// WHY: a change that adds a gates file to a repository that had none.
+func gatesSheet(t *testing.T, gates string) review.Sheet {
+	t.Helper()
 	dir := t.TempDir()
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
@@ -117,17 +163,24 @@ func TestTheSheetSaysWhichCheckTheChangeTurnsOffAndWhy(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, ".rumblestrip"), 0o750); err != nil {
 		t.Fatal(err)
 	}
-	gates := "{\n  \"off\": {\n    \"go-arch-lint\": \"The app keeps an older layout.\"\n  }\n}\n"
 	if err := os.WriteFile(filepath.Join(dir, ".rumblestrip", "gates.json"), []byte(gates), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-q", "-m", "chore: turn go-arch-lint off")
+	gitIn(t, dir, "commit", "-q", "-m", "chore: turn a gate off")
 	s, err := review.Build(t.Context(), dir, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "- the go-arch-lint check turns off, because \"The app keeps an older layout.\" (`.rumblestrip/gates.json:3`)\n"
+	return s
+}
+
+// WHY: the owner asks the agent to turn a check off, and approves the
+// pull request from its sheet: it says which check and the reason the file
+// gives, and the pull request waits for them.
+func TestTheSheetSaysWhichCheckTheChangeTurnsOffAndWhy(t *testing.T) {
+	s := gatesSheet(t, "{\n  \"off\": {\n    \"go-arch-lint\": \"The app keeps an older layout.\"\n  }\n}\n")
+	want := "- the `go-arch-lint` check turns off, because `The app keeps an older layout.` (`.rumblestrip/gates.json:3`)\n"
 	if got := s.Markdown(""); s.State != review.Waiting || !s.Labels()["human-review"] || !strings.Contains(got, want) {
 		t.Errorf("state %s, the sheet lacks %q:\n%s", s.State, want, got)
 	}

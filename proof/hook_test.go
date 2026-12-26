@@ -68,6 +68,9 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 // the guard then holds for the owner.
 func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.T) {
 	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
 	for file, code := range map[string]int{
 		".rumblestrip/gates.json":           0,
 		".rumblestrip/reread.jsonl":         2,

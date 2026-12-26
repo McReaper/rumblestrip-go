@@ -36,9 +36,9 @@ func TestAChangeToTheGatesSaysWhichGoesOffOrBackOnAndWhy(t *testing.T) {
 	r.git("branch", "base")
 	r.commit(map[string]string{gates: "{\n  \"off\": {\n    \"go-arch-lint\": \"Laid out by command: no slices.\",\n    \"nilaway\": \"A library.\",\n    \"sweep\": \"Old code, kept.\"\n  }\n}\n"})
 	want := []string{
-		`protected-gates .rumblestrip/gates.json:3 the go-arch-lint check turns off, because "Laid out by command: no slices."`,
-		`protected-gates .rumblestrip/gates.json:0 the mutate check turns back on`,
-		`protected-gates .rumblestrip/gates.json:5 the sweep check stays off, now because "Old code, kept."`,
+		"protected-gates .rumblestrip/gates.json:3 the `go-arch-lint` check turns off, because `Laid out by command: no slices.`",
+		"protected-gates .rumblestrip/gates.json:0 the `mutate` check turns back on",
+		"protected-gates .rumblestrip/gates.json:5 the `sweep` check stays off, now because `Old code, kept.`",
 	}
 	if diff := cmp.Diff(want, gateFindings(t, r)); diff != "" {
 		t.Errorf("findings (-want +got):\n%s", diff)
@@ -56,8 +56,8 @@ func TestAChangeToTheGatesThatMovesNoneIsStillTheOwners(t *testing.T) {
 		deleted       []string
 		want          []string
 	}{
-		"added":       {after: sweepOff, want: []string{`protected-gates .rumblestrip/gates.json:1 the sweep check turns off, because "Old code."`}},
-		"deleted":     {before: sweepOff, deleted: []string{gates}, want: []string{"protected-gates .rumblestrip/gates.json:0 the sweep check turns back on"}},
+		"added":       {after: sweepOff, want: []string{"protected-gates .rumblestrip/gates.json:1 the `sweep` check turns off, because `Old code.`"}},
+		"deleted":     {before: sweepOff, deleted: []string{gates}, want: []string{"protected-gates .rumblestrip/gates.json:0 the `sweep` check turns back on"}},
 		"reformatted": {before: sweepOff, after: map[string]string{gates: "{\"off\": {\n  \"sweep\": \"Old code.\"\n}}\n"}, want: changed},
 		"not JSON":    {before: sweepOff, after: map[string]string{gates: "{\"off\": {\"sweep\": }}\n"}, want: changed},
 	} {

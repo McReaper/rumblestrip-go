@@ -62,17 +62,39 @@ func movedGates(f File, before, after map[string]string) []Finding {
 		var subject string
 		switch {
 		case off && !wasOff:
-			subject = fmt.Sprintf("the %s check turns off, because %q", id, why)
+			subject = "the " + codeSpan(id) + " check turns off, because " + codeSpan(why)
 		case wasOff && !off:
-			subject = "the " + id + " check turns back on"
+			subject = "the " + codeSpan(id) + " check turns back on"
 		case why != was:
-			subject = fmt.Sprintf("the %s check stays off, now because %q", id, why)
+			subject = "the " + codeSpan(id) + " check stays off, now because " + codeSpan(why)
 		default:
 			continue
 		}
 		out = append(out, Finding{"protected-gates", GatesFile, gateLine(f, id, off), "T2: " + subject + gatesWhy})
 	}
 	return out
+}
+
+// WHY: the owner reads the file's words on the sheet, which is Markdown:
+// in a code span, a mention, a link or an HTML comment stays text. Its
+// fence is longer than any run of backticks inside, and a line break,
+// which would end the sheet's line, becomes a space.
+func codeSpan(s string) string {
+	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	run, longest := 0, 0
+	for _, r := range s {
+		if r != '`' {
+			run = 0
+			continue
+		}
+		run++
+		longest = max(longest, run)
+	}
+	fence := strings.Repeat("`", longest+1)
+	if strings.HasPrefix(s, "`") || strings.HasSuffix(s, "`") {
+		s = " " + s + " "
+	}
+	return fence + s + fence
 }
 
 func gateLine(f File, id string, off bool) int {

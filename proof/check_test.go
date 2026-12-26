@@ -120,3 +120,23 @@ func TestCheckSkipsTheGatesTheOwnerTurnedOff(t *testing.T) {
 		t.Errorf("a gate turned off without a reason: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: CI lists a pull request's jobs from its base's gates file, and each
+// job reads that file too: a change that turns a gate off takes effect once
+// merged, and can't skip the gate that would fail it. Locally, the tree's
+// file decides.
+func TestAPullRequestCantTurnOffItsOwnGate(t *testing.T) {
+	dir := changeOf(t, caseNamed(t, "e1-boundaries"))
+	commitFile(t, dir, map[string]string{".rumblestrip/gates.json": `{"off": {"go-arch-lint": "laid out by command, not by module"}}`})
+	pr := []string{"check", "--only", "go-arch-lint", "--base", "base", "--pull-request"}
+	if out, code := runRumblestrip(t, dir, pr...); code != 1 || strings.Contains(out, "turned off by the owner") {
+		t.Errorf("a pull request that turns its own gate off: exit %d, want 1\n%s", code, out)
+	}
+	if out, code := runRumblestrip(t, dir, "check", "--only", "go-arch-lint", "--base", "base"); code != 0 || !strings.Contains(out, "turned off by the owner") {
+		t.Errorf("the same change, checked locally: exit %d, want 0 and the gate off\n%s", code, out)
+	}
+	gitIn(t, dir, "branch", "-f", "base", "HEAD")
+	if out, code := runRumblestrip(t, dir, pr...); code != 0 || !strings.Contains(out, "turned off by the owner") {
+		t.Errorf("a pull request once the change merged: exit %d, want 0 and the gate off\n%s", code, out)
+	}
+}

@@ -1,6 +1,7 @@
 package check
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
 // OffFile is where a repository's owner turns gates off, each with why:
@@ -24,11 +26,6 @@ type offFile struct {
 
 // TurnedOff returns the gates the owner of the module at dir turned off,
 // each with why; none when the module has no OffFile.
-//
-// WHY: every gate runs unless its owner says otherwise (ADR 11), so a gate
-// Rumblestrip adds later runs everywhere at once. A gate the file names
-// must exist and say why, or a typo would leave a gate on, and an owner's
-// choice would go unexplained.
 func TurnedOff(dir string) (map[string]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
@@ -42,6 +39,31 @@ func TurnedOff(dir string) (map[string]string, error) {
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", OffFile, err)
 	}
+	return parseOff(data)
+}
+
+// TurnedOffAt returns the gates turned off as the commit base of the git
+// repository at dir has OffFile; none when it has none.
+func TurnedOffAt(ctx context.Context, dir, base string) (map[string]string, error) {
+	if err := git.CheckRef(base); err != nil {
+		return nil, err
+	}
+	listed, err := git.Run(ctx, dir, "ls-tree", "--name-only", base, "--", OffFile)
+	if err != nil || strings.TrimSpace(listed) == "" {
+		return map[string]string{}, err
+	}
+	data, err := git.Run(ctx, dir, "show", base+":./"+OffFile)
+	if err != nil {
+		return nil, err
+	}
+	return parseOff([]byte(data))
+}
+
+// WHY: every gate runs unless its owner says otherwise (ADR 11), so a gate
+// Rumblestrip adds later runs everywhere at once. A gate the file names
+// must exist and say why, or a typo would leave a gate on, and an owner's
+// choice would go unexplained.
+func parseOff(data []byte) (map[string]string, error) {
 	var f offFile
 	if err := json.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("read %s: %w", OffFile, err)

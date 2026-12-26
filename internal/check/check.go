@@ -134,7 +134,7 @@ func Compiles(ctx context.Context, dir, pattern string) bool {
 // once, one per CPU: a check takes about its slowest gate, not their sum. A
 // gate its owner turned off doesn't run, and says so.
 func runGates(ctx context.Context, o Options, gs []gate) []Result {
-	off, err := TurnedOff(o.Dir)
+	off, err := turnedOff(ctx, o)
 	return parallel.Map(gs, runtime.NumCPU(), func(g gate) Result {
 		var r Result
 		switch {
@@ -148,6 +148,16 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 		r.ID, r.Gate, r.Title, r.Purpose = g.ID, g.Name, g.Title, g.Purpose
 		return r
 	})
+}
+
+// WHY: CI lists a pull request's jobs from its base's OffFile, and each
+// job reads that one too, so a change can't turn off the gate that would
+// fail it: it takes effect once merged. Locally, the tree's decides.
+func turnedOff(ctx context.Context, o Options) (map[string]string, error) {
+	if o.PullRequest {
+		return TurnedOffAt(ctx, o.Dir, o.Base)
+	}
+	return TurnedOff(o.Dir)
 }
 
 func perSystem(pattern string) []gate {

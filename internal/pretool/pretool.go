@@ -9,14 +9,12 @@ package pretool
 
 import (
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
-	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 )
 
 // Tool is what the agent is about to do, as Claude Code's PreToolUse hook
@@ -25,7 +23,7 @@ type Tool struct {
 	Name     string
 	Command  string // Bash's command line
 	FilePath string // the file an edit writes
-	Dir      string // where the agent works, the repository's root or inside it
+	Dir      string // where the agent works, which a relative FilePath starts from
 }
 
 // Refusal says why a gesture is refused and what to do instead.
@@ -111,17 +109,14 @@ func push(args []string) Refusal {
 // goes through a pull request the owner approves, so those stay editable.
 // So does the gates file, which the owner asks the agent to change: the
 // guard holds the change for them, and CI reads the base's copy, so it
-// takes effect once merged.
+// takes effect once merged. A path the hook can't resolve may lead to
+// any of them, so it is refused.
 func edit(dir, file string) Refusal {
-	rel := filepath.ToSlash(file)
-	if filepath.IsAbs(file) && dir != "" {
-		r, ok := files.Rel(dir, file)
-		if !ok {
-			return ""
-		}
-		rel = r
-	}
-	if rel == guard.GatesFile {
+	rel, err := inRepository(dir, file)
+	switch {
+	case err != nil:
+		return Refusal("T2: where an edit of " + file + " writes can't be told (" + err.Error() + "), so it may be the owner's: edit the file by a path that resolves")
+	case rel == guard.GatesFile:
 		return ""
 	}
 	for _, p := range []string{".github/", ".rumblestrip/", ".claude/"} {
