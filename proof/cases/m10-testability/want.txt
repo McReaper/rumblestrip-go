@@ -18,3 +18,14 @@ golangci/forbidigo pkg/stamp/stamp.go:11 use of `os\.Getenv` forbidden because "
 golangci/forbidigo pkg/stamp/stamp.go:11 use of `time\.Now` forbidden because "M10: the domain and pkg/ take the time as
 golangci/gochecknoglobals internal/notes/internal/m10case/m10.go:3 Counter is a global variable
 golangci/gochecknoinits internal/notes/internal/m10case/m10.go:5 don't use `init` function
+# doors.go opens each other door the domain must not: the disk, the network, a database, the log, reflection and randomness.
+golangci/depguard internal/notes/internal/domain/doors.go:4 import 'crypto/rand' is not allowed from list 'pure': M10: randomness comes in
+golangci/depguard internal/notes/internal/domain/doors.go:5 import 'database/sql' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:6 import 'io/fs' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:7 import 'log/slog' is not allowed from list 'pure': M7: the domain and pkg/ don't log
+golangci/depguard internal/notes/internal/domain/doors.go:8 import 'math/rand/v2' is not allowed from list 'pure': M10: randomness comes in
+golangci/depguard internal/notes/internal/domain/doors.go:9 import 'net' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:10 import 'net/rpc' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:11 import 'net/smtp' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:12 import 'net/textproto' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/doors.go:13 import 'reflect' is not allowed from list 'pure': T2: no reflection in the domain or pkg/
