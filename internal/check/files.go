@@ -66,13 +66,15 @@ func actionlintGate(ctx context.Context, o Options) Result {
 
 var zizmorLine = regexp.MustCompile(`^::\w+ file=([^,]+),line=(\d+),title=([^:]+)::[^:]*:\d+: (.*)$`)
 
-// WHY: zizmor exits 11 to 14 by the worst finding's severity.
+// WHY: zizmor exits 11 to 14 by the worst finding's severity. It reads
+// no config and heeds no ignore comment: a zizmor.yml of the repository's,
+// or a comment in a workflow, could silence an audit.
 func zizmorGate(ctx context.Context, o Options) Result {
 	files, err := workflows(ctx, o.Dir)
 	if err != nil || len(files) == 0 {
 		return Result{Err: err}
 	}
-	out, err := run.Command(ctx, o.Dir, append([]string{"zizmor", "--offline", "--format", "github"}, files...)...)
+	out, err := run.Command(ctx, o.Dir, append([]string{"zizmor", "--offline", "--no-config", "--no-ignores", "--format", "github"}, files...)...)
 	if err != nil {
 		return failed(err)
 	}
@@ -88,6 +90,8 @@ func zizmorGate(ctx context.Context, o Options) Result {
 	return found(lines)
 }
 
+// WHY: a .shellcheckrc of the repository's could turn a check off, so
+// shellcheck reads none.
 func shellcheckGate(ctx context.Context, o Options) Result {
 	files, err := tracked(ctx, o.Dir)
 	if err != nil {
@@ -97,7 +101,7 @@ func shellcheckGate(ctx context.Context, o Options) Result {
 	if err != nil || len(scripts) == 0 {
 		return Result{Err: err}
 	}
-	out, err := run.Command(ctx, o.Dir, append([]string{"shellcheck", "-f", "gcc"}, scripts...)...)
+	out, err := run.Command(ctx, o.Dir, append([]string{"shellcheck", "--norc", "-f", "gcc"}, scripts...)...)
 	return ran{out, err}.result(1, out.Stdout)
 }
 

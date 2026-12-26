@@ -169,7 +169,7 @@ func shellcheckFindings(t *testing.T, dir string) []finding {
 	if len(scripts) == 0 {
 		return nil
 	}
-	out := runIn(t, place{dir, []int{1}}, append([]string{"shellcheck", "-f", "gcc"}, scripts...)...)
+	out := runIn(t, place{dir, []int{1}}, append([]string{"shellcheck", "--norc", "-f", "gcc"}, scripts...)...)
 	return diagTool{"shellcheck/", lastBracket}.parse(t, dir, out)
 }
 
@@ -236,7 +236,7 @@ type gitleaksLeak struct {
 
 func gitleaksFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	out := runIn(t, place{dir, []int{1}}, "gitleaks", "dir", ".", "--no-banner", "--redact", "--config", rumblestripGitleaksConfig(t), "-f", "json", "-r", "-")
+	out := runIn(t, place{dir, []int{1}}, "gitleaks", "dir", ".", "--no-banner", "--redact", "--config", rumblestripGitleaksConfig(t), "--ignore-gitleaks-allow", "-f", "json", "-r", "-")
 	var leaks []gitleaksLeak
 	if err := json.Unmarshal(out, &leaks); err != nil {
 		t.Fatalf("gitleaks: %v\n%s", err, out)
@@ -275,7 +275,7 @@ func zizmorFindings(t *testing.T, dir string) []finding {
 	if _, err := os.Stat(filepath.Join(dir, ".github", "workflows")); err != nil {
 		return nil
 	}
-	out := runIn(t, place{dir, []int{11, 12, 13, 14}}, zizmorPath(t), "--offline", "--format", "json", ".")
+	out := runIn(t, place{dir, []int{11, 12, 13, 14}}, zizmorPath(t), "--offline", "--no-config", "--no-ignores", "--format", "json", ".")
 	var zs []zizmorFinding
 	if err := json.Unmarshal(out, &zs); err != nil {
 		t.Fatalf("zizmor: %v\n%s", err, out)
