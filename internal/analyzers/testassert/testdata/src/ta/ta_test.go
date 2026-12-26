@@ -2,6 +2,7 @@ package ta
 
 import (
 	"errors"
+	"tahelp"
 	"testing"
 )
 
@@ -55,8 +56,64 @@ func TestInASubtest(t *testing.T) {
 
 func helper(t *testing.T) {}
 
-func TestDelegates(t *testing.T) {
+func TestDelegatesToAnEmptyHelper(t *testing.T) { // want `M6: TestDelegatesToAnEmptyHelper only fails`
 	helper(t)
+}
+
+func mustDo(t *testing.T) int {
+	t.Helper()
+	n, err := Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func TestDelegatesToAHelperThatChecksTheError(t *testing.T) { // want `M6: TestDelegatesToAHelperThatChecksTheError only fails`
+	_ = mustDo(t)
+}
+
+func assertOne(t *testing.T, n int) {
+	t.Helper()
+	if n != 1 {
+		t.Errorf("n = %d", n)
+	}
+}
+
+func checkDo(t *testing.T) {
+	t.Helper()
+	assertOne(t, mustDo(t))
+}
+
+func TestDelegatesToAHelperThatAsserts(t *testing.T) {
+	checkDo(t)
+}
+
+func loop(t *testing.T, n int) {
+	if n > 0 {
+		loop(t, n-1)
+	}
+}
+
+func TestDelegatesToARecursiveHelper(t *testing.T) { // want `M6: TestDelegatesToARecursiveHelper only fails`
+	loop(t, 3)
+}
+
+type fixture struct{}
+
+func (fixture) check(t *testing.T) {
+	if n, _ := Do(); n != 1 {
+		t.Error(n)
+	}
+}
+
+func TestDelegatesToAMethod(t *testing.T) {
+	fixture{}.check(t)
+}
+
+func TestDelegatesToAnotherPackage(t *testing.T) {
+	n, _ := Do()
+	tahelp.Equal(t, n, 1)
 }
 
 func TestMain(m *testing.M) {

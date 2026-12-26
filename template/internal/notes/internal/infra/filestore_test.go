@@ -70,6 +70,44 @@ func TestFileStoreRefusesARecordWithABadID(t *testing.T) {
 	}
 }
 
+// WHY: the newest notes are found by their names, so a list reads only as
+// many files as it returns; a file it can't read fails the list that
+// reaches it, and names it.
+func TestFileStoreReadsNoFurtherThanTheLimit(t *testing.T) {
+	dir := t.TempDir()
+	s, err := infra.OpenFileStore(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	ctx := context.Background()
+	for i, title := range []string{"old", "newest", "middle"} {
+		if err := s.Save(ctx, note(title, []int{1, 3, 2}[i])); err != nil {
+			t.Fatal(err)
+		}
+	}
+	old := string(note("old", 1).ID) + ".json"
+	for _, name := range []string{old, "stray.json"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("{"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := s.Newest(ctx, 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff([]domain.Note{note("newest", 3), note("middle", 2)}, got); diff != "" {
+		t.Errorf("Newest (-want +got):\n%s", diff)
+	}
+	if _, err := s.Newest(ctx, 3); err == nil || !strings.Contains(err.Error(), old) {
+		t.Errorf("Newest(3): err = %v, want it to name %s", err, old)
+	}
+}
+
 func TestFileStoreNeverOverwritesANote(t *testing.T) {
 	s := open(t)
 	ctx := context.Background()

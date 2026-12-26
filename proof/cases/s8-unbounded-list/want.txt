@@ -1,2 +1,7 @@
 # S8: a search that returns every matching note: its Args has no limit (a crash test without Rumblestrip shipped one).
+# The list may be Out itself, or sit in a struct Out holds, behind bytes that are one value. An integer named limit
+# bounds nothing: only op.Limit, read through its Within, does.
 rumblestrip-vet/boundedlist internal/notes/internal/s8case/s8.go:8 S8: Out\.Notes is a list, and Args has no limit
+rumblestrip-vet/boundedlist internal/notes/internal/s8rowscase/s8.go:11 S8: Out is a list, and Args has no limit
+rumblestrip-vet/boundedlist internal/notes/internal/s8pagecase/s8.go:13 S8: Out\.Page\.Notes is a list, and Args has no limit
+rumblestrip-vet/boundedlist internal/notes/internal/s8intcase/s8.go:8 S8: Out\.Notes is a list, and Args has no limit

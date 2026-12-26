@@ -3,8 +3,10 @@
 // `if x == nil` checks that the code ran, not what it did.
 //
 // A failure is a call to Error, Errorf, Fatal, Fatalf, Fail or FailNow on a
-// test's T. Passing the T to another function (a helper, rapid.Check) counts
-// as a real check, since its body isn't visible here.
+// test's T. Passing the T to a function of the same package counts when
+// that function's body holds such a check, followed as deep as it goes; an
+// empty helper is none. Passing it to another package's function
+// (rapid.Check) counts, since its body isn't visible here.
 package testassert
 
 import (
@@ -16,6 +18,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/layout"
 	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/types/typeutil"
 )
 
 // New returns the analyzer.
@@ -28,19 +31,43 @@ func New() *analysis.Analyzer {
 }
 
 func run(pass *analysis.Pass) error {
+	c := &checker{pass: pass, decls: map[*types.Func]*ast.FuncDecl{}, visiting: map[*ast.FuncDecl]bool{}}
+	for _, f := range pass.Files {
+		for _, d := range f.Decls {
+			c.add(d)
+		}
+	}
 	for _, f := range pass.Files {
 		if layout.IsTest(pass.Fset, f) {
-			checkFile(pass, f)
+			c.checkFile(f)
 		}
 	}
 	return nil
 }
 
-func checkFile(pass *analysis.Pass, f *ast.File) {
+// WHY: a call that passes the T is followed into the helper it calls, so
+// the checker holds every function the package declares.
+type checker struct {
+	pass     *analysis.Pass
+	decls    map[*types.Func]*ast.FuncDecl
+	visiting map[*ast.FuncDecl]bool
+}
+
+func (c *checker) add(d ast.Decl) {
+	fn, ok := d.(*ast.FuncDecl)
+	if !ok || fn.Body == nil {
+		return
+	}
+	if obj, ok := c.pass.TypesInfo.Defs[fn.Name].(*types.Func); ok {
+		c.decls[obj] = fn
+	}
+}
+
+func (c *checker) checkFile(f *ast.File) {
 	for _, d := range f.Decls {
 		fn, ok := d.(*ast.FuncDecl)
-		if ok && isTest(pass, fn) && !checksSomething(pass, fn.Body) {
-			pass.Reportf(fn.Pos(), "M6: %s only fails on an error or a nil: assert what the code returned "+
+		if ok && isTest(c.pass, fn) && !c.checksSomething(fn.Body) {
+			c.pass.Reportf(fn.Pos(), "M6: %s only fails on an error or a nil: assert what the code returned "+
 				"(compare with cmp.Diff, or check a field)", fn.Name.Name)
 		}
 	}
@@ -60,7 +87,7 @@ func isTest(pass *analysis.Pass, fn *ast.FuncDecl) bool {
 		len(params) == 1 && len(params[0].Names) <= 1 && isT(pass.TypesInfo.TypeOf(params[0].Type))
 }
 
-func checksSomething(pass *analysis.Pass, body *ast.BlockStmt) bool {
+func (c *checker) checksSomething(body *ast.BlockStmt) bool {
 	var parents []ast.Node
 	checked := false
 	ast.Inspect(body, func(n ast.Node) bool {
@@ -72,12 +99,39 @@ func checksSomething(pass *analysis.Pass, body *ast.BlockStmt) bool {
 			return false
 		}
 		if call, ok := n.(*ast.CallExpr); ok {
-			checked = isFailure(pass, call) && !underNilCheck(pass, parents, call) || passesT(pass, call)
+			checked = c.asserts(call, parents)
 		}
 		parents = append(parents, n)
 		return true
 	})
 	return checked
+}
+
+func (c *checker) asserts(call *ast.CallExpr, parents []ast.Node) bool {
+	if isFailure(c.pass, call) {
+		return !underNilCheck(c.pass, parents, call)
+	}
+	return passesT(c.pass, call) && c.helperChecks(call)
+}
+
+// WHY: a helper of the test's own package shows its body, so the T it gets
+// counts only if that body checks something. A call whose body can't be
+// read here, another package's or a func value's, counts.
+func (c *checker) helperChecks(call *ast.CallExpr) bool {
+	fn := typeutil.StaticCallee(c.pass.TypesInfo, call)
+	if fn == nil {
+		return true
+	}
+	decl, ok := c.decls[fn.Origin()]
+	switch {
+	case !ok:
+		return true
+	case c.visiting[decl]:
+		return false
+	}
+	c.visiting[decl] = true
+	defer delete(c.visiting, decl)
+	return c.checksSomething(decl.Body)
 }
 
 func isFailure(pass *analysis.Pass, call *ast.CallExpr) bool {
