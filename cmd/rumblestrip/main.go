@@ -1,6 +1,6 @@
 // Command rumblestrip runs Rumblestrip's checks on a repository.
 //
-//	rumblestrip guard --base origin/main [--ci [--approved] [--approved-trees dir]] [--json]
+//	rumblestrip guard --base origin/main [--json]
 //	rumblestrip check [--base origin/main] [--only id,...] [--title "..."] [--pull-request] [--github]
 //	rumblestrip sweep [--json]
 //	rumblestrip mutate [--base origin/main] [--min 0.8]
@@ -48,20 +48,14 @@ func root(out io.Writer) *cobra.Command {
 }
 
 type guardOptions struct {
-	base     string
-	ci       bool
-	approved bool
-	trees    string
-	asJSON   bool
+	base   string
+	asJSON bool
 }
 
 func guardCommand(out io.Writer) *cobra.Command {
 	var o guardOptions
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
 	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
-	cmd.Flags().BoolVar(&o.ci, "ci", false, "the merge check: changes that need approval fail until --approved")
-	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
-	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits the owner approved, each file named by its commit: what they approved stays approved")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	return cmd
 }
@@ -71,15 +65,6 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 	if err != nil {
 		return err
 	}
-	trees, err := guard.ReadTrees(o.trees)
-	if err != nil {
-		return err
-	}
-	covered, err := guard.Covered(ctx, findings, guard.Approval{Dir: ".", Base: o.base, Head: o.approved, Trees: trees})
-	if err != nil {
-		return err
-	}
-	blocking := guard.Blocking(findings, o.ci, covered)
 	if o.asJSON {
 		err = writeJSON(out, findings)
 	} else {
@@ -88,7 +73,7 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 	if err != nil {
 		return err
 	}
-	if len(blocking) > 0 {
+	if len(guard.Blocking(findings, false)) > 0 {
 		return errFindings
 	}
 	return nil
