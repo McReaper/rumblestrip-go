@@ -1,6 +1,7 @@
 package proof_test
 
 import (
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -11,8 +12,10 @@ const ciWorkflow = "../.github/workflows/ci.yml"
 // WHY: the registry and GitHub, as the publish steps ask them. The image
 // behind sha-abc appears at the PUBLISHED_AFTER-th look, unless REGISTRY is
 // broken. A name created serves COPY as its manifest, which is the image's
-// own unless COPY says otherwise. NEWEST is the newest version tag, and
-// MAIN_HEAD main's head. Every call lands in $LOG, for the proof to read.
+// own unless COPY says otherwise. MAIN_HEAD is main's head. The tags are a
+// real repository's, which the real git lists and sorts. Every call lands
+// in $LOG, for the proof to read. docker load logs what it read once
+// gunzip's output ends, as the two run side by side.
 const publishFake = `printf manifest > "$RUNNER_TEMP/sha-abc"
 look() {
   n=$(($(cat "$RUNNER_TEMP/looks" 2>/dev/null || echo 0) + 1))
@@ -26,6 +29,11 @@ look() {
   return 1
 }
 docker() {
+  case "$*" in
+  load*)
+    echo "docker $* < $(cat)" >> "$LOG"
+    return ;;
+  esac
   echo "docker $*" >> "$LOG"
   case "$*" in
   "buildx imagetools inspect --raw "*) cat "$RUNNER_TEMP/${5##*:}" ;;
@@ -37,10 +45,10 @@ git() {
   echo "git $*" >> "$LOG"
   case "$*" in
   *refs/heads/main) printf '%s\trefs/heads/main\n' "$MAIN_HEAD" ;;
-  *"v*") printf 'c1\trefs/tags/%s\nc2\trefs/tags/v0.1.0\n' "$NEWEST" ;;
+  *) command git "$@" ;;
   esac
 }
-gunzip() { echo "gunzip $*" >> "$LOG"; }
+gunzip() { echo "gunzip $*"; }
 sleep() { echo "sleep $*" >> "$LOG"; }
 `
 
@@ -55,14 +63,22 @@ type publishCase struct {
 }
 
 // WHY: a step's calls, in order, are what it does to the registry, on
-// commit abc and tag v1.2.3. Its looks at the registry and GitHub are left
+// commit abc and tag v0.10.0. Its looks at the registry and GitHub are left
 // out, and $RUNNER_TEMP stays a name: both change from run to run.
 func publishCalls(t *testing.T, step string, c publishCase) {
 	t.Helper()
-	tmp := t.TempDir()
+	tmp, server := t.TempDir(), t.TempDir()
+	repo := filepath.Join(server, "o", "r")
+	gitIn(t, server, "init", "-q", filepath.Join("o", "r"))
+	gitIn(t, repo, "commit", "-q", "--allow-empty", "-m", "release")
+	// WHY: neither git's own order nor a version sort alone puts v0.10.0,
+	// the only one that may take latest, first.
+	for _, tag := range []string{"v0.1.0", "v0.9.0", "v0.10.0", "v1.0.0-rc1", "vnext"} {
+		gitIn(t, repo, "tag", tag)
+	}
 	out, code, log := runStep(t, publishFake+stepRun(t, ciWorkflow, step), append([]string{
-		"IMAGE=" + ghcrImage, "GITHUB_SHA=abc", "GITHUB_REF_NAME=v1.2.3", "GITHUB_SERVER_URL=https://github.com", "GITHUB_REPOSITORY=o/r",
-		"PUBLISHED_AFTER=1", "REGISTRY=up", "COPY=manifest", "NEWEST=v1.2.3", "MAIN_HEAD=abc", "RUNNER_TEMP=" + tmp,
+		"IMAGE=" + ghcrImage, "GITHUB_SHA=abc", "GITHUB_REF_NAME=v0.10.0", "GITHUB_SERVER_URL=" + server, "GITHUB_REPOSITORY=o/r",
+		"PUBLISHED_AFTER=1", "REGISTRY=up", "COPY=manifest", "MAIN_HEAD=abc", "RUNNER_TEMP=" + tmp,
 	}, c.env...)...)
 	var calls []string
 	for line := range strings.Lines(log) {
@@ -81,18 +97,20 @@ func create(tag string) string {
 
 // WHY: an app's pin runs the image behind sha-<commit>, so it never
 // changes once main published it. A release tag builds nothing: it gives
-// main's image its version, and latest if it's the newest, by the same
-// digest. A tag made before main's run ended waits for it. One main never
+// main's image its version, by the same digest, and latest if it's the
+// newest release: never a pre-release, nor another tag v* matches. A tag made before main's run ended waits for it. One main never
 // published fails, saying so, and a registry's error fails at once, with
 // its words, rather than pass for an image never published.
 func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
 	for _, c := range []publishCase{
-		{"the newest version", nil, 0, []string{create("v1.2.3"), create("latest")}, ""},
-		{"a patch to an older version", []string{"NEWEST=v1.3.0"}, 0, []string{create("v1.2.3")}, ""},
-		{"published once main's run ends", []string{"PUBLISHED_AFTER=3"}, 0, []string{"sleep 30", "sleep 30", create("v1.2.3"), create("latest")}, ""},
+		{"the newest release", nil, 0, []string{create("v0.10.0"), create("latest")}, ""},
+		{"a patch to an older release", []string{"GITHUB_REF_NAME=v0.9.0"}, 0, []string{create("v0.9.0")}, ""},
+		{"a pre-release", []string{"GITHUB_REF_NAME=v1.0.0-rc1"}, 0, []string{create("v1.0.0-rc1")}, ""},
+		{"a tag that's no version", []string{"GITHUB_REF_NAME=vnext"}, 0, []string{create("vnext")}, ""},
+		{"published once main's run ends", []string{"PUBLISHED_AFTER=3"}, 0, []string{"sleep 30", "sleep 30", create("v0.10.0"), create("latest")}, ""},
 		{"never published", []string{"PUBLISHED_AFTER=1000"}, 1, slices.Repeat([]string{"sleep 30"}, 59), "::error::Main never published " + ghcrImage + ":sha-abc"},
 		{"a registry's error", []string{"REGISTRY=broken"}, 1, nil, "::error::The registry didn't say whether it has " + ghcrImage + ":sha-abc: ERROR: failed to authorize: 503"},
-		{"a copy as another manifest", []string{"COPY=index"}, 1, []string{create("v1.2.3")}, "::error::" + ghcrImage + ":v1.2.3 serves another manifest than " + ghcrImage + ":sha-abc"},
+		{"a copy as another manifest", []string{"COPY=index"}, 1, []string{create("v0.10.0")}, "::error::" + ghcrImage + ":v0.10.0 serves another manifest than " + ghcrImage + ":sha-abc"},
 	} {
 		publishCalls(t, "Name the image main published", c)
 	}
@@ -105,7 +123,7 @@ func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
 // an older commit leaves it.
 func TestMainPublishesACommitsImageOnce(t *testing.T) {
 	sha := ghcrImage + ":sha-abc"
-	push := []string{"gunzip -c $RUNNER_TEMP/rumblestrip.tar.gz", "docker load --quiet", "docker tag rumblestrip:ci " + sha, "docker push --quiet " + sha}
+	push := []string{"docker load --quiet < gunzip -c $RUNNER_TEMP/rumblestrip.tar.gz", "docker tag rumblestrip:ci " + sha, "docker push --quiet " + sha}
 	for _, c := range []publishCase{
 		{"not yet published", []string{"PUBLISHED_AFTER=2"}, 0, append(push, create("main")), ""},
 		{"already published", nil, 0, []string{create("main")}, ""},

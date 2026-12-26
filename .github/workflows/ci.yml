@@ -279,15 +279,16 @@ jobs:
           docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/published"
           for tag in $tags; do
             docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$image"
-            docker buildx imagetools inspect --raw "$IMAGE:$tag" | cmp -s - "$RUNNER_TEMP/published" || {
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" > "$RUNNER_TEMP/named"
+            if ! cmp -s "$RUNNER_TEMP/named" "$RUNNER_TEMP/published"; then
               echo "::error::$IMAGE:$tag serves another manifest than $image."
               exit 1
-            }
+            fi
           done
 
   release:
     # A release tag gives the image main published for its commit its
-    # version, by the same digest, and latest if it's the newest version.
+    # version, by the same digest, and latest if it's the newest release.
     # Nothing is built again, so the image a pin runs never changes. A tag
     # made before main's run ends waits for it. A tag on a commit main
     # never published fails, and so does any error of the registry's.
@@ -320,17 +321,20 @@ jobs:
             fi
             sleep 30
           done
-          # versionsort.suffix sorts v1.0.0-rc1 before v1.0.0.
-          refs=$(git -c versionsort.suffix=- ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*')
+          # latest goes to the newest release, vX.Y.Z: never to a
+          # pre-release, nor to another tag v* matches.
+          refs=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*')
+          newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/||' | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
           tags=$GITHUB_REF_NAME
-          if [ "$(printf '%s\n' "$refs" | sed -n '1s|.*refs/tags/||p')" = "$GITHUB_REF_NAME" ]; then
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then
             tags="$tags latest"
           fi
           docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/published"
           for tag in $tags; do
             docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$image"
-            docker buildx imagetools inspect --raw "$IMAGE:$tag" | cmp -s - "$RUNNER_TEMP/published" || {
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" > "$RUNNER_TEMP/named"
+            if ! cmp -s "$RUNNER_TEMP/named" "$RUNNER_TEMP/published"; then
               echo "::error::$IMAGE:$tag serves another manifest than $image."
               exit 1
-            }
+            fi
           done
