@@ -350,6 +350,9 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Merge
+        # rumblestrip ci merge merges as GitHub answers: a merge it refuses,
+        # gives nothing to follow of, or leaves pending fails here, with
+        # GitHub's reason, in the log and the comment.
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           REPO: ${{ github.repository }}
@@ -360,55 +363,4 @@ jobs:
           RELEASE: ${{ needs.review.outputs.release }}
         shell: bash
         run: |
-          set -eu
-          api() { gh api -H "X-GitHub-Api-Version: 2026-03-10" "$@"; }
-          restatus() {
-            rumblestrip comment --repo "$REPO" --pr "$PR" --status "$1"
-            echo "$1"
-          }
-          state=$(api "repos/$REPO/pulls/$PR" --jq '"\(.state) \(.merged) \(.head.sha)"')
-          case $state in
-            "closed true "*) echo "already merged"; exit 0 ;;
-            "open false $HEAD") ;;
-            *) echo "pull request #$PR moved on ($state): its own run merges it"; exit 0 ;;
-          esac
-          if [ -z "$RELEASE" ]; then
-            echo "::error title=Rumblestrip named no release::the review sheet's job named no release of Rumblestrip for the merge commit: its image's rumblestrip records no commit"
-            restatus "❌ Rumblestrip named no release for the merge commit: its image records no commit."
-            exit 1
-          fi
-          title="$(api "repos/$REPO/pulls/$PR" --jq .title) (#$PR)"
-          body=$(api "repos/$REPO/pulls/$PR" --jq '.body // ""' | tr -d '\r' | grep -v 'Built with \[Rumblestrip\](' || true)
-          email=$(api "users/$OWNER" --jq '"\(.id)+\(.login)@users.noreply.github.com"')
-          message=$(printf '%s\n\nCo-authored-by: %s <%s>\nBuilt-with: Rumblestrip %s <https://github.com/McReaper/rumblestrip-go>\n' "$body" "$OWNER" "$email" "$RELEASE" | sed '/./,$!d')
-          next=$(api "repos/$REPO/pulls?state=open&base=$(api "repos/$REPO/pulls/$PR" --jq .head.ref)" --jq '[.[] | "#\(.number)"] | join(", ")')
-          uuid=$(api -X PUT "repos/$REPO/pulls/$PR/merge-async" -f merge_method=squash -f sha="$HEAD" \
-            -f commit_title="$title" -f commit_message="$message" --jq '.details.uuid // empty')
-          if [ -z "$uuid" ]; then
-            echo "already merged or queued"
-            exit 0
-          fi
-          for _ in $(seq 1 60); do
-            result=$(api "repos/$REPO/pulls/$PR/merge-async/$uuid" --jq '"\(.status) \(.details.message // "")"')
-            case $result in
-              merged*)
-                echo "$result"
-                # The 2026-03-10 API version has no merge_commit_sha; the default one has.
-                status="✅ Merged into \`$DEFAULT\` as $(gh api "repos/$REPO/pulls/$PR" --jq '.merge_commit_sha // empty')."
-                if [ -n "$next" ]; then status="$status Next in the stack: $next."; fi
-                restatus "$status"
-                exit 0 ;;
-              enqueued*)
-                echo "$result"
-                restatus "⏳ In the merge queue."
-                exit 0 ;;
-              failed*)
-                echo "::error title=GitHub refused the merge::${result#failed }"
-                restatus "❌ GitHub refused the merge: ${result#failed }"
-                exit 1 ;;
-            esac
-            sleep 5
-          done
-          echo "::error title=The merge is still pending::the merge of #$PR is still pending after five minutes"
-          restatus "❌ The merge is still pending after five minutes: re-run the Merge job."
-          exit 1
+          rumblestrip ci merge --repo "$REPO" --pr "$PR" --head "$HEAD" --default "$DEFAULT" --owner "$OWNER" --release "$RELEASE"
