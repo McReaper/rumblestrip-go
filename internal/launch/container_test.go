@@ -1,6 +1,7 @@
 package launch_test
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -173,5 +174,26 @@ func TestTheHooksPathsAreResolvedOnTheHost(t *testing.T) {
 		if got.code != 2 || !strings.Contains(got.err, "can't be resolved on this machine") || len(r.docker.input) != 1 {
 			t.Errorf("an edit through a symlink that leads nowhere, %s, ended %d: %s", file, got.code, got.err)
 		}
+	}
+}
+
+func writeTo(t *testing.T, cwd, file string) string {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"tool_name": "Write", "cwd": cwd, "tool_input": map[string]string{"file_path": file}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// WHY: on Windows, a path from "\" or Git Bash's "/c/" isn't absolute, and
+// joined to the cwd it would name another place than Windows writes: the
+// launcher refuses it. On Linux, "\" starts a name, which it refuses too.
+func TestARootedPathTheHostDoesntCallAbsoluteIsRefused(t *testing.T) {
+	r := newRig(t).pulled()
+	r.repo.Root = t.TempDir()
+	got := r.run(t, writeTo(t, r.repo.Root, `\Users\u\repo\.github\x`), "hook", "pre-tool")
+	if got.code != 2 || !strings.Contains(got.err, "from the drive's root") || len(r.docker.input) != 0 {
+		t.Errorf("a path from \\ ended %d: %s", got.code, got.err)
 	}
 }

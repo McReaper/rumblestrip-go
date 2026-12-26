@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 )
@@ -98,10 +99,15 @@ func resolved(root string) string {
 // after it included, and creates the rest as directories, which a "..",
 // read as written, climbs back out of. A name that exists but can't be
 // followed fails: an edit through it would write where it leads.
+// On Windows, a path from "\" or Git Bash's "/c/" isn't absolute: joined
+// to cwd, it would name another place than Windows writes, so it fails.
 func onHost(cwd, p string) (string, error) {
 	if !filepath.IsAbs(p) {
-		if cwd == "" {
+		switch {
+		case cwd == "":
 			return "", errors.New("a relative path, and no directory it starts from")
+		case strings.HasPrefix(p, `\`) || strings.HasPrefix(p, "/"):
+			return "", errors.New("a path from the drive's root, or Git Bash's /c/: give it whole, from its drive")
 		}
 		p = cwd + string(filepath.Separator) + p
 	}
