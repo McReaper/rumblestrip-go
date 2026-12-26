@@ -12,27 +12,103 @@ import (
 	"github.com/google/go-cmp/cmp"
 )
 
-func TestParseReadsStatusesRenamesAndAddedLines(t *testing.T) {
-	status := "M\ta.go\nR087\told/b.go\tnew/b.go\nD\tc_test.go\n"
-	numstat := "2\t1\ta.go\n1\t3\t{old => new}/b.go\n0\t9\tc_test.go\n"
-	patch := "--- a.go\n+++ a.go\n@@ -3,1 +3,2 @@\n-x := 0\n+x := 1\n+y := 2\n+++ new/b.go\n@@ -10,0 +11 @@\n+z\n+++ /dev/null\n"
-	d, err := guard.Parse(status, numstat, patch)
+// WHY: git names a file in a hunk's header as it pleases: a tab after a
+// name with a space, quotes around one with a control character, a quote
+// or a backslash. A hunk's lines are the ones its header counts, so an
+// added "++ x" or a removed "-- x" stays a line, and a context line, even
+// printed empty, is neither.
+func TestParseReadsStatusesRenamesAndEveryLineOfEachHunk(t *testing.T) {
+	status := "M\x00a.go\x00R087\x00old/b.go\x00new/b c.go\x00D\x00c_test.go\x00A\x00q\"t\tx\x01.md\x00"
+	patch := `diff --git a.go a.go
+--- a.go
++++ a.go
+@@ -3 +3,3 @@
+--- x := 0
+++++ y := 1
++x := 1
++y := 2
+diff --git old/b.go new/b c.go
+--- old/b.go
++++ new/b c.go` + "\t" + `
+@@ -10,2 +11,3 @@
+ kept
+
++z
+diff --git c_test.go c_test.go
+--- c_test.go
++++ /dev/null
+@@ -1,2 +0,0 @@
+-package c
+-
+diff --git "q\"t\tx\001.md" "q\"t\tx\001.md"
+--- /dev/null
++++ "q\"t\tx\001.md"
+@@ -0,0 +1 @@
++note
+\ No newline at end of file
+`
+	d, err := guard.Parse(status, patch)
 	if err != nil {
 		t.Fatal(err)
 	}
 	want := guard.Diff{Files: []guard.File{
-		{Path: "a.go", Status: 'M', Removed: 1, Gone: []string{"x := 0"}, Added: []guard.Line{{N: 3, Text: "x := 1"}, {N: 4, Text: "y := 2"}}},
-		{Path: "new/b.go", OldPath: "old/b.go", Status: 'R', Removed: 3, Added: []guard.Line{{N: 11, Text: "z"}}},
-		{Path: "c_test.go", Status: 'D', Removed: 9},
+		{Path: "a.go", Status: 'M', Removed: 1, Gone: []string{"-- x := 0"}, Added: []guard.Line{{N: 3, Text: "+++ y := 1"}, {N: 4, Text: "x := 1"}, {N: 5, Text: "y := 2"}}},
+		{Path: "new/b c.go", OldPath: "old/b.go", Status: 'R', Added: []guard.Line{{N: 13, Text: "z"}}},
+		{Path: "c_test.go", Status: 'D', Removed: 2, Gone: []string{"package c", ""}},
+		{Path: "q\"t\tx\x01.md", Status: 'A', Added: []guard.Line{{N: 1, Text: "note"}}},
 	}}
 	if diff := cmp.Diff(want, d); diff != "" {
 		t.Errorf("Parse (-want +got):\n%s", diff)
 	}
 }
 
-func TestParseRefusesAnUnknownStatusLine(t *testing.T) {
-	if _, err := guard.Parse("garbage\n", "", ""); err == nil {
-		t.Fatal("Parse accepted a status line with no path")
+func TestParseRefusesAStatusWithNoPath(t *testing.T) {
+	if _, err := guard.Parse("garbage\n", ""); err == nil {
+		t.Fatal("Parse accepted a status with no path")
+	}
+}
+
+// WHY: a patch the guard can't read whole hides lines from it, so it fails
+// rather than judge part of the change: a file the status doesn't list, a
+// hunk cut short, a line no hunk holds.
+func TestParseRefusesAPatchItCantReadWhole(t *testing.T) {
+	for name, patch := range map[string]string{
+		"a file the status doesn't list": "--- /dev/null\n+++ b.go\n@@ -0,0 +1 @@\n+x\n",
+		"a hunk cut short":               "--- a.go\n+++ a.go\n@@ -1 +1,2 @@\n-x\n+y\n",
+		"a line no hunk holds":           "--- a.go\n+++ a.go\n@@ -1 +1 @@\n-x\n?y\n+y\n",
+	} {
+		if d, err := guard.Parse("M\x00a.go\x00", patch); err == nil {
+			t.Errorf("%s: Parse = %+v, want an error", name, d)
+		}
+	}
+}
+
+// WHY: a .gitattributes line makes git print "Binary files differ" for a
+// file, git quotes a name with a non-ASCII letter, and an added "++ x"
+// reads like a header: the guard reads every line a change adds, whatever
+// the repository holds.
+func TestReadSeesEveryLineWhateverTheAttributesOrTheNames(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"kept.go": "package a\n"})
+	r.git("branch", "base")
+	r.commit(map[string]string{
+		".gitattributes": "kept.go -diff\n",
+		"kept.go":        "package a\n\nvar kept = 1\n",
+		"a b é.go":       "package a\n/*\n++ kept.go\n*/\nvar x = 1\n",
+	})
+	d, err := guard.Read(t.Context(), r.dir, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []guard.File{
+		{Path: ".gitattributes", Status: 'A', Added: []guard.Line{{N: 1, Text: "kept.go -diff"}}},
+		{Path: "a b é.go", Status: 'A', Added: []guard.Line{
+			{N: 1, Text: "package a"}, {N: 2, Text: "/*"}, {N: 3, Text: "++ kept.go"}, {N: 4, Text: "*/"}, {N: 5, Text: "var x = 1"},
+		}},
+		{Path: "kept.go", Status: 'M', Added: []guard.Line{{N: 2, Text: ""}, {N: 3, Text: "var kept = 1"}}},
+	}
+	if diff := cmp.Diff(want, d.Files); diff != "" {
+		t.Errorf("Read (-want +got):\n%s", diff)
 	}
 }
 

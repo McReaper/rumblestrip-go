@@ -108,23 +108,25 @@ type wantLine struct {
 	text     string
 }
 
+// WHY: a file's name may hold a space, so it ends at the first ":<line> ".
+var wantFields = regexp.MustCompile(`^(\S+) (.*?):(\d+) (.+)$`)
+
 func parseWant(t *testing.T, l wantLine) want {
 	t.Helper()
 	caseName, n, line := l.caseName, l.n, l.text
-	fields := strings.SplitN(line, " ", 3)
-	if len(fields) != 3 {
+	fields := wantFields.FindStringSubmatch(line)
+	if fields == nil {
 		t.Fatalf("case %s want.txt:%d: want \"<tool> <file>:<line> <regexp>\", got %q", caseName, n, line)
 	}
-	file, lineStr, ok := strings.Cut(fields[1], ":")
-	lineNo, err := strconv.Atoi(lineStr)
-	if !ok || err != nil {
-		t.Fatalf("case %s want.txt:%d: %q is not <file>:<line>", caseName, n, fields[1])
-	}
-	re, err := regexp.Compile(fields[2])
+	lineNo, err := strconv.Atoi(fields[3])
 	if err != nil {
 		t.Fatalf("case %s want.txt:%d: %v", caseName, n, err)
 	}
-	return want{caseName: caseName, tool: fields[0], file: file, line: lineNo, re: re}
+	re, err := regexp.Compile(fields[4])
+	if err != nil {
+		t.Fatalf("case %s want.txt:%d: %v", caseName, n, err)
+	}
+	return want{caseName: caseName, tool: fields[1], file: fields[2], line: lineNo, re: re}
 }
 
 func overlay(t *testing.T, cases ...trialCase) string {

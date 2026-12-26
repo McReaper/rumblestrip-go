@@ -4,22 +4,17 @@
 package guard
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
 // Line is one added line: its number in the new file and its text.
-type Line struct {
-	N    int
-	Text string
-}
+type Line = git.Line
 
 // File is one file the change touches.
 type File struct {
@@ -86,19 +81,15 @@ func Read(ctx context.Context, dir, base string) (Diff, error) {
 }
 
 func readTracked(ctx context.Context, dir, from string) (Diff, error) {
-	status, err := git.Run(ctx, dir, "diff", "--name-status", "-M", from)
+	status, err := git.Diff(ctx, dir, "--name-status", "-z", "-M", from)
 	if err != nil {
 		return Diff{}, err
 	}
-	numstat, err := git.Run(ctx, dir, "diff", "--numstat", "-M", from)
+	patch, err := git.Diff(ctx, dir, "-U0", "--no-prefix", "-M", from)
 	if err != nil {
 		return Diff{}, err
 	}
-	patch, err := git.Run(ctx, dir, "diff", "-U0", "--no-color", "--no-prefix", "-M", from)
-	if err != nil {
-		return Diff{}, err
-	}
-	return Parse(status, numstat, patch)
+	return Parse(status, patch)
 }
 
 func readUntracked(ctx context.Context, dir string) (files []File, err error) {
@@ -132,135 +123,62 @@ func linesOf(text string) []Line {
 	return out
 }
 
-// Parse builds a Diff from the output of git diff --name-status, --numstat
-// and -U0 --no-prefix, all with -M.
-func Parse(status, numstat, patch string) (Diff, error) {
+// Parse builds a Diff from the output of git diff --name-status -z and
+// -U0 --no-prefix, both with -M, as git.Diff runs them.
+func Parse(status, patch string) (Diff, error) {
 	files, err := parseStatus(status)
 	if err != nil {
 		return Diff{}, err
 	}
-	removed, err := parseNumstat(numstat)
+	p, err := git.ParsePatch(patch)
 	if err != nil {
 		return Diff{}, err
 	}
-	p, err := parsePatch(patch)
-	if err != nil {
-		return Diff{}, err
-	}
+	listed := map[string]bool{}
 	for i := range files {
-		files[i].Added = p.added[files[i].Path]
-		files[i].Gone = p.gone[files[i].Path]
-		files[i].Removed = removed[files[i].Path]
+		listed[files[i].Path] = true
+		files[i].Added = p.Added[files[i].Path]
+		files[i].Gone = p.Gone[files[i].Path]
+		files[i].Removed = len(files[i].Gone)
+	}
+	for _, f := range p.Files() {
+		if !listed[f] {
+			return Diff{}, fmt.Errorf("git diff: the patch changes %q, which --name-status doesn't list", f)
+		}
 	}
 	return Diff{Files: files}, nil
 }
 
+// WHY: with -z, git gives each name as it is, whatever it holds: a status,
+// then the path, or for a rename or a copy the path before and after.
 func parseStatus(out string) ([]File, error) {
+	if out == "" {
+		return nil, nil
+	}
+	fields := strings.Split(strings.TrimSuffix(out, "\x00"), "\x00")
 	var files []File
-	for line := range strings.Lines(out) {
-		fields := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
-		if len(fields) < 2 || fields[0] == "" {
-			return nil, fmt.Errorf("git diff --name-status: unexpected line %q", line)
+	for len(fields) > 0 {
+		f, n, err := statusEntry(fields)
+		if err != nil {
+			return nil, err
 		}
-		f := File{Status: fields[0][0], Path: fields[len(fields)-1]}
-		if f.Status == 'R' && len(fields) == 3 {
-			f.OldPath = fields[1]
-		}
-		files = append(files, f)
+		files, fields = append(files, f), fields[n:]
 	}
 	return files, nil
 }
 
-func parseNumstat(out string) (map[string]int, error) {
-	removed := map[string]int{}
-	for line := range strings.Lines(out) {
-		fields := strings.Split(strings.TrimRight(line, "\r\n"), "\t")
-		if len(fields) != 3 {
-			return nil, fmt.Errorf("git diff --numstat: unexpected line %q", line)
-		}
-		n, err := count(fields[1])
-		if err != nil {
-			return nil, fmt.Errorf("git diff --numstat: %w", err)
-		}
-		removed[renamedTo(fields[2])] = n
+func statusEntry(fields []string) (File, int, error) {
+	status := fields[0]
+	paths := 1
+	if strings.HasPrefix(status, "R") || strings.HasPrefix(status, "C") {
+		paths = 2
 	}
-	return removed, nil
-}
-
-// WHY: numstat prints "-" for a binary file, whose lines don't count.
-func count(field string) (int, error) {
-	if field == "-" {
-		return 0, nil
+	if status == "" || len(fields) <= paths {
+		return File{}, 0, fmt.Errorf("git diff --name-status: status %q names no path", status)
 	}
-	n, err := strconv.Atoi(field)
-	if err != nil {
-		return 0, fmt.Errorf("line count %q: %w", field, err)
+	f := File{Status: status[0], Path: fields[paths]}
+	if f.Status == 'R' {
+		f.OldPath = fields[1]
 	}
-	return n, nil
-}
-
-// WHY: numstat names a rename "dir/{old => new}/f" or "old => new"; the
-// rules want the new path, as name-status gives it.
-func renamedTo(path string) string {
-	before, rest, ok := strings.Cut(path, "{")
-	if !ok {
-		_, after, renamed := strings.Cut(path, " => ")
-		if renamed {
-			return after
-		}
-		return path
-	}
-	inner, after, _ := strings.Cut(rest, "}")
-	_, to, _ := strings.Cut(inner, " => ")
-	return strings.ReplaceAll(before+to+after, "//", "/")
-}
-
-type patchReader struct {
-	added map[string][]Line
-	gone  map[string][]string
-	file  string
-	next  int
-}
-
-func parsePatch(out string) (patchReader, error) {
-	r := patchReader{added: map[string][]Line{}, gone: map[string][]string{}}
-	sc := bufio.NewScanner(strings.NewReader(out))
-	sc.Buffer(make([]byte, 1<<20), 1<<24)
-	for sc.Scan() {
-		if err := r.line(sc.Text()); err != nil {
-			return patchReader{}, err
-		}
-	}
-	if err := sc.Err(); err != nil {
-		return patchReader{}, fmt.Errorf("git diff: %w", err)
-	}
-	return r, nil
-}
-
-func (r *patchReader) line(line string) error {
-	switch {
-	case strings.HasPrefix(line, "+++ "):
-		r.file, r.next = strings.TrimPrefix(line, "+++ "), 0
-	case strings.HasPrefix(line, "@@ "):
-		n, err := hunkStart(line)
-		r.next = n
-		return err
-	case strings.HasPrefix(line, "+") && r.file != "/dev/null":
-		r.added[r.file] = append(r.added[r.file], Line{N: r.next, Text: line[1:]})
-		r.next++
-	case strings.HasPrefix(line, "-") && !strings.HasPrefix(line, "--- ") && r.file != "/dev/null":
-		r.gone[r.file] = append(r.gone[r.file], line[1:])
-	}
-	return nil
-}
-
-func hunkStart(header string) (int, error) {
-	_, plus, _ := strings.Cut(header, " +")
-	start, _, _ := strings.Cut(plus, " ")
-	start, _, _ = strings.Cut(start, ",")
-	n, err := strconv.Atoi(start)
-	if err != nil {
-		return 0, fmt.Errorf("git diff: hunk header %q: %w", header, err)
-	}
-	return n, nil
+	return f, paths + 1, nil
 }

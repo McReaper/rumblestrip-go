@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof that the check fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof it fires. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -67,8 +67,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - The owner's approval holds the approved content of those files, through later commits and rebases.
-  - A change to the code's own tests is free, because mutation and the spec's proof judge it.
+  - The owner's approval holds those files as approved, through later commits and rebases.
+  - A change to the code's tests is free: mutation and the spec's proof judge it.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
@@ -79,8 +79,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
   - forbidigo refuses `t.Skip` and `testing.Short`.
-  - The guard reads the working tree, not only the commits.
-  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
+  - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
+  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
 - **Nothing reaches past the type system.**
   - depguard denies `unsafe` and `plugin` everywhere, and `reflect` in the domain.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
@@ -102,10 +102,10 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `post-edit` lints each package the agent edits, and `pre-tool` runs the full check before each push.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
-  - All of this only slows the agent down: GitHub's rules are what hold.
+  - All this only slows the agent down: GitHub's rules hold.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
-Left to review: the rare change to a rule. A pull request runs its own workflows, so a weakened CI is stopped by CODEOWNERS on `.github/`.
+Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
 ## T3: review stays small (blocking)
 
@@ -158,7 +158,7 @@ Drift: hollow tests, written to pass or changed to pass.
   - golden files;
   - the `new-feature` skill: the spec goes first, in its own pull request, then the build, with its unit tests first.
 
-No coverage gate: mutation already counts uncovered code.
+No coverage gate: mutation counts uncovered code.
 
 ## M1: local simplicity (blocking)
 
@@ -243,7 +243,7 @@ Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow
   - A change with no code owes none: it gives a doc nothing new to be wrong about.
   - `.rumblestrip/reread.jsonl` records the rereads.
 
-Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
+Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
 
 ## M10: testability (blocking)
 
@@ -305,7 +305,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 - **S1: no secret.**
   - gitleaks runs with Rumblestrip's config on the change's commits and working tree, and before each commit the agent makes.
   - Env files, keys and certificates are refused, whatever they contain.
-  - Proof: `s1-secrets`, `s1-sensitive-files`. Left: low-entropy secrets.
+  - Proof: `s1-secrets`, `s1-sensitive-files`, `TestTheSecretsCheckReadsPastGitattributes`. Left: low-entropy secrets.
 - **S2: untrusted input.**
   - gosec rules G107, G110, G304 and G305, plus G204 outside infra and the platform.
   - `rumblestrip-vet sqlconst`: every `database/sql` query is a constant.

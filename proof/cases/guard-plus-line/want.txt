@@ -1,0 +1,5 @@
+# T2: an added line "++ notes.feature", in a block comment, prints as "+++ notes.feature", like the
+# header of a file. The guard counts each hunk's lines, so the step bound below it still shows.
+!isolated
+guard/protected-steps features/archive_test.go:1 ^T2: code the spec's steps share changes, in features/archive_test\.go
+guard/protected-steps features/archive_test.go:11 ^T2: the step `the note "…" is archived` changes

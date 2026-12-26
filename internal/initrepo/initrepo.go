@@ -17,6 +17,7 @@ import (
 	"os"
 	"path"
 	"regexp"
+	"strings"
 	"text/template"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
@@ -93,11 +94,15 @@ func renderAll(o Options, fs []struct{ path, from string }) ([]File, error) {
 }
 
 // WHY: CODEOWNERS names the guard's harness, so GitHub and Rumblestrip's checks
-// hold the same paths.
+// hold the same paths. A pattern starting with / matches from the root, and
+// one starting with **/ in any directory.
 func codeOwned() []string {
 	var out []string
 	for _, h := range guard.Harness() {
-		out = append(out, "/"+h)
+		if !strings.HasPrefix(h, "**/") {
+			h = "/" + h
+		}
+		out = append(out, h)
 	}
 	return out
 }

@@ -24,15 +24,20 @@ var (
 // Harness is what tells the agent how to work and the merge check how to
 // judge it: a change to it is the owner's to approve. An app's CODEOWNERS
 // names the same paths, so GitHub holds them even if the check is broken.
-// A path ending in / is a directory from the root.
+// A path ending in / is a directory from the root, and one starting with
+// **/ a file of that name in any directory.
 //
 // WHY: a module's glossary is the agent's: it says what the code's types
 // are, a test checks it names each one, and the Docs check has it reread.
 // Held for the owner, a fix to it would make a change that needs nothing
 // else of them wait for them.
+//
+// WHY: .gitattributes tells git, and each tool that reads the repository
+// through it, how to read the files of its directory: a line like "*.go
+// -diff" hides the code from a diff, in any directory.
 func Harness() []string {
 	return []string{
-		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/",
+		".github/", ".claude/", ".rumblestrip/", "AGENTS.md", "CLAUDE.md", "docs/adr/", "**/.gitattributes",
 		"renovate.json", "renovate.json5", ".renovaterc", ".renovaterc.json", ".renovaterc.json5",
 	}
 }
@@ -49,8 +54,9 @@ func isHarness(p string) bool {
 		return false
 	}
 	for _, h := range Harness() {
+		name, anywhere := strings.CutPrefix(h, "**/")
 		switch {
-		case strings.HasSuffix(h, "/") && strings.HasPrefix(p, h), p == h:
+		case anywhere && path.Base(p) == name, strings.HasSuffix(h, "/") && strings.HasPrefix(p, h), p == h:
 			return true
 		}
 	}
@@ -140,6 +146,8 @@ func harnessKind(p string) string {
 		return "the agent's instructions"
 	case strings.HasPrefix(p, "renovate.json") || strings.HasPrefix(p, ".renovaterc"):
 		return "the dependency updates' settings"
+	case path.Base(p) == ".gitattributes":
+		return "how git reads each file"
 	}
 	return "a decision record"
 }

@@ -1,0 +1,6 @@
+# M9: m9-docs-due's change, under a .gitattributes line that makes git print "Binary files differ" for
+# every Go file. The Docs check counts the lines it changes all the same.
+!isolated
+!delete internal/platform/op/op.go
+docs/due AGENTS.md:0 AGENTS\.md was last reread on 2026-11-15, and \d+% of the code has changed since: reread it against the code
+docs/due README.md:0 README\.md was last reread on 2026-11-15, and \d+% of the code has changed since

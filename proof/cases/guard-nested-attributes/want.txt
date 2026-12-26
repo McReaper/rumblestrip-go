@@ -1,0 +1,4 @@
+# T2: git applies a .gitattributes file in any folder, here to every Go file under internal/. The guard
+# holds one for the owner wherever it is, and the Secrets check reads past it.
+!isolated
+guard/protected-harness internal/.gitattributes:0 ^T2: how git reads each file added: the harness

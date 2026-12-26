@@ -1,0 +1,7 @@
+# T2: git quotes a name with a non-ASCII letter, and ends a name with a space with a tab. The guard
+# reads each name as it is: the decision record stays the owner's, and the step file's lines show.
+# The change holds both, so the spec isn't alone in it.
+!isolated
+guard/protected-harness docs/adr/0001-décision.md:0 ^T2: a decision record added
+guard/protected-steps features/more steps_test.go:1 ^T2: code the spec's steps share changes, in features/more steps_test\.go
+guard/spec-alone docs/adr/0001-décision.md:0 ^T3: the spec changes, and so does docs/adr/0001-décision\.md:
