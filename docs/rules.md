@@ -2,7 +2,7 @@
 
 Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
-There are three levels:
+Three levels:
 
 - **Blocking:** a failure stops CI.
 - **Partial:** CI checks part of the criterion, and the rest is guided.
@@ -285,7 +285,7 @@ An app's copy of the template drifts from Rumblestrip's. A platform change reach
 ## E4: an explicit domain model (partial)
 
 - `rumblestrip-vet typedid`: no domain id of a bare string or integer, except a Parse function's input.
-- `rumblestrip-vet domainconv`: a domain type is built by its Parse function, never converted outside the domain.
+- `rumblestrip-vet domainconv`: outside the domain, a domain type comes from its Parse function, not a conversion, literal, concatenation or generic call.
 - A template test checks each module's glossary.
 
 Proof: `e4-typed-ids`.
@@ -362,7 +362,7 @@ The checks close Go's ways around them:
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.
 - **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
-- **A unit test weakened along with its code:** mutation only sees the lines the change adds.
+- **A unit test weakened with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
 
 ## Principles

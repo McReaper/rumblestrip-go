@@ -29,15 +29,15 @@ func keep[T any](v T, err error) T {
 }
 
 func Generic(s string) domain.NoteID {
-	return conv[domain.NoteID](s) // want `E4: NoteID is built by conversion outside the domain`
+	return conv[domain.NoteID](s) // want `E4: NoteID is built by the generic conv outside the domain: call the domain.s ParseNoteID`
 }
 
 func GenericAll(ss []string) []domain.NoteID {
-	return convAll[domain.NoteID](ss) // want `E4: NoteID is built by conversion outside the domain`
+	return convAll[domain.NoteID](ss) // want `E4: NoteID is built by the generic convAll outside the domain`
 }
 
 func GenericValue() func(string) domain.NoteID {
-	var f func(string) domain.NoteID = conv // want `E4: NoteID is built by conversion outside the domain`
+	var f func(string) domain.NoteID = conv // want `E4: NoteID is built by the generic conv outside the domain`
 	return f
 }
 
@@ -66,5 +66,22 @@ func convCount[T ~int](n int) T {
 }
 
 func Count(n int) domain.Count {
-	return convCount[domain.Count](n) // want `E4: Count is built by conversion outside the domain`
+	return convCount[domain.Count](n) // want `E4: Count is built by the generic convCount outside the domain`
+}
+
+func sum[T ~int]() T {
+	var total T
+	return total
+}
+
+func convFrom[T ~string, S ~string](s S) T {
+	return T(s)
+}
+
+func fromBytes[T ~string](b []byte) T {
+	return T(b)
+}
+
+func More(s string, b []byte) (domain.Count, domain.NoteID, domain.NoteID) {
+	return sum[domain.Count](), convFrom[domain.NoteID](s), fromBytes[domain.NoteID](b) // want `E4: NoteID is built by the generic convFrom outside the domain` `E4: NoteID is built by the generic fromBytes outside the domain`
 }

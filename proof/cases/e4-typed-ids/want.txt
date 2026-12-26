@@ -1,9 +1,10 @@
-# E4: ids of other notes and users held as bare strings and integers in the domain, an alias of one, and a slice of them; and an id built outside the domain by conversion, through an alias, by a generic function and from a literal, skipping the domain's ParseNoteID. ParseRef's raw input is no finding.
+# E4: ids of other notes and users held as bare strings and integers in the domain, an alias of one, and a slice of them; and an id built outside the domain by conversion, through an alias, by a generic function, from a literal and by concatenation, skipping the domain's ParseNoteID. ParseRef's raw input is no finding.
 rumblestrip-vet/typedid internal/notes/internal/domain/link.go:7 E4: ToID is a bare string
 rumblestrip-vet/typedid internal/notes/internal/domain/link.go:9 E4: OwnerID is a bare string
 rumblestrip-vet/typedid internal/notes/internal/domain/link.go:10 E4: ParentIDs holds a bare string
 rumblestrip-vet/typedid internal/notes/internal/domain/link.go:13 E4: userID is a bare int64
 rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:8 E4: NoteID is built by conversion outside the domain: call the domain.s ParseNoteID
 rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:12 E4: NoteID is built by conversion outside the domain: call the domain.s ParseNoteID
-rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:20 E4: NoteID is built by conversion outside the domain: call the domain.s ParseNoteID
-rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:24 E4: NoteID is built by conversion outside the domain: call the domain.s ParseNoteID
+rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:20 E4: NoteID is built by the generic conv outside the domain: call the domain.s ParseNoteID
+rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:24 E4: NoteID is built from a literal outside the domain: call the domain.s ParseNoteID
+rumblestrip-vet/domainconv internal/notes/internal/add/convert.go:28 E4: NoteID is built by concatenation outside the domain: call the domain.s ParseNoteID

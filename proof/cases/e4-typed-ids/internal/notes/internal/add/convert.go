@@ -23,3 +23,7 @@ func FromGeneric(s string) domain.NoteID {
 func FromLiteral() domain.Note {
 	return domain.Note{ID: "Not A Valid ID"}
 }
+
+func FromSuffix(id domain.NoteID) domain.NoteID {
+	return id + "/../x"
+}

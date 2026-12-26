@@ -24,8 +24,9 @@ func New() *analysis.Analyzer {
 }
 
 var (
-	idName    = regexp.MustCompile(`^(ids?|IDs?)$|[a-z0-9](ID|Id)s?$`)
-	byID      = regexp.MustCompile(`By(ID|Id)$`)
+	idName    = regexp.MustCompile(`^(id|ID)$|[a-z0-9](ID|Id)$`)
+	idsName   = regexp.MustCompile(`^(ids|IDs)$|[a-z0-9](ID|Id)s$`)
+	byID      = regexp.MustCompile(`By[A-Za-z0-9]*(ID|Id)s?$`)
 	parseName = regexp.MustCompile(`^[Pp]arse([A-Z]|$)`)
 )
 
@@ -71,12 +72,15 @@ func (c checker) fields(fl *ast.FieldList) {
 	}
 }
 
+// WHY: a plural name holds ids only in a slice, array, map or pointer.
+// NumIDs int is a count.
 func (c checker) name(name *ast.Ident, t types.Type) {
-	if !idName.MatchString(name.Name) {
+	plural := idsName.MatchString(name.Name)
+	if !plural && !idName.MatchString(name.Name) {
 		return
 	}
 	b, held := bare(t, !byID.MatchString(name.Name))
-	if b == nil {
+	if b == nil || plural && !held {
 		return
 	}
 	verb := "is"
@@ -89,7 +93,7 @@ func (c checker) name(name *ast.Ident, t types.Type) {
 
 // WHY: an id hides in a pointer, slice, array or map as well. A map holds
 // its ids in its keys, and in its values too unless values is false:
-// TitleByID's ids are its keys, its titles aren't ids.
+// TitleByID's and TitleByNoteID's ids are their keys, their titles aren't.
 func bare(t types.Type, values bool) (b *types.Basic, held bool) {
 	switch t := types.Unalias(t).(type) {
 	case *types.Basic:
