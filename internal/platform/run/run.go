@@ -25,7 +25,8 @@ type Output struct {
 // environment and NoWorkspace, its argv, and what it reads on its standard
 // input, if anything. Attached writes its output to Stdout and Stderr.
 // Timeout is how long it may run: its tool's Deadline when zero, and as
-// long as the caller lets it when NoDeadline.
+// long as the caller lets it when NoDeadline. Foreign runs the change's
+// own program, with Env alone, in a process group its deadline kills.
 type Cmd struct {
 	Dir     string
 	Env     []string
@@ -34,6 +35,7 @@ type Cmd struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
+	Foreign bool
 }
 
 // NoDeadline, as a Cmd's Timeout, lets it run until it ends or the caller
@@ -137,6 +139,10 @@ func command(ctx context.Context, c Cmd) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
 	cmd.Env = append(append(cmd.Environ(), NoWorkspace), c.Env...)
+	if c.Foreign {
+		cmd.Env = c.Env
+		isolate(cmd)
+	}
 	cmd.Stdin = c.Stdin
 	cmd.WaitDelay = 10 * time.Second
 	return cmd
