@@ -39,8 +39,10 @@ var commitName = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // Write writes each commit's tree, from GitHub's API, so a commit a rebase
 // left behind still counts. A tree GitHub no longer gives, its 404,
-// approves nothing: no file, and a notice. Any other failure stops here,
-// so it never stands for an approval withdrawn.
+// approves nothing: no file, and a notice. Of a tree GitHub cuts short, it
+// writes what GitHub gives, and a notice: a file left out stays the
+// owner's to approve. Any other failure stops here, so it never stands for
+// an approval withdrawn.
 func (t Trees) Write(ctx context.Context, commits []string) error {
 	if err := os.MkdirAll(t.Dir, 0o750); err != nil {
 		return fmt.Errorf("approved: %w", err)
@@ -73,15 +75,22 @@ func (t Trees) write(ctx context.Context, root *os.Root, sha string) error {
 		return fmt.Errorf("approved: the tree of %s: %w", sha, err)
 	}
 	if got.Truncated {
-		return fmt.Errorf("approved: GitHub gives only part of the tree of %s", sha)
+		err = t.say("::notice::GitHub gives only part of the tree of approved commit " + sha + ": a file it leaves out isn't approved")
 	}
+	if err != nil {
+		return err
+	}
+	return root.WriteFile(sha, []byte(got.files()), 0o600)
+}
+
+func (got tree) files() string {
 	var b strings.Builder
 	for _, e := range got.Tree {
 		if e.Type == "blob" {
 			fmt.Fprintf(&b, "%s %s\n", e.SHA, e.Path)
 		}
 	}
-	return root.WriteFile(sha, []byte(b.String()), 0o600)
+	return b.String()
 }
 
 func (t Trees) say(line string) error {

@@ -75,14 +75,13 @@ func TestEachApprovedCommitsTreeIsWrittenAndALostOneApprovesNothing(t *testing.T
 	}
 }
 
-// WHY: only GitHub's 404 says a tree is gone. Any other failure, a tree
-// GitHub cut short, or a name that is no commit's stops the step: it
-// never stands for an approval withdrawn.
+// WHY: only GitHub's 404 says a tree is gone. Any other failure, or a name
+// that is no commit's stops the step: it never stands for an approval
+// withdrawn.
 func TestAFailedTreeStopsTheStep(t *testing.T) {
 	for name, gh := range map[string]treesGitHub{
 		"GitHub's 503":   {status: map[string]int{c1: 503}},
 		"GitHub's 403":   {status: map[string]int{c1: 403}},
-		"a cut tree":     {trees: map[string]string{c1: `{"truncated": true, "tree": []}`}},
 		"not JSON":       {trees: map[string]string{c1: "<html>"}},
 		"no commit name": {trees: map[string]string{"../x": tree1}},
 	} {
@@ -94,5 +93,22 @@ func TestAFailedTreeStopsTheStep(t *testing.T) {
 		if err := (approved.Trees{API: gh, Repo: "o/r", Dir: dir, Notice: &strings.Builder{}}).Write(t.Context(), []string{commit}); err == nil {
 			t.Errorf("%s: no error; wrote %v", name, written(t, dir))
 		}
+	}
+}
+
+// WHY: GitHub cuts a tree past 100,000 entries. What it gives is written,
+// so the files it holds stay approved, and the log says the rest isn't.
+func TestATreeGitHubCutsShortIsWrittenAsGivenWithANotice(t *testing.T) {
+	dir := t.TempDir()
+	var notice strings.Builder
+	gh := treesGitHub{trees: map[string]string{c1: strings.Replace(tree1, `"truncated": false`, `"truncated": true`, 1)}}
+	if err := (approved.Trees{API: gh, Repo: "o/r", Dir: dir, Notice: &notice}).Write(t.Context(), []string{c1}); err != nil {
+		t.Fatal(err)
+	}
+	if diff := cmp.Diff(map[string]string{c1: "b1 features/notes.feature\nb2 go.mod\n"}, written(t, dir)); diff != "" {
+		t.Errorf("the trees (-want +got):\n%s", diff)
+	}
+	if want := "::notice::GitHub gives only part of the tree of approved commit " + c1 + ": a file it leaves out isn't approved\n"; notice.String() != want {
+		t.Errorf("notice %q, want %q", notice.String(), want)
 	}
 }
