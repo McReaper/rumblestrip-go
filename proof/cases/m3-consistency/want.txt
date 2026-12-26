@@ -5,3 +5,5 @@ golangci/forbidigo internal/notes/internal/m3case/m3.go:16 use of `fmt\.Println`
 golangci/modernize internal/notes/internal/m3case/m3.go:21 minmax: if statement can be modernized using min
 golangci/staticcheck internal/notes/internal/m3case/m3.go:6 SA1019: io/ioutil has been deprecated since Go 1\.19: As of Go 1\.16, th
 golangci/tagliatelle internal/notes/internal/m3case/m3.go:11 json\(snake\): got 'noteId' want 'note_id'
+golangci/forbidigo internal/notes/internal/m3case/print.go:6 use of `fmt\.Print` forbidden because "M3: print to an io\.Writer the 
+golangci/forbidigo internal/notes/internal/m3case/print.go:7 use of `fmt\.Printf` forbidden because "M3: print to an io\.Writer the 
