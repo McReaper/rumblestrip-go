@@ -202,7 +202,7 @@ func approvalStep(t *testing.T, reviews string) (string, string, string) {
 		"github.event.pull_request.head.sha": sandboxHead, "inputs.owner": "mcreaper",
 	})
 	tmp, out := t.TempDir(), filepath.Join(t.TempDir(), "output")
-	stdout, code, log := runStep(t, step.with(approvalStepFake, gh), append(env, "RUMBLESTRIP="+built(t, "rumblestrip"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
+	stdout, code, log := runStep(t, step.with(approvalStepFake, gh), append(env, "RUMBLESTRIP="+built(t), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
 	if code != 0 {
 		t.Fatalf("%s: the step exits %d\n%s\n%s", reviews, code, stdout, log)
 	}

@@ -125,7 +125,7 @@ func TestTheTitleGateWantsAShortConventionalCommit(t *testing.T) {
 }
 
 func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), "check", "--only", "lint")
+	cmd := exec.CommandContext(t.Context(), built(t), "check", "--only", "lint")
 	cmd.Dir = t.TempDir()
 	out, err := cmd.CombinedOutput()
 	if err == nil || !strings.Contains(string(out), `no gate "lint"; the gates are golangci-lint-linux, rumblestrip-vet-linux,`) {

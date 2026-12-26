@@ -248,7 +248,7 @@ func nextMatch(wants []want, i int, f finding) int {
 }
 
 // WHY: an isolated case replaces a file the others build on (go.mod), so
-// it runs alone; all others share one copy of the trial, for speed.
+// it runs alone; all others share one change to the trial, for speed.
 func proveCases(t *testing.T, tool string, run func(*testing.T, string) []finding) {
 	t.Helper()
 	var together []trialCase
@@ -257,26 +257,13 @@ func proveCases(t *testing.T, tool string, run func(*testing.T, string) []findin
 		case !c.uses(tool):
 		case c.isolated:
 			t.Run(c.name, func(t *testing.T) {
-				check(t, wantsOf(tool, c), run(t, overlay(t, c)))
+				check(t, wantsOf(tool, c), run(t, changeOf(t, c)))
 			})
 		default:
 			together = append(together, c)
 		}
 	}
-	check(t, wantsOf(tool, together...), run(t, overlay(t, together...)))
-}
-
-func relTo(t *testing.T, dir, path string) string {
-	t.Helper()
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := filepath.Rel(abs, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.ToSlash(rel)
+	check(t, wantsOf(tool, together...), run(t, changeOf(t, together...)))
 }
 
 // WHY: a case's go.mod is the template's with the case's one change in it,

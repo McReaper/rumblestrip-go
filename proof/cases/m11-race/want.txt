@@ -1,2 +1,3 @@
 # M11: two goroutines increment a counter without a lock. Proven on Linux only (the race detector needs cgo).
-race/data-race internal/notes/internal/racecase/counter.go:8 WARNING: DATA RACE
+# The tests' gate names the package of the test that raced, at no line.
+race/data-race internal/notes/internal/racecase:0 race detected during execution of test
