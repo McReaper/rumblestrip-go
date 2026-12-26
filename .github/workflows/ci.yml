@@ -14,7 +14,9 @@ jobs:
     # the tools the image carries, at the versions tools.txt pins: the
     # change's own Rumblestrip judges all of Rumblestrip, and its proofs
     # prove every rule. It's the one judge of Rumblestrip's changes: Rumblestrip
-    # isn't merged as an app (ADR 12).
+    # isn't merged as an app (ADR 12). A release tag runs none of it: main
+    # proved its commit.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -228,12 +230,12 @@ jobs:
           retention-days: 1
 
   publish:
-    # A push to main or a release tag publishes the image proven above, as
-    # sha-<commit>: a workflow pinned at that commit runs it. A push to main
-    # also tags it main; a release tag, its version and latest. Only merged
-    # code runs here, so only this job may write packages.
+    # A push to main publishes the image proven above, as sha-<commit>. A
+    # workflow pinned at that commit runs it, so it's published once: a run
+    # again keeps the first. The main tag names the same image. Only merged
+    # code runs here, so only this job and release may write packages.
     needs: rumblestrip
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -249,15 +251,47 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # --prefer-index=false copies the manifest as it is, digest and all.
+      # Without it, buildx wraps it in an index with a digest of its own.
       - name: Publish the image proven above
         run: |
           set -eu
-          gunzip -c "$RUNNER_TEMP/rumblestrip.tar.gz" | docker load --quiet
-          tags="sha-$GITHUB_SHA main"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tags="sha-$GITHUB_SHA $GITHUB_REF_NAME latest"
+          image="$IMAGE:sha-$GITHUB_SHA"
+          if ! docker buildx imagetools inspect "$image" > /dev/null 2>&1; then
+            gunzip -c "$RUNNER_TEMP/rumblestrip.tar.gz" | docker load --quiet
+            docker tag rumblestrip:ci "$image"
+            docker push --quiet "$image"
           fi
-          for tag in $tags; do
-            docker tag rumblestrip:ci "$IMAGE:$tag"
-            docker push --quiet "$IMAGE:$tag"
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:main" "$image"
+
+  release:
+    # A release tag gives the image main published for its commit its
+    # version and latest, by the same digest. Nothing is built again, so the
+    # image a pin runs never changes. A tag made before main's run ends
+    # waits for it. A tag on a commit main never published fails.
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/mcreaper/rumblestrip
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Name the image main published
+        run: |
+          set -eu
+          image="$IMAGE:sha-$GITHUB_SHA"
+          tries=60
+          until docker buildx imagetools inspect "$image" > /dev/null 2>&1; do
+            tries=$((tries - 1))
+            if [ "$tries" = 0 ]; then
+              echo "::error::Main never published $image, in 30 minutes: tag a commit whose run on main passed."
+              exit 1
+            fi
+            sleep 30
           done
+          docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$GITHUB_REF_NAME" --tag "$IMAGE:latest" "$image"
