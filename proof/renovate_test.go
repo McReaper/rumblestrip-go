@@ -2,12 +2,17 @@ package proof_test
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
 	"path"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/update"
 )
 
 // WHY: Renovate moves only what its config reads (#50). A tool added to
@@ -204,17 +209,92 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 		if r.Automerge {
 			t.Errorf("the app's renovate.json lets Renovate merge %q", r.GroupName)
 		}
-		if r.GroupName != "" && len(r.MatchDepTypes) == 0 {
-			groups[strings.Join(r.MatchManagers, ",")] = r.GroupName
+		for _, m := range r.MatchManagers {
+			if r.GroupName != "" && len(r.MatchDepTypes) == 0 {
+				groups[m] = r.GroupName
+			}
 		}
 	}
 	if config.MinimumReleaseAge != "7 days" || config.InternalChecksFilter != "strict" || config.Automerge || config.PlatformAutomerge != nil {
 		t.Errorf("the app's renovate.json waits %q, holds an update back until then: %q, merges everything: %t, asks GitHub's auto-merge: %v", config.MinimumReleaseAge, config.InternalChecksFilter, config.Automerge, config.PlatformAutomerge)
 	}
-	if !slices.Equal(config.EnabledManagers, []string{"gomod", "github-actions"}) {
-		t.Errorf("the app's renovate.json runs %q, want the Go modules and the workflows' pins alone, the updates the merge check takes as such", config.EnabledManagers)
+	if !slices.Equal(config.EnabledManagers, []string{"gomod", "github-actions", "custom.regex"}) {
+		t.Errorf("the app's renovate.json runs %q, want the Go modules and the pins alone, in the workflows and the settings, the updates the merge check takes as such", config.EnabledManagers)
 	}
-	if groups["gomod"] == "" || groups["github-actions"] == "" || groups["gomod"] == groups["github-actions"] {
-		t.Errorf("the app's renovate.json groups %v, want the Go modules and the pins apart", groups)
+	if groups["gomod"] == "" || groups["github-actions"] == "" || groups["gomod"] == groups["github-actions"] || groups["custom.regex"] != groups["github-actions"] {
+		t.Errorf("the app's renovate.json groups %v, want the Go modules and the pins apart, the settings' with the workflows'", groups)
 	}
+}
+
+// WHY: Renovate moves Rumblestrip's pin in the Claude Code settings with
+// the callers', in their pull request. JSON holds no comment, so the
+// settings name the release in the agent's commits, and the app's one
+// custom manager reads it with the marketplace's commit, from the
+// datasource the callers' pins come from. Its move, each value replaced
+// in what it matched, is init's for the next release, and the merge check
+// takes it as the bot's update.
+func TestTheAppsRenovateMovesThePluginsPinWithTheCallers(t *testing.T) {
+	from := initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}
+	to := initrepo.Version{Tag: "v0.3.0", Commit: strings.Repeat("cd", 20)}
+	app := initFilesAt(t, from)
+	re := settingsManager(t, app["renovate.json"])
+	settings := app[initrepo.SettingsFile]
+	got := re.FindAllStringSubmatch(settings, -1)
+	if len(got) != 1 || groups(re, got[0])["currentDigest"] != from.Commit || groups(re, got[0])["currentValue"] != from.Tag {
+		t.Fatalf("Renovate reads %q in what init writes, want %s at %s once", got, from.Tag, from.Commit)
+	}
+	moved := strings.Replace(settings, got[0][0], strings.Replace(strings.Replace(got[0][0], from.Tag, to.Tag, 1), from.Commit, to.Commit, 1), 1)
+	if want := initFilesAt(t, to)[initrepo.SettingsFile]; moved != want {
+		t.Errorf("Renovate moves the settings to\n%s\nwant what init writes for %s\n%s", moved, to.Tag, want)
+	}
+	bot := update.Commit{SHA: "c1", Author: &update.Account{Login: "owner-updates[bot]"}, Committer: &update.Account{Login: "web-flow"}}
+	bot.Commit.Verification.Verified = true
+	files := []update.File{{Name: initrepo.SettingsFile, Status: "modified", Patch: patch(t, settings, moved)}}
+	if why := update.Why("owner-updates[bot]", []update.Commit{bot}, files); why != "" {
+		t.Errorf("the merge check takes Renovate's move for more than an update: %s", why)
+	}
+}
+
+// WHY: the app's one custom manager, which reads the settings, as the
+// package that Renovate looks the callers' pins up as.
+func settingsManager(t *testing.T, renovateJSON string) *regexp.Regexp {
+	t.Helper()
+	var config struct {
+		CustomManagers []struct {
+			ManagerFilePatterns []string `json:"managerFilePatterns"`
+			MatchStrings        []string `json:"matchStrings"`
+			DepName             string   `json:"depNameTemplate"`
+			Datasource          string   `json:"datasourceTemplate"`
+		} `json:"customManagers"`
+	}
+	if err := json.Unmarshal([]byte(renovateJSON), &config); err != nil {
+		t.Fatal(err)
+	}
+	if len(config.CustomManagers) != 1 || len(config.CustomManagers[0].MatchStrings) != 1 || len(config.CustomManagers[0].ManagerFilePatterns) != 1 {
+		t.Fatalf("the app's renovate.json has custom managers %+v, want one, which reads the settings", config.CustomManagers)
+	}
+	m := config.CustomManagers[0]
+	if !regexp.MustCompile(strings.Trim(m.ManagerFilePatterns[0], "/")).MatchString(initrepo.SettingsFile) || m.DepName != "McReaper/rumblestrip-go" || m.Datasource != "github-tags" {
+		t.Errorf("the app's custom manager reads %q as %s from %s, want %s as McReaper/rumblestrip-go from github-tags", m.ManagerFilePatterns, m.DepName, m.Datasource, initrepo.SettingsFile)
+	}
+	return regexp.MustCompile(m.MatchStrings[0])
+}
+
+// WHY: the diff GitHub gives of a file a pull request changes: its hunks.
+func patch(t *testing.T, before, after string) string {
+	t.Helper()
+	dir := t.TempDir()
+	for name, content := range map[string]string{"before": before, "after": after} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := exec.CommandContext(t.Context(), "git", "diff", "--no-index", "--no-color", "before", "after")
+	cmd.Dir = dir
+	out, err := cmd.Output()
+	if exitCode(err) != 1 {
+		t.Fatalf("git diff: %v\n%s", err, out)
+	}
+	_, hunks, _ := strings.Cut(string(out), "\n@@")
+	return "@@" + hunks
 }

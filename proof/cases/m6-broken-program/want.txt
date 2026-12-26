@@ -1,4 +1,4 @@
 # M6: main forgets to register the module's tools on the MCP surface. Every unit test passes; only the built program shows it.
 # The smoke test fails in the tests' gate, and the spec's scenario in the spec's gate, which runs it alone.
 test/TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample cmd/notes/smoke_test.go:33 the program serves no tool
-spec/spec-alone features/notes.feature:16 "An agent adds a note over MCP, then finds it in the list" fails: .*unknown tool "add_note"
+spec/spec-fails features/notes.feature:16 "An agent adds a note over MCP, then finds it in the list" fails: .*unknown tool "add_note"

@@ -35,6 +35,17 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 	return string(out)
 }
 
+// WHY: the review sheet's job posts the owner's approval status from what
+// review prints, given the trees of the commits they approved.
+func approvalOf(t *testing.T, dir, trees string) string {
+	t.Helper()
+	out, code := runRumblestrip(t, dir, "review", "--base", "base", "--approval", "--approved-trees", trees)
+	if code != 0 {
+		t.Fatalf("rumblestrip review --approval: exit %d\n%s", code, out)
+	}
+	return strings.TrimSpace(out)
+}
+
 func commitFile(t *testing.T, dir string, files map[string]string) {
 	t.Helper()
 	for name, text := range files {
@@ -64,12 +75,12 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 		trees := t.TempDir()
 		approveHead(t, dir, trees)
 		commitFile(t, dir, c.after)
-		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 0 {
-			t.Errorf("%s: pushed again, the protected files as approved: exit %d, want 0\n%s", name, code, out)
+		if got := approvalOf(t, dir, trees); got != "approved" {
+			t.Errorf("%s: pushed again, the protected files as approved: %s, want approved", name, got)
 		}
 		commitFile(t, dir, map[string]string{c.touched: "Feature: Notes\n"})
-		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 1 {
-			t.Errorf("%s: %s touched after the approval: exit %d, want 1\n%s", name, c.touched, code, out)
+		if got := approvalOf(t, dir, trees); got != "waiting" {
+			t.Errorf("%s: %s touched after the approval: %s, want waiting", name, c.touched, got)
 		}
 	}
 }
@@ -87,12 +98,12 @@ func TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower(t *tes
 	gitIn(t, dir, "checkout", "-q", "-")
 	gitIn(t, dir, "rebase", "-q", "base")
 	commitFile(t, dir, map[string]string{"internal/notes/internal/infra/limit.go": "package infra\n\n// MaxNotes is how many notes a store keeps.\nconst MaxNotes = 1000\n"})
-	if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 0 {
-		t.Errorf("rebased onto moved code, then other code: exit %d, want 0\n%s", code, out)
+	if got := approvalOf(t, dir, trees); got != "approved" {
+		t.Errorf("rebased onto moved code, then other code: %s, want approved", got)
 	}
 	commitFile(t, dir, map[string]string{"internal/notes/internal/infra/run.go": runsAProgram})
-	if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 1 {
-		t.Errorf("running other programs after the approval: exit %d, want 1\n%s", code, out)
+	if got := approvalOf(t, dir, trees); got != "waiting" {
+		t.Errorf("running other programs after the approval: %s, want waiting", got)
 	}
 }
 

@@ -326,6 +326,7 @@ func TestTheTagRulesetLetsOnlyTheOwnerTagARelease(t *testing.T) {
 }
 
 type claudeSettings struct {
+	Marketplaces   map[string]any  `json:"extraKnownMarketplaces"`
 	EnabledPlugins map[string]bool `json:"enabledPlugins"`
 	Permissions    struct {
 		Deny []string `json:"deny"`
@@ -340,7 +341,12 @@ type claudeSettings struct {
 
 func initFiles(t *testing.T) map[string]string {
 	t.Helper()
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "OWNER", OwnerEmail: "1+OWNER@users.noreply.github.com", UpdatesBot: "owner-updates[bot]"})
+	return initFilesAt(t, initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)})
+}
+
+func initFilesAt(t *testing.T, v initrepo.Version) map[string]string {
+	t.Helper()
+	fs, err := initrepo.Files(initrepo.Options{Version: v, Owner: "OWNER", OwnerEmail: "1+OWNER@users.noreply.github.com", UpdatesBot: "owner-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -354,7 +360,9 @@ func initFiles(t *testing.T) map[string]string {
 // WHY: deny rules a plugin can't carry; the repository's settings, written
 // by rumblestrip init, hold them and turn Rumblestrip's plugin on, managed settings do
 // both where the agent can't undo them, and the plugin's hooks refuse what
-// a deny rule's text misses (git -C . push). The session's end hook runs
+// a deny rule's text misses (git -C . push). Managed settings name no
+// marketplace: theirs would replace the repository's, which pins the
+// plugin where the workflows pin Rumblestrip. The session's end hook runs
 // when Claude Code exits, not on /clear or /resume, which go on in the same
 // process.
 func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testing.T) {
@@ -363,6 +371,9 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 		t.Fatal(err)
 	}
 	readJSON(t, "../docs/managed-settings.json", &managed)
+	if managed.Marketplaces != nil {
+		t.Errorf("the managed settings name a marketplace, which replaces the repository's pinned one: %v", managed.Marketplaces)
+	}
 	readJSON(t, "../plugin/hooks/hooks.json", &plugin)
 	for _, want := range []string{"Bash(git commit --no-verify *)", "Bash(git push --force *)", "Bash(git push --force-with-lease * main)", "Bash(gh pr merge *)", "Edit(./.github/**)"} {
 		if !slices.Contains(project.Permissions.Deny, want) {
@@ -398,7 +409,7 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 
 // WHY: the commit on the default branch is Rumblestrip's merge job's; the
 // agent's own commits and pull requests name Rumblestrip, not Claude, without
-// a prompt saying so.
+// a prompt saying so, and the commits the release, as the merge job's do.
 func TestTheSettingsNameRumblestripInTheAgentsCommitsAndPullRequests(t *testing.T) {
 	var settings struct {
 		Attribution struct {
@@ -411,7 +422,7 @@ func TestTheSettingsNameRumblestripInTheAgentsCommitsAndPullRequests(t *testing.
 		t.Fatal(err)
 	}
 	a := settings.Attribution
-	if a.Commit != "Co-authored-by: OWNER <1+OWNER@users.noreply.github.com>\nBuilt-with: Rumblestrip <https://github.com/McReaper/rumblestrip-go>" ||
+	if a.Commit != "Co-authored-by: OWNER <1+OWNER@users.noreply.github.com>\nBuilt-with: Rumblestrip v0.2.0 <https://github.com/McReaper/rumblestrip-go>" ||
 		!strings.HasSuffix(a.PR, "Built with [Rumblestrip](https://github.com/McReaper/rumblestrip-go)") ||
 		a.SessionURL == nil || *a.SessionURL {
 		t.Errorf("attribution = %+v", a)
