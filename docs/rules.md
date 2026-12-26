@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof: a tool upgrade that drops a rule fails.
 
 There are three levels:
 
