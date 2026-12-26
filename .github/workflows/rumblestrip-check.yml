@@ -63,7 +63,7 @@ permissions: {}
 jobs:
   version:
     name: Rumblestrip version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
       pull-requests: read # the files the change touches
@@ -178,7 +178,7 @@ jobs:
     # reads the code and nothing else: the change's own code runs here.
     name: ${{ matrix.gate.title }}
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 30
     # The image the agent's machine runs too, so both judge alike. As root:
     # the runner owns the workspace the job's steps write to.
@@ -231,7 +231,7 @@ jobs:
     # ruleset requires: pending while something is theirs to approve.
     name: Review sheet
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     container:
       image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
       options: --user root
@@ -337,7 +337,7 @@ jobs:
     name: Check
     needs: [version, gate, review]
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     # In the image, for rumblestrip comment, which writes the comment's
     # status lines and tries again when GitHub answers 5xx.
     container:
@@ -500,7 +500,7 @@ jobs:
     name: Merge
     needs: [version, check, review]
     if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting' && needs.review.outputs.ci != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 10
     container:
       image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
