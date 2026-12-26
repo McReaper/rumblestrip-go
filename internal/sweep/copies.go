@@ -23,12 +23,12 @@ const CopyThreshold = 35
 // its own reasons. A rule of the domain copied outside it is a rule with
 // two homes, and the copies drift. dupl's own engine, over every
 // production file of the module, finds it.
-func domainCopies(dir string, pkgs []*packages.Package) ([]Finding, error) {
+func domainCopies(dir string, loads [][]*packages.Package) ([]Finding, error) {
 	root, err := filepath.Abs(dir)
 	if err != nil {
 		return nil, fmt.Errorf("domain copies: %w", err)
 	}
-	issues, err := lib.Run(productionFiles(pkgs), CopyThreshold)
+	issues, err := lib.Run(productionFiles(loads), CopyThreshold)
 	if err != nil {
 		return nil, fmt.Errorf("domain copies: %w", err)
 	}
@@ -65,10 +65,11 @@ func copiesOfDomain(root string, group []printer.Clone) []Finding {
 }
 
 // WHY: every system's files count, a Windows-only one included, and no
-// test: a test may restate what it checks.
-func productionFiles(pkgs []*packages.Package) []string {
+// test: a test may restate what it checks. A package one system builds
+// alone is in that system's load only, so every load counts.
+func productionFiles(loads [][]*packages.Package) []string {
 	var out []string
-	for _, p := range pkgs {
+	for _, p := range slices.Concat(loads...) {
 		if p.Module != nil && p.Module.Main && !isTestVariant(p) {
 			out = append(out, slices.Concat(p.GoFiles, p.IgnoredFiles)...)
 		}

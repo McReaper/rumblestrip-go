@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/constant"
+	"go/token"
 	"go/types"
 	"slices"
 	"strings"
@@ -52,18 +53,38 @@ func (m *model) overExported() []Finding {
 	return sorted(out)
 }
 
+// WHY: a message is written twice when one system's build holds it twice.
+// Its places are those of every system that does.
 func (m *model) duplicateMessages() []Finding {
+	twice := map[string][]token.Position{}
+	for _, load := range m.messages {
+		addTwice(twice, load)
+	}
 	var out []Finding
-	for msg, at := range m.messages {
-		if len(at) < 2 {
-			continue
-		}
+	for msg, at := range twice {
 		for _, p := range at {
 			out = append(out, Finding{"duplicate-log-message", p.Filename, p.Line, fmt.Sprintf(
 				"M7: the log message %q is written in %d places: give each one its own message, so a log line points to one place", msg, len(at))})
 		}
 	}
 	return sorted(out)
+}
+
+func addTwice(twice, load map[string][]token.Position) {
+	for msg, at := range load {
+		if len(at) > 1 {
+			twice[msg] = union(twice[msg], at)
+		}
+	}
+}
+
+func union(a, b []token.Position) []token.Position {
+	for _, p := range b {
+		if !slices.Contains(a, p) {
+			a = append(a, p)
+		}
+	}
+	return a
 }
 
 func (m *model) reached(k string) bool {
@@ -121,8 +142,9 @@ func sorted(fs []Finding) []Finding {
 func (m *model) collectMessages(p *packages.Package, f *ast.File) {
 	ast.Inspect(f, func(n ast.Node) bool {
 		if call, ok := n.(*ast.CallExpr); ok {
-			if msg, ok := logMessage(p.TypesInfo, call); ok && !slices.Contains(m.messages[msg], p.Fset.Position(call.Pos())) {
-				m.messages[msg] = append(m.messages[msg], p.Fset.Position(call.Pos()))
+			if msg, ok := logMessage(p.TypesInfo, call); ok {
+				load := m.messages[len(m.messages)-1]
+				load[msg] = union(load[msg], []token.Position{p.Fset.Position(call.Pos())})
 			}
 		}
 		return true

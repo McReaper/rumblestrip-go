@@ -1,7 +1,10 @@
 # M7: the same log message written in two places, so a log line can't say which one ran (.NET's unique EventId).
-# Nothing calls the three functions either: rumblestrip sweep reports them as only-tests too.
+# Nothing calls the functions either: rumblestrip sweep reports them as only-tests too. "notes synced" is written
+# once for Linux and once for Windows: no build holds both, so it is no duplicate.
 sweep/duplicate-log-message internal/notes/internal/logcase/log.go:9 the log message "note saved" is written in 2 places
 sweep/duplicate-log-message internal/notes/internal/logcase/log.go:13 the log message "note saved" is written in 2 places
 sweep/only-tests internal/notes/internal/logcase/log.go:8 logcase\.Saved is reached by tests only, or by nothing
 sweep/only-tests internal/notes/internal/logcase/log.go:12 logcase\.Imported is reached by tests only, or by nothing
 sweep/only-tests internal/notes/internal/logcase/log.go:16 logcase\.Deleted is reached by tests only, or by nothing
+sweep/only-tests internal/notes/internal/logcase/sync_linux.go:8 logcase\.Synced is reached by tests only, or by nothing
+sweep/only-tests internal/notes/internal/logcase/sync_windows.go:8 logcase\.Synced is reached by tests only, or by nothing

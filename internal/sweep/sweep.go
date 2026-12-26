@@ -43,7 +43,7 @@ func Check(dir string, systems []string) ([]Finding, error) {
 		}
 		all = append(all, l.pkgs)
 	}
-	copies, err := domainCopies(dir, all[0])
+	copies, err := domainCopies(dir, all)
 	if err != nil {
 		return nil, err
 	}
@@ -84,12 +84,13 @@ type use struct {
 // WHY: each system's load type-checks the module anew, so one declaration
 // is a different object in each, and a function only Windows code calls is
 // reached on Windows alone. The model keys each declaration by its package
-// and name, and counts the uses every system's code makes.
+// and name, and counts the uses every system's code makes. A log message's
+// places are kept per load: no binary holds a Linux file and a Windows one.
 type model struct {
 	decls     map[string][]decl
 	uses      map[string][]use
 	ifaceSeen map[string]bool
-	messages  map[string][]token.Position
+	messages  []map[string][]token.Position
 }
 
 // WHY: a name declared in a Linux file and again in a Windows one is one
@@ -100,8 +101,9 @@ type decl struct {
 }
 
 func newModel(loads [][]*packages.Package) *model {
-	m := &model{decls: map[string][]decl{}, uses: map[string][]use{}, ifaceSeen: map[string]bool{}, messages: map[string][]token.Position{}}
+	m := &model{decls: map[string][]decl{}, uses: map[string][]use{}, ifaceSeen: map[string]bool{}}
 	for _, pkgs := range loads {
+		m.messages = append(m.messages, map[string][]token.Position{})
 		packages.Visit(pkgs, nil, func(p *packages.Package) {
 			if p.Module != nil && p.Module.Main && p.TypesInfo != nil {
 				m.read(p)
