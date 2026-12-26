@@ -64,6 +64,32 @@ func TestCheckRunsEveryGateAndFailsOnAny(t *testing.T) {
 	}
 }
 
+// WHY: a go.work would have go build another module than the one go.mod
+// makes, and go install, as people install the program, reads go.mod
+// alone. This one lists no module: a gate that read it would find no code,
+// so each finds its case's violation only if it reads none.
+func TestTheGoGatesReadNoGoWork(t *testing.T) {
+	dir := overlay(t, caseNamed(t, "m1-simplicity"), caseNamed(t, "m5-only-tests"), caseNamed(t, "m5-deadcode"), caseNamed(t, "m11-nil"))
+	if err := os.WriteFile(filepath.Join(dir, "go.work"), []byte("go 1.26.0\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, _ := runRumblestrip(t, dir, "check", "--only", "golangci-lint-linux,rumblestrip-vet-linux,sweep,deadcode,nilaway")
+	for _, want := range []string{
+		"m1case/m1.go:3:1: cognitive complexity 11",
+		"m1case/m1.go:29: nesting: M1: control flow nested 3 deep",
+		"infra/oldest.go:9: only-tests:",
+		"list/unreached.go:3:6: unreachable func: Oldest",
+		"nilcase/first.go:15:9: Potential nil panic",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("the go gates beside a go.work lack %q", want)
+		}
+	}
+	if t.Failed() {
+		t.Log(out)
+	}
+}
+
 // WHY: every gate runs unless the repository's owner turns it off, in a
 // file of the harness, saying why (ADR 11). The check names it off and
 // why, so it never reads as passed; a gate the file names must exist.

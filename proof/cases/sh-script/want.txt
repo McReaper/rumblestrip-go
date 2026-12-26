@@ -1,3 +1,4 @@
-# Scripts: unquoted expansions that split on spaces and glob.
+# Scripts: unquoted expansions that split on spaces and glob. The .shellcheckrc beside the script
+# turns SC2086 off, and shellcheck reads none.
 shellcheck/SC2068 scripts/check.sh:3 Double quote array expansions
 shellcheck/SC2086 scripts/check.sh:4 Double quote to prevent globbing

@@ -1,6 +1,14 @@
-# T2: what stays the owner's: the harness (AGENTS.md) and a new dependency. A test weakened, a test
-# deleted and a golden file rewritten are the machines' to judge (mutation, the spec's proof): no finding.
+# T2: what stays the owner's: the harness (AGENTS.md), a new dependency, a go.work and the
+# checkers' settings. The go.work lists no module: were it read, no go command the guard runs
+# would find the code. A test weakened, a test deleted and a golden file rewritten are the
+# machines' to judge (mutation, the spec's proof): no finding.
 !isolated
 !delete internal/notes/internal/list/list_test.go
 guard/protected-harness AGENTS.md:0 the agent's instructions changed
 guard/protected-dependency go.mod:16 a new dependency, example\.com/newdep
+guard/protected-harness go.work:0 ^T2: the Go workspace added
+guard/protected-harness .shellcheckrc:0 ^T2: a checker's settings added
+guard/protected-harness .gitleaks.toml:0 ^T2: a checker's settings added
+guard/protected-harness .gitleaksignore:0 ^T2: a checker's settings added
+guard/protected-harness zizmor.yml:0 ^T2: a checker's settings added
+guard/protected-harness scripts/PSScriptAnalyzerSettings.psd1:0 ^T2: a checker's settings added

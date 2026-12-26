@@ -19,13 +19,18 @@ func withZizmor(t *testing.T) {
 }
 
 // WHY: an app's CI runs rumblestrip check alone; a workflow, a script or a secret
-// the Go gates never read must fail it too.
+// the Go gates never read must fail it too. The cases' .shellcheckrc and
+// zizmor.yml would silence the findings asserted here, and so would the
+// comments added on their lines: the tools read none of them.
 func TestCheckFailsOnAWorkflowAScriptAndASecret(t *testing.T) {
 	withZizmor(t)
 	dir := changeOf(t, caseNamed(t, "ci-workflow"))
 	for _, name := range []string{"sh-script", "s1-secrets"} {
 		apply(t, caseNamed(t, name), dir)
 	}
+	markLines(t, dir,
+		mark{".github/workflows/ci.yml", 13, " # zizmor: ignore[template-injection]"},
+		mark{"internal/notes/internal/add/config.go", 3, " // gitleaks:allow"})
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "a workflow, a script and a secret")
 	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--race=false")
@@ -44,6 +49,31 @@ func TestCheckFailsOnAWorkflowAScriptAndASecret(t *testing.T) {
 	}
 	if t.Failed() {
 		t.Log(out)
+	}
+}
+
+// WHY: a comment on a secret's line would put the secret in the diff of
+// the change that writes it, which Rumblestrip's own gitleaks scans; so
+// the comments go on the cases' lines here.
+type mark struct {
+	file string
+	line int
+	text string
+}
+
+func markLines(t *testing.T, dir string, marks ...mark) {
+	t.Helper()
+	for _, m := range marks {
+		path := filepath.Join(dir, filepath.FromSlash(m.file))
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		lines := strings.Split(string(data), "\n")
+		lines[m.line-1] += m.text
+		if err := os.WriteFile(path, []byte(strings.Join(lines, "\n")), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
