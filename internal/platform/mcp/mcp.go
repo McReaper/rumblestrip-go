@@ -1,6 +1,5 @@
-// Package mcp asks a Model Context Protocol server, a program that speaks
-// it on its standard input and output, for the tools it serves, as any
-// MCP client would.
+// Package mcp asks a Model Context Protocol server, speaking it on its
+// standard input and output, for its tools, as any MCP client would.
 package mcp
 
 import (
@@ -97,11 +96,7 @@ func said(stderr string) string {
 // WHY: initialize, then the notification that the client is ready, then
 // each page of the list: the exchange every MCP client opens with.
 func list(c *conversation) ([]Tool, error) {
-	hello := map[string]any{
-		"protocolVersion": version,
-		"capabilities":    map[string]any{},
-		"clientInfo":      map[string]any{"name": "rumblestrip", "version": "0"},
-	}
+	hello := map[string]any{"protocolVersion": version, "capabilities": map[string]any{}, "clientInfo": map[string]any{"name": "rumblestrip", "version": "0"}}
 	if err := c.call("initialize", hello, &json.RawMessage{}); err != nil {
 		return nil, err
 	}
@@ -143,8 +138,7 @@ type response struct {
 }
 
 // WHY: requests go one at a time, each id the next number. What else the
-// server writes meanwhile, its own requests and notifications, is passed
-// over.
+// server writes meanwhile, its requests and notifications, is passed over.
 type conversation struct {
 	enc  *json.Encoder
 	dec  *json.Decoder
