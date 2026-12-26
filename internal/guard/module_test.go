@@ -1,7 +1,6 @@
 package guard_test
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
@@ -101,20 +100,26 @@ func TestTheSizeBlocksAPullRequestApprovedOrNotAndWaitsForCI(t *testing.T) {
 }
 
 // WHY: the module's path tells Rumblestrip from an app, so renaming the
-// module is the owner's call. A nested module's go.mod names another
-// program.
+// module is the owner's call, and the sheet says what a rename to
+// Rumblestrip's path lifts.
 func TestRenamingTheModuleIsTheOwnersCall(t *testing.T) {
-	rename := guard.File{Path: "go.mod", Status: 'M', Added: []guard.Line{{N: 1, Text: "module \"github.com/McReaper/rumblestrip-go\" // x"}}}
-	nested := rename
-	nested.Path = "template/go.mod"
-	fs := guard.Check(guard.Diff{Files: []guard.File{rename, nested}})
-	if diff := cmp.Diff([]string{"protected-gomod"}, rules(fs)); diff != "" {
-		t.Errorf("Check (-want +got):\n%s", diff)
-	}
-	want := "T2: the module line moves to github.com/McReaper/rumblestrip-go: "
-	for _, f := range fs {
-		if !strings.HasPrefix(f.Message, want) {
-			t.Errorf("Message = %q, want it to start with %q", f.Message, want)
+	for _, c := range []struct{ before, after, subject string }{
+		{"example.com/app", "github.com/McReaper/rumblestrip-go", "the module line moves to github.com/McReaper/rumblestrip-go, Rumblestrip's own path, " +
+			"and approving it lifts the size limit, since Rumblestrip judges its own size"},
+		{"example.com/app", "example.com/notes", "the module line moves to example.com/notes"},
+		{"example.com/app", "example.com/app", ""},
+		{"example.com/app", "", ""},
+	} {
+		var got []string
+		for _, f := range guard.Check(guard.Diff{Module: c.before, HeadModule: c.after}) {
+			got = append(got, f.Rule+" "+f.File+" "+f.Subject())
+		}
+		var want []string
+		if c.subject != "" {
+			want = []string{"protected-gomod go.mod " + c.subject}
+		}
+		if diff := cmp.Diff(want, got); diff != "" {
+			t.Errorf("%q to %q (-want +got):\n%s", c.before, c.after, diff)
 		}
 	}
 }

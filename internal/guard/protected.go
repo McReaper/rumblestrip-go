@@ -180,26 +180,25 @@ func isTestFile(p string) bool {
 }
 
 func goModChanges(f File) []Finding {
-	return append(append(goLineChanges(f), moduleLineChanges(f)...), newDependencies(f)...)
+	return append(goLineChanges(f), newDependencies(f)...)
 }
 
-var moduleLine = regexp.MustCompile(`^module\s+"?([^\s"]+)"?\s*(?://.*)?$`)
-
-// WHY: the guard tells Rumblestrip from an app by the module's path, as
-// the base has it: renamed Rumblestrip, an app would count its size in no
-// module and leave out its template/. A rename is the owner's to approve.
-func moduleLineChanges(f File) []Finding {
-	if f.Path != "go.mod" {
+// WHY: the guard tells Rumblestrip from an app by the root module's path,
+// as the base has it: renamed Rumblestrip, an app would count its size in
+// no module and leave out its template/. A rename is the owner's to
+// approve, and the sheet says when it lifts the size limit.
+func renamed(d Diff) []Finding {
+	if d.HeadModule == "" || d.HeadModule == d.Module {
 		return nil
 	}
-	var out []Finding
-	for _, l := range f.Added {
-		if m := moduleLine.FindStringSubmatch(strings.TrimSpace(l.Text)); m != nil {
-			out = append(out, Finding{"protected-gomod", f.Path, l.N, "T2: the module line moves to " + m[1] +
-				": the module's path tells the guard which rules apply, so the owner approves a rename before merge"})
-		}
+	what := "the module line moves to " + d.HeadModule
+	if d.HeadModule == rumblestrip {
+		what += ", Rumblestrip's own path, and approving it lifts the size limit, since Rumblestrip judges its own size"
 	}
-	return out
+	return []Finding{{
+		"protected-gomod", "go.mod", 0,
+		"T2: " + what + ": the module's path tells the guard which rules apply, so the owner approves a rename before merge",
+	}}
 }
 
 const goLineWhy = ": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"

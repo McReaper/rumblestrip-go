@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 
@@ -30,9 +31,10 @@ type File struct {
 // Diff is a change: every file it touches, the commit it starts from, and
 // the Go module it changes.
 type Diff struct {
-	Files  []File
-	Base   string // base's merge base with HEAD, set by Read
-	Module string // the path the base's go.mod at the root names, set by Read
+	Files      []File
+	Base       string // base's merge base with HEAD, set by Read
+	Module     string // the path the base's go.mod at the root names, set by Read
+	HeadModule string // the path the root go.mod names now, set by Read
 }
 
 // AddedLines returns the numbers of the lines d adds to each file keep
@@ -81,18 +83,42 @@ func Read(ctx context.Context, dir, base string) (Diff, error) {
 	d.Files = append(d.Files, untracked...)
 	d.Base = strings.TrimSpace(mb)
 	d.Module = baseModule(ctx, dir, d.Base)
-	return d, nil
+	top, err := git.Run(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return Diff{}, err
+	}
+	d.HeadModule, err = headModule(strings.TrimSpace(top))
+	return d, err
 }
 
 // WHY: the module is read as the base has it, so a change can't rename
-// its way into Rumblestrip's rules. A base with no go.mod at dir, or one
-// git can't show, names no module: an app's rules, the stricter, apply.
+// its way into Rumblestrip's rules. A base with no go.mod at the root, or
+// one git can't show, names no module: an app's rules, the stricter,
+// apply.
 func baseModule(ctx context.Context, dir, base string) string {
-	data, err := git.Run(ctx, dir, "show", base+":./go.mod")
+	data, err := git.Run(ctx, dir, "show", base+":go.mod")
 	if err != nil {
 		return ""
 	}
 	return modfile.ModulePath([]byte(data))
+}
+
+// WHY: the head's module path is read as the base's is, from the root
+// go.mod, so a rename shows whatever the line looks like.
+func headModule(top string) (p string, err error) {
+	root, err := os.OpenRoot(top)
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", top, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	data, err := root.ReadFile("go.mod")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read go.mod: %w", err)
+	}
+	return modfile.ModulePath(data), nil
 }
 
 func readTracked(ctx context.Context, dir, from string) (Diff, error) {

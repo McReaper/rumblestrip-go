@@ -66,7 +66,7 @@ func TestAnAppRenamedRumblestripIsStillJudgedAsAnApp(t *testing.T) {
 	if code != 1 || !strings.Contains(out, ":0: size-lines: T3: this change touches 900 production lines") {
 		t.Errorf("the merge check, approved: exit %d\n%s", code, out)
 	}
-	if !strings.Contains(out, "go.mod:1: protected-gomod: T2: the module line moves to github.com/McReaper/rumblestrip-go: ") {
+	if !strings.Contains(out, "go.mod:0: protected-gomod: T2: the module line moves to github.com/McReaper/rumblestrip-go, Rumblestrip's own path, and approving it lifts the size limit") {
 		t.Errorf("the rename isn't the owner's:\n%s", out)
 	}
 }

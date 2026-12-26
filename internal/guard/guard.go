@@ -33,7 +33,7 @@ func Check(d Diff) []Finding {
 		out = append(out, bypasses(f)...)
 		out = append(out, protected(f)...)
 	}
-	return append(out, size(d)...)
+	return append(append(out, size(d)...), renamed(d)...)
 }
 
 // Run reads the change from base to the working tree of the git repository
