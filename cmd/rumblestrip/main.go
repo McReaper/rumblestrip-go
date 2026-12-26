@@ -8,7 +8,7 @@
 //	rumblestrip spec [--base origin/main] [--json]
 //	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
 //	rumblestrip secrets
-//	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>]
+//	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>] [--updates-client-id <id>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>] [--updates-client-id <id>]
 package main
 
 import (

@@ -175,3 +175,39 @@ func groups(re *regexp.Regexp, match []string) map[string]string {
 	}
 	return out
 }
+
+// WHY: an app's updates come from Renovate, as Rumblestrip's do: each a
+// week after its release, the Go modules in one pull request, and the
+// pins, Rumblestrip's in every caller with the actions', in another. None
+// merges by Renovate: Rumblestrip's Merge merges a green update of the
+// modules, and the owner merges the pins, which change the CI.
+func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
+	var config struct {
+		MinimumReleaseAge string `json:"minimumReleaseAge"`
+		Automerge         bool   `json:"automerge"`
+		PackageRules      []struct {
+			MatchManagers []string `json:"matchManagers"`
+			MatchDepTypes []string `json:"matchDepTypes"`
+			GroupName     string   `json:"groupName"`
+			Automerge     bool     `json:"automerge"`
+		} `json:"packageRules"`
+	}
+	if err := json.Unmarshal([]byte(initFiles(t)["renovate.json"]), &config); err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]string{}
+	for _, r := range config.PackageRules {
+		if r.Automerge {
+			t.Errorf("the app's renovate.json lets Renovate merge %q", r.GroupName)
+		}
+		if r.GroupName != "" && len(r.MatchDepTypes) == 0 {
+			groups[strings.Join(r.MatchManagers, ",")] = r.GroupName
+		}
+	}
+	if config.MinimumReleaseAge != "7 days" || config.Automerge {
+		t.Errorf("the app's renovate.json waits %q and merges everything: %t", config.MinimumReleaseAge, config.Automerge)
+	}
+	if groups["gomod"] == "" || groups["github-actions"] == "" || groups["gomod"] == groups["github-actions"] {
+		t.Errorf("the app's renovate.json groups %v, want the Go modules and the pins apart", groups)
+	}
+}

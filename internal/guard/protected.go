@@ -97,7 +97,7 @@ func harnessChange(f File) Finding {
 	}
 }
 
-// WHY: Dependabot moves the pin and the release its comment names; a
+// WHY: Renovate moves the pin and the release its comment names; a
 // change that does anything else to the caller is read as any other.
 func pinnedRelease(f File) string {
 	if f.Status != 'M' || !strings.HasPrefix(f.Path, ".github/workflows/rumblestrip") || len(f.Added) == 0 {

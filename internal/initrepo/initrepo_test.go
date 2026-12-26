@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -15,13 +17,14 @@ import (
 	"github.com/google/go-cmp/cmp"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 )
 
 const commit = "0123456789abcdef0123456789abcdef01234567"
 
 func files(t *testing.T) map[string]string {
 	t.Helper()
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +40,7 @@ func TestTheFilesPinRumblestripNameTheOwnerAndTurnThePluginOn(t *testing.T) {
 	for path, want := range map[string]string{
 		".github/workflows/rumblestrip.yml":          "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v0.2.0\n    with:\n      owner: octo\n",
 		".github/workflows/rumblestrip-approval.yml": "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-approval.yml@" + commit + " # v0.2.0\n",
+		".github/workflows/rumblestrip-renovate.yml": "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v0.2.0\n",
 	} {
 		if !strings.Contains(got[path], want) {
 			t.Errorf("%s lacks %q:\n%s", path, want, got[path])
@@ -56,17 +60,22 @@ func TestTheFilesPinRumblestripNameTheOwnerAndTurnThePluginOn(t *testing.T) {
 	if err := json.Unmarshal([]byte(got[".claude/settings.json"]), &settings); err != nil || !settings.EnabledPlugins["rumblestrip@rumblestrip-go"] || !slices.Contains(settings.Permissions.Deny, "Bash(gh pr merge *)") {
 		t.Errorf("settings.json: %+v, %v", settings, err)
 	}
-	for _, eco := range []string{"package-ecosystem: github-actions", "package-ecosystem: gomod"} {
-		if !strings.Contains(got[".github/dependabot.yml"], eco) {
-			t.Errorf("dependabot.yml lacks %s", eco)
+	if !strings.Contains(got[".github/workflows/rumblestrip.yml"], "\n      updates-bot: octo-updates[bot]\n") {
+		t.Errorf("rumblestrip.yml doesn't name the updates App's bot to the merge check:\n%s", got[".github/workflows/rumblestrip.yml"])
+	}
+	for path, content := range got {
+		if strings.Contains(strings.ToLower(content), "dependabot") {
+			t.Errorf("%s still names Dependabot, which Renovate replaces:\n%s", path, content)
 		}
 	}
 }
 
-func TestTheFilesNeedTheOwnerAndRumblestripsFullCommit(t *testing.T) {
+func TestTheFilesNeedTheOwnerTheUpdatesBotAndRumblestripsFullCommit(t *testing.T) {
 	for _, o := range []initrepo.Options{
-		{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}},
-		{Version: initrepo.Version{Tag: "v0.2.0", Commit: "0123456"}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"},
+		{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, UpdatesBot: "octo-updates[bot]"},
+		{Version: initrepo.Version{Tag: "v0.2.0", Commit: "0123456"}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"},
+		{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"},
+		{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]\n    secrets: inherit"},
 	} {
 		if _, err := initrepo.Files(o); err == nil {
 			t.Errorf("Files(%+v) wrote files", o)
@@ -80,7 +89,7 @@ func TestTheFilesNameTheAppTheAgentActsAsWhenThereIsOne(t *testing.T) {
 	if _, ok := files(t)[".rumblestrip/app.json"]; ok {
 		t.Errorf("no App given, and Files names one")
 	}
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", ClientID: "Iv23abc"})
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]", ClientID: "Iv23abc"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +112,11 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, ".github", "CODEOWNERS"), []byte("* @octo @hubot\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+	// WHY: Renovate replaces Dependabot; both would propose every update twice.
+	if err := os.WriteFile(filepath.Join(dir, ".github", "dependabot.yml"), []byte("version: 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,12 +124,19 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := initrepo.Report{Written: []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/dependabot.yml", ".claude/settings.json"}, Kept: []string{".github/CODEOWNERS"}}
+	want := initrepo.Report{
+		Written: []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml", "renovate.json", ".claude/settings.json"},
+		Kept:    []string{".github/CODEOWNERS"},
+		Removed: []string{".github/dependabot.yml"},
+	}
 	if diff := cmp.Diff(want, first); diff != "" {
 		t.Errorf("first run (-want +got):\n%s", diff)
 	}
+	if _, err := os.Stat(filepath.Join(dir, ".github", "dependabot.yml")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("dependabot.yml is still there: %v", err)
+	}
 	again, err := initrepo.Write(dir, fs)
-	if err != nil || len(again.Written) != 0 || len(again.Same) != 4 {
+	if err != nil || len(again.Written) != 0 || len(again.Same) != 5 || len(again.Removed) != 0 {
 		t.Errorf("second run: %+v, %v", again, err)
 	}
 }
@@ -203,9 +223,9 @@ func (f *fakeOwner) SetSecret(_ context.Context, s initrepo.Secret) error {
 	return nil
 }
 
-func TestGiveAppStoresTheAppsClientIDAndKeyForActionsAndDependabot(t *testing.T) {
+func TestGiveAppStoresTheAppsClientIDAndKeyForActions(t *testing.T) {
 	owner := &fakeOwner{}
-	app := initrepo.MergeApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
+	app := initrepo.InstalledApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
 	app.Installation.Permissions = map[string]string{"contents": "write", "pull_requests": "write", "metadata": "read"}
 	if _, err := initrepo.GiveApp(t.Context(), owner, app); err != nil {
 		t.Fatal(err)
@@ -213,8 +233,6 @@ func TestGiveAppStoresTheAppsClientIDAndKeyForActionsAndDependabot(t *testing.T)
 	want := []initrepo.Secret{
 		{Repo: "o/r", Name: "RUMBLESTRIP_APP_CLIENT_ID", For: "actions", Value: []byte("Iv1")},
 		{Repo: "o/r", Name: "RUMBLESTRIP_APP_KEY", For: "actions", Value: []byte("the key")},
-		{Repo: "o/r", Name: "RUMBLESTRIP_APP_CLIENT_ID", For: "dependabot", Value: []byte("Iv1")},
-		{Repo: "o/r", Name: "RUMBLESTRIP_APP_KEY", For: "dependabot", Value: []byte("the key")},
 	}
 	if diff := cmp.Diff(want, owner.secrets); diff != "" {
 		t.Errorf("secrets (-want +got):\n%s", diff)
@@ -232,7 +250,7 @@ func TestGiveAppRefusesAnAppThatMayNotMergeAndSetsNoSecret(t *testing.T) {
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			owner := &fakeOwner{}
-			app := initrepo.MergeApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
+			app := initrepo.InstalledApp{Repo: "o/r", ClientID: "Iv1", Key: []byte("the key")}
 			app.Installation.Permissions = c.perms
 			_, err := initrepo.GiveApp(t.Context(), owner, app)
 			if err == nil || !strings.Contains(err.Error(), c.says) {
@@ -243,6 +261,60 @@ func TestGiveAppRefusesAnAppThatMayNotMergeAndSetsNoSecret(t *testing.T) {
 			}
 		})
 	}
+}
+
+// WHY: Renovate's token asks for each permission rumblestrip-renovate.yml
+// names, and GitHub refuses it at night if the installation lacks one;
+// init says so at once, and sets nothing.
+func TestGiveUpdatesAppStoresItsSecretsOnlyWhenItHasWhatRenovateAsks(t *testing.T) {
+	asked := renovatePermissions(t)
+	owner := &fakeOwner{}
+	app := initrepo.InstalledApp{Repo: "o/r", ClientID: "Iv9", Key: []byte("its key"), Installation: ghapp.Installation{Permissions: map[string]string{"metadata": "read"}}}
+	maps.Copy(app.Installation.Permissions, asked)
+	app.Installation.Permissions["administration"] = "write"
+	if _, err := initrepo.GiveUpdatesApp(t.Context(), owner, app); err != nil {
+		t.Fatal(err)
+	}
+	want := []initrepo.Secret{
+		{Repo: "o/r", Name: "RENOVATE_APP_CLIENT_ID", For: "actions", Value: []byte("Iv9")},
+		{Repo: "o/r", Name: "RENOVATE_APP_KEY", For: "actions", Value: []byte("its key")},
+	}
+	if diff := cmp.Diff(want, owner.secrets); diff != "" {
+		t.Errorf("secrets (-want +got):\n%s", diff)
+	}
+	for p, level := range asked {
+		owner := &fakeOwner{}
+		less := map[string]string{p: map[string]string{"write": "read", "read": ""}[level]}
+		for q, has := range app.Installation.Permissions {
+			if q != p {
+				less[q] = has
+			}
+		}
+		lacking := app
+		lacking.Installation.Permissions = less
+		_, err := initrepo.GiveUpdatesApp(t.Context(), owner, lacking)
+		if err == nil || !strings.Contains(err.Error(), "the updates App may not "+level+" "+p+" on o/r") || len(owner.secrets) != 0 {
+			t.Errorf("an updates App that may not %s %s: %v, secrets %v", level, p, err, owner.secrets)
+		}
+	}
+}
+
+// WHY: the permissions rumblestrip-renovate.yml asks the updates App's
+// token for, as GitHub's API names them.
+func renovatePermissions(t *testing.T) map[string]string {
+	t.Helper()
+	data, err := os.ReadFile("../../.github/workflows/rumblestrip-renovate.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]string{}
+	for _, m := range regexp.MustCompile(`(?m)^\s+permission-([a-z-]+): (read|write)$`).FindAllStringSubmatch(string(data), -1) {
+		out[strings.ReplaceAll(m[1], "-", "_")] = m[2]
+	}
+	if len(out) == 0 {
+		t.Fatal("rumblestrip-renovate.yml asks for no permission")
+	}
+	return out
 }
 
 func TestTheAppsManifestAsksNoWorkflowsAndNoAdministration(t *testing.T) {
@@ -302,7 +374,7 @@ func TestTheWorkflowsForAPinAreTheOnesInitWritesForIt(t *testing.T) {
 	all := files(t)
 	written := []byte(all[".github/workflows/rumblestrip.yml"])
 	got, err := initrepo.WorkflowsFor(written)
-	if err != nil || len(got) != 2 {
+	if err != nil || len(got) != 3 {
 		t.Fatalf("WorkflowsFor(what rumblestrip init wrote) = %v, %v", got, err)
 	}
 	for _, f := range got {
@@ -316,5 +388,9 @@ func TestTheWorkflowsForAPinAreTheOnesInitWritesForIt(t *testing.T) {
 	ownerless := []byte(strings.Replace(string(written), "      owner: octo\n", "", 1))
 	if _, err := initrepo.WorkflowsFor(ownerless); err == nil {
 		t.Error("a rumblestrip.yml naming no owner passes")
+	}
+	botless := []byte(strings.Replace(string(written), "      updates-bot: octo-updates[bot]\n", "", 1))
+	if _, err := initrepo.WorkflowsFor(botless); err == nil || !strings.Contains(err.Error(), "run rumblestrip init") {
+		t.Errorf("a rumblestrip.yml naming no updates bot: %v", err)
 	}
 }

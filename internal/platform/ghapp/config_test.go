@@ -77,3 +77,26 @@ func TestTheMachineKeepsEachAppsKeyUnderItsClientID(t *testing.T) {
 		t.Errorf("MachineApps = %v, %v, want [Iv1.a Iv2b]", ids, err)
 	}
 }
+
+// WHY: a machine keeps the agent's App's key and the updates App's; init
+// takes the one key it keeps for the agent as the agent's App, so the
+// updates App's must never be listed with it.
+func TestTheMachineKeepsTheUpdatesAppsKeyApartFromTheAgents(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := ghapp.SaveKey(dir, "Iv1agent", []byte("the agent's")); err != nil {
+		t.Fatal(err)
+	}
+	updates := ghapp.UpdatesKey(dir, "Iv9updates")
+	if err := os.MkdirAll(filepath.Dir(updates), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(updates, []byte("the updates App's"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if ids, err := ghapp.MachineApps(dir); err != nil || !slices.Equal(ids, []string{"Iv1agent"}) {
+		t.Errorf("MachineApps = %v, %v, want the agent's App alone", ids, err)
+	}
+	if ids, err := ghapp.UpdatesApps(dir); err != nil || !slices.Equal(ids, []string{"Iv9updates"}) {
+		t.Errorf("UpdatesApps = %v, %v, want the updates App alone", ids, err)
+	}
+}

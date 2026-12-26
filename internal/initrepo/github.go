@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
@@ -18,7 +20,7 @@ type Request = ghapi.Request
 // API calls GitHub's REST API, here as the owner.
 type API = ghapi.API
 
-// Secret is one of a repository's secrets, for Actions or for Dependabot.
+// Secret is one of a repository's secrets, and what reads it: Actions.
 type Secret struct {
 	Repo  string
 	Name  string
@@ -60,7 +62,7 @@ func (GH) SetSecret(ctx context.Context, s Secret) error {
 // merged branches deleted, squash merges allowed, and a pull request behind
 // its base offered the Update branch button; releases immutable.
 //
-// WHY: a Dependabot pull request that fails on what main held reruns only
+// WHY: an update's pull request that fails on what main held reruns only
 // once its branch moves onto the fixed main, and the button is the owner's
 // one click for it.
 // It returns what it did, a line each.
@@ -163,10 +165,10 @@ func applyRuleset(ctx context.Context, api API, c rulesetCall) (string, error) {
 	return fmt.Sprintf("ruleset %q %s", r.Name, verb), nil
 }
 
-// MergeApp is the GitHub App Rumblestrip's merge job merges as: its Client ID,
+// InstalledApp is a GitHub App installed on a repository: its Client ID,
 // its private key, and its installation on the repository, as GitHub
 // reports it.
-type MergeApp struct {
+type InstalledApp struct {
 	Repo         string
 	ClientID     string
 	Key          []byte
@@ -174,28 +176,69 @@ type MergeApp struct {
 }
 
 // GiveApp makes app the one repo's merge job merges as: its Client ID and
-// key become the secrets RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY, for Actions and
-// for Dependabot, whose pull requests read only the latter. It refuses an
-// App that may not write the repository's contents and pull requests.
-func GiveApp(ctx context.Context, owner Owner, app MergeApp) ([]string, error) {
+// key become the secrets RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY.
+// It refuses an App that may not write the repository's contents and pull
+// requests.
+func GiveApp(ctx context.Context, owner Owner, app InstalledApp) ([]string, error) {
+	return give(ctx, owner, grant{
+		app:     app,
+		what:    "the App",
+		needs:   map[string]string{"contents": "write", "pull_requests": "write"},
+		secrets: [2]string{"RUMBLESTRIP_APP_CLIENT_ID", "RUMBLESTRIP_APP_KEY"},
+		done:    "the merge job merges as the App (the secrets RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY)",
+	})
+}
+
+// GiveUpdatesApp makes app the one Renovate runs as on repo, every night:
+// its Client ID and key become the secrets RENOVATE_APP_CLIENT_ID and
+// RENOVATE_APP_KEY. It refuses an App without each permission
+// rumblestrip-renovate.yml asks its token for, which GitHub would refuse
+// at night.
+func GiveUpdatesApp(ctx context.Context, owner Owner, app InstalledApp) ([]string, error) {
+	return give(ctx, owner, grant{
+		app:  app,
+		what: "the updates App",
+		needs: map[string]string{
+			"contents": "write", "pull_requests": "write", "workflows": "write", "issues": "write",
+			"checks": "write", "statuses": "write", "administration": "read", "vulnerability_alerts": "read",
+		},
+		secrets: [2]string{"RENOVATE_APP_CLIENT_ID", "RENOVATE_APP_KEY"},
+		done:    "Renovate runs as the updates App (the secrets RENOVATE_APP_CLIENT_ID and RENOVATE_APP_KEY)",
+	})
+}
+
+// WHY: both Apps are given alike: their permissions checked first, so a
+// repository never gets the secrets of an App that can't do its work.
+type grant struct {
+	app     InstalledApp
+	what    string
+	needs   map[string]string
+	secrets [2]string
+	done    string
+}
+
+func give(ctx context.Context, owner Owner, g grant) ([]string, error) {
 	var missing []string
-	for _, p := range []string{"contents", "pull_requests"} {
-		if app.Installation.Permissions[p] != "write" {
-			missing = append(missing, p)
+	for _, p := range slices.Sorted(maps.Keys(g.needs)) {
+		if !allows(g.app.Installation.Permissions[p], g.needs[p]) {
+			missing = append(missing, g.needs[p]+" "+p)
 		}
 	}
 	if len(missing) > 0 {
-		return nil, fmt.Errorf("rumblestrip init: the App may not write %s on %s: give it that in its settings, then accept it on its installation", strings.Join(missing, " and "), app.Repo)
+		return nil, fmt.Errorf("rumblestrip init: %s may not %s on %s: give it that in its settings, then accept it on its installation", g.what, strings.Join(missing, " and "), g.app.Repo)
 	}
 	for _, s := range []Secret{
-		{app.Repo, "RUMBLESTRIP_APP_CLIENT_ID", "actions", []byte(app.ClientID)},
-		{app.Repo, "RUMBLESTRIP_APP_KEY", "actions", app.Key},
-		{app.Repo, "RUMBLESTRIP_APP_CLIENT_ID", "dependabot", []byte(app.ClientID)},
-		{app.Repo, "RUMBLESTRIP_APP_KEY", "dependabot", app.Key},
+		{g.app.Repo, g.secrets[0], "actions", []byte(g.app.ClientID)},
+		{g.app.Repo, g.secrets[1], "actions", g.app.Key},
 	} {
 		if err := owner.SetSecret(ctx, s); err != nil {
 			return nil, err
 		}
 	}
-	return []string{"the merge job merges as the App (the secrets RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY, for Actions and Dependabot)"}, nil
+	return []string{g.done}, nil
+}
+
+// WHY: a permission an App may write, it may read.
+func allows(has, needs string) bool {
+	return has == needs || has == "write" && needs == "read"
 }

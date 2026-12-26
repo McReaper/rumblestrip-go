@@ -65,9 +65,10 @@ func TestTheSecretsCheckReadsPastGitattributes(t *testing.T) {
 	}
 }
 
-// WHY: an app keeps rumblestrip.yml and rumblestrip-approval.yml, pinned to a rumblestrip
-// version; once that version needs them otherwise, a permission more or a
-// file more, the app's own check says so and rumblestrip init writes them again.
+// WHY: an app keeps rumblestrip.yml, rumblestrip-approval.yml and
+// rumblestrip-renovate.yml, pinned to a rumblestrip version; once that
+// version needs them otherwise, a permission more or a file more, the
+// app's own check says so and rumblestrip init writes them again.
 func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 	withZizmor(t)
 	for _, c := range []struct {
@@ -93,10 +94,28 @@ func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, ".github/workflows/rumblestrip-approval.yml:1: rumblestrip-files: T2: this Rumblestrip version writes it and the repository has none"},
+		{"Renovate's caller gone", func(t *testing.T, dir string) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(dir, ".github", "workflows", "rumblestrip-renovate.yml")); err != nil {
+				t.Fatal(err)
+			}
+		}, ".github/workflows/rumblestrip-renovate.yml:1: rumblestrip-files: T2: this Rumblestrip version writes it and the repository has none"},
+		{"the updates bot unnamed", func(t *testing.T, dir string) {
+			t.Helper()
+			ci := filepath.Join(dir, ".github", "workflows", "rumblestrip.yml")
+			data, err := os.ReadFile(ci)
+			if err != nil {
+				t.Fatal(err)
+			}
+			trimmed := strings.Replace(string(data), "      updates-bot: octo-updates[bot]\n", "", 1)
+			if err := os.WriteFile(ci, []byte(trimmed), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, ".github/workflows/rumblestrip.yml:1: rumblestrip-files: T2: rumblestrip.yml names no updates bot"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := changeOf(t, trialCase{name: "no change"})
-			fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+			fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -5,7 +5,8 @@ name: Renovate
 # merges those renovate.json lets it once ci.yml passes. The App may write
 # the code, pull requests and workflows, so it moves the actions' pins too,
 # which the owner merges. Its commits go through GitHub's API, which signs
-# them.
+# them. Its steps are rumblestrip-renovate.yml's, which apps call, so each
+# night here runs theirs.
 
 on:
   schedule:

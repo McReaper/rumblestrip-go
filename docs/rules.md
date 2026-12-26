@@ -230,10 +230,10 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 - `go mod tidy -diff`, on each line tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
-- Dependabot proposes each update a week after release. `rumblestrip init` writes its file.
+- `rumblestrip init` has Renovate propose each update a week after release.
 - A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
 
 ## M9: traced intent (partial)
 
