@@ -56,17 +56,23 @@ func (s Sheet) Markdown(version string) string {
 			fmt.Fprintf(&b, "- %s, %s (`%s:%d`)\n", c.Name, words(c.Kind), c.File, c.Line)
 		}
 	}
-	if len(s.Approval) > 0 {
-		b.WriteString("\n**Also yours to approve:**\n\n")
-		for _, g := range grouped(s.Approval) {
-			fmt.Fprintf(&b, "- %s (%s)\n", g.text, strings.Join(g.places, ", "))
-		}
-	}
-	if !s.Empty() {
+	list(&b, "\n**Also yours to approve:**\n\n", s.Approval)
+	if len(s.Spec)+len(s.Approval) > 0 {
 		b.WriteString("\nApproving the pull request approves these; touch one again and it needs approving again.\n")
 	}
+	list(&b, "\n**For your information**, nothing to approve:\n\n", s.Info)
 	fmt.Fprintf(&b, "\n<sub>%s</sub>\n", strings.TrimSpace("[Rumblestrip]("+Repository+") "+version))
 	return b.String()
+}
+
+func list(b *strings.Builder, title string, items []Item) {
+	if len(items) == 0 {
+		return
+	}
+	b.WriteString(title)
+	for _, g := range grouped(items) {
+		fmt.Fprintf(b, "- %s (%s)\n", g.text, strings.Join(g.places, ", "))
+	}
 }
 
 type group struct {

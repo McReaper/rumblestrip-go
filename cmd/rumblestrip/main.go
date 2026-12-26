@@ -89,17 +89,21 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 }
 
 func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int) error {
-	var broken, approval []guard.Finding
+	var broken, approval, info []guard.Finding
 	for _, f := range findings {
-		if f.NeedsApproval() {
+		switch {
+		case f.NeedsApproval():
 			approval = append(approval, f)
-		} else {
+		case f.Informs():
+			info = append(info, f)
+		default:
 			broken = append(broken, f)
 		}
 	}
 	var b strings.Builder
 	section(&b, "Blocking: fix these", broken)
 	section(&b, "Needs the owner's approval before merge (CI holds the change until then)", approval)
+	section(&b, "For the owner to read on the review sheet, with nothing to approve", info)
 	fmt.Fprintf(&b, "rumblestrip guard: %d files changed since %s (commits, edits and new files): %d blocking, %d for the owner to approve\n",
 		files, o.base, len(broken), len(approval))
 	if _, err := io.WriteString(out, b.String()); err != nil {

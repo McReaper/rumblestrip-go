@@ -33,6 +33,7 @@ const (
 type Sheet struct {
 	Spec     []spec.Change
 	Approval []Item // the harness, a dependency, the go line, a library's API, a new power over the world
+	Info     []Item // what the owner may read and need not approve: an MCP tool's new words
 	State    State
 	theirs   []guard.Finding
 }
@@ -50,6 +51,9 @@ func Build(ctx context.Context, c guard.Change) (Sheet, error) {
 		return Sheet{}, err
 	}
 	for _, f := range fs {
+		if f.Informs() {
+			s.Info = append(s.Info, Item{File: f.File, Line: f.Line, Text: f.Subject()})
+		}
 		if !f.NeedsApproval() {
 			continue
 		}
@@ -86,9 +90,10 @@ func (s Sheet) Approve(ctx context.Context, a guard.Approval) (Sheet, error) {
 	return s, nil
 }
 
-// Empty reports whether the change needs nothing from the owner.
+// Empty reports whether the change needs nothing from the owner, nor has
+// anything for them to read.
 func (s Sheet) Empty() bool {
-	return len(s.Spec)+len(s.Approval) == 0
+	return len(s.Spec)+len(s.Approval)+len(s.Info) == 0
 }
 
 // Labels are the pull request labels Rumblestrip sets, each with whether this

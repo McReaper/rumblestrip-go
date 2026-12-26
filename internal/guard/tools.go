@@ -163,7 +163,7 @@ func toolDiffs(program string, before, after []mcp.Tool) []Finding {
 			"E5: " + what + ": an agent calls a tool by its name and arguments and trusts its result and its effect, so the owner approves a change to them before merge",
 		})
 	}
-	return out
+	return append(out, wordChanges(program, old, now)...)
 }
 
 func byName(tools []mcp.Tool) map[string]mcp.Tool {
@@ -257,12 +257,4 @@ func effect(t mcp.Tool) string {
 		return "adding only"
 	}
 	return "overwriting or deleting"
-}
-
-func canonical(schema any) string {
-	data, err := json.Marshal(schema)
-	if err != nil {
-		return err.Error()
-	}
-	return string(data)
 }

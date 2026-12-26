@@ -16,10 +16,12 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
-// Tool is one tool as the server lists it: the name agents call it by, the
-// schemas of its arguments and of its result, and what it says it does.
+// Tool is one tool as the server lists it: the name agents call it by, its
+// description, the schemas of its arguments and of its result, and what it
+// says it does.
 type Tool struct {
 	Name         string         `json:"name"`
+	Description  string         `json:"description,omitempty"`
 	InputSchema  map[string]any `json:"inputSchema"`
 	OutputSchema map[string]any `json:"outputSchema,omitempty"`
 	Annotations  *Annotations   `json:"annotations,omitempty"`

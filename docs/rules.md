@@ -273,7 +273,7 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - a slice imports no other slice and no infra;
   - the platform imports no module;
   - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
-- `AGENTS.md` says where code goes. The Docs gate checks each path it names exists.
+- `AGENTS.md` says where code goes, and the Docs gate checks its paths exist.
 
 Proof: `e1-boundaries`, `e1-agents-paths`, `e7-wiring`. Left to review: where a new feature goes.
 
@@ -293,7 +293,7 @@ Proof: `e4-typed-ids`, `e4-glossary`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The guard compares the tools each server lists with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing.
+- **MCP tools.** The guard compares each server's tools with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing. Descriptions show as information.
 - **Libraries.** apidiff compares the API with the base. An incompatible change is the owner's.
 
 Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
