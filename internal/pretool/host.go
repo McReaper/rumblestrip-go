@@ -115,7 +115,11 @@ func (v hostView) step(head string, names []string, name string) ([]string, erro
 	case name == "" || name == ".":
 		return names, nil
 	case name == "..":
-		return names[:max(len(names)-1, 0)], v.notAfterSymlink(head + strings.Join(names, "/"))
+		err := v.notAfterSymlink(head + strings.Join(names, "/"))
+		if len(names) > 0 {
+			names = names[:len(names)-1]
+		}
+		return names, err
 	case trimmed == "":
 		return nil, errors.New("a name of dots and spaces: " + name)
 	}
