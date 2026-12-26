@@ -88,10 +88,12 @@ func TestRumblestripsSizeLeavesOutItsCasesTemplateAndModules(t *testing.T) {
 func TestTheSizeBlocksOnlyAPullRequestJudgedAgainstItsOwnBase(t *testing.T) {
 	all := guard.Check(guard.Diff{Files: []guard.File{added("internal/notes/notes.go", 401)}})
 	if diff := cmp.Diff([]string{"size-lines"}, rules(all)); diff != "" {
-		t.Fatalf("Check (-want +got):\n%s", diff)
+		t.Errorf("Check (-want +got):\n%s", diff)
 	}
-	if all[0].NeedsApproval() {
-		t.Error("the size waits for the owner")
+	for _, f := range all {
+		if f.NeedsApproval() {
+			t.Errorf("%s waits for the owner", f.Rule)
+		}
 	}
 	if got := guard.Blocking(all, false); len(got) != 0 {
 		t.Errorf("locally: %v blocks", rules(got))
