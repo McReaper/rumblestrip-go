@@ -24,7 +24,7 @@ func (l *Launcher) hostPaths(input []byte) ([]byte, error) {
 		Tool map[string]json.RawMessage `json:"tool_input"`
 	}
 	var top map[string]json.RawMessage
-	if parsed := json.Unmarshal(input, &top) == nil && json.Unmarshal(input, &in) == nil; !parsed {
+	if parsed := json.Unmarshal(input, &top) == nil && json.Unmarshal(input, &in) == nil; !parsed || top == nil {
 		return input, nil
 	}
 	r := hostRoot{l.Repo.Root, resolved(l.Repo.Root)}
