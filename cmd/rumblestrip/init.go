@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"regexp"
 	"runtime/debug"
 	"strings"
 
@@ -167,18 +166,6 @@ func ownVersion() string {
 		return info.Main.Version
 	}
 	return ""
-}
-
-var pseudoVersion = regexp.MustCompile(`^v\d+\.\d+\.\d+-(?:.*\.)?\d{14}-([0-9a-f]{7})[0-9a-f]{5}$`)
-
-// WHY: a rumblestrip pinned at a commit no release tags installs as a pseudo-version
-// (v0.2.8-0.20261108130046-03876d889681), which says no more to the owner
-// than its commit does.
-func shortVersion(v string) string {
-	if m := pseudoVersion.FindStringSubmatch(v); m != nil {
-		return m[1]
-	}
-	return v
 }
 
 func initReport(r initrepo.Report) string {

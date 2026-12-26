@@ -26,13 +26,22 @@ func Commit(ctx context.Context, module, version string) (string, error) {
 
 // Version returns the version the module proxy gives module at query, a
 // commit or a tag: a commit a release tags reads as that tag. The go
-// command runs outside any module, so no go.mod picks its toolchain.
-func Version(ctx context.Context, module, query string) (string, error) {
-	o, err := run.Command(ctx, os.TempDir(), "go", "list", "-m", "-json", module+"@"+query)
+// command runs in a directory of its own, on the local toolchain, with no
+// workspace and no flags: no go.mod or go.work around it picks what runs.
+// A deadline that passes is the error.
+func Version(ctx context.Context, module, query string) (v string, err error) {
+	dir, err := os.MkdirTemp("", "rumblestrip-version")
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("go list -m %s@%s: %w", module, query, err)
 	}
-	if o.Code != 0 {
+	defer func() { err = errors.Join(err, os.RemoveAll(dir)) }()
+	o, err := run.Run(ctx, run.Cmd{Dir: dir, Env: []string{"GOTOOLCHAIN=local", "GOWORK=off", "GOFLAGS="}, Argv: []string{"go", "list", "-m", "-json", module + "@" + query}})
+	switch {
+	case err != nil:
+		return "", err
+	case ctx.Err() != nil:
+		return "", fmt.Errorf("go list -m %s@%s: %w", module, query, ctx.Err())
+	case o.Code != 0:
 		return "", fmt.Errorf("go list -m %s@%s: %s", module, query, strings.TrimSpace(string(o.Stderr)+string(o.Stdout)))
 	}
 	var m struct {

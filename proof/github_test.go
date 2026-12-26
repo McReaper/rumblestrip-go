@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"debug/buildinfo"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,33 +184,49 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 // review sheet's job, which names it, posts the owner's approval. The
 // image's rumblestrip names its own release, here with the module proxy
 // down, in a shell that stops at a failure, as GitHub's does: the release
-// is then the commit the binary was built from, short. A build from a
-// worktree records no commit, as Go reads only a clone's.
+// is then the commit it was built from, short, and the log says why.
 func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
-	bin := built(t, "rumblestrip")
+	bin, commit := builtAtACommit(t)
 	step := "set -e\nrumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n" + stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
-	got, code := stepOutput(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GOFLAGS=")
-	if want := "release=" + builtCommit(t, bin); code != 0 || got != want {
-		t.Errorf("with the module proxy down: exit %d, %q, want %q", code, got, want)
+	result := filepath.Join(t.TempDir(), "output")
+	out, code, _ := runStep(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GITHUB_OUTPUT="+result)
+	if got, want := strings.TrimSpace(readFile(t, result)), "release="+commit; code != 0 || len(commit) != 7 || got != want {
+		t.Errorf("with the module proxy down: exit %d, %q, want %q\n%s", code, got, want, out)
+	}
+	if !strings.Contains(out, "the release is the commit, as its tag couldn't be read") || !strings.Contains(out, "127.0.0.1:9") {
+		t.Errorf("the log doesn't say why the release is the commit:\n%s", out)
 	}
 }
 
-func builtCommit(t *testing.T, bin string) string {
+// WHY: Go records the commit of a clean clone only: a worktree's .git is a
+// file, and a change no commit holds makes the build +dirty. rumblestrip
+// is built as the image builds it, from a clone of its sources with one
+// commit, which it returns, short.
+func builtAtACommit(t *testing.T) (string, string) {
 	t.Helper()
-	info, err := buildinfo.ReadFile(bin)
+	dir := t.TempDir()
+	for _, p := range []string{"cmd/rumblestrip", "internal"} {
+		if err := os.CopyFS(filepath.Join(dir, p), os.DirFS(filepath.Join("..", p))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, f := range []string{"go.mod", "go.sum"} {
+		if err := os.WriteFile(filepath.Join(dir, f), []byte(readFile(t, filepath.Join("..", f))), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "rumblestrip")
+	bin := filepath.Join(t.TempDir(), "rumblestrip")
+	build := exec.CommandContext(t.Context(), "go", "build", "-trimpath", "-o", bin, "./cmd/rumblestrip")
+	build.Dir, build.Env = dir, append(os.Environ(), "CGO_ENABLED=0")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("go build: %v\n%s", err, out)
+	}
+	commit, err := exec.CommandContext(t.Context(), "git", "-C", dir, "rev-parse", "--short=7", "HEAD").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
-	vcs := map[string]string{}
-	for _, s := range info.Settings {
-		vcs[s.Key] = s.Value
-	}
-	commit := vcs["vcs.revision"]
-	if len(commit) > 7 {
-		commit = commit[:7]
-	}
-	if vcs["vcs.modified"] == "true" {
-		commit += "+dirty"
-	}
-	return commit
+	return bin, strings.TrimSpace(string(commit))
 }

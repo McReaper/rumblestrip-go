@@ -15,6 +15,12 @@ import (
 // tag, or a pseudo-version when no tag names it.
 type Tag func(ctx context.Context, commit string) (string, error)
 
+// Offline is a Tag that asks no one, for what mustn't wait on the network:
+// a build that isn't a release then names its commit.
+func Offline(context.Context, string) (string, error) {
+	return "", nil
+}
+
 // Release names the release info describes: its tag, else its commit,
 // short. The image is built before a tag names its commit, so a build
 // that isn't a release asks tag. A tag that fails, or names no release,

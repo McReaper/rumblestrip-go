@@ -573,6 +573,11 @@ jobs:
             "open false $HEAD") ;;
             *) echo "pull request #$PR moved on ($state): its own run merges it"; exit 0 ;;
           esac
+          if [ -z "$RELEASE" ]; then
+            echo "::error title=Rumblestrip named no release::the review sheet's job named no release of Rumblestrip for the merge commit: its image's rumblestrip records no commit"
+            restatus "❌ Rumblestrip named no release for the merge commit: its image records no commit."
+            exit 1
+          fi
           title="$(api "repos/$REPO/pulls/$PR" --jq .title) (#$PR)"
           body=$(api "repos/$REPO/pulls/$PR" --jq '.body // ""' | tr -d '\r' | grep -v 'Built with \[Rumblestrip\](' || true)
           email=$(api "users/$OWNER" --jq '"\(.id)+\(.login)@users.noreply.github.com"')

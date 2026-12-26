@@ -52,6 +52,17 @@ func TestReleaseNamesTheTagElseTheShortCommit(t *testing.T) {
 	}
 }
 
+// WHY: the review sheet's footer names the release without asking the
+// proxy: a release by its tag, the image by its commit.
+func TestOfflineNamesTheBinarysOwnTagElseItsShortCommit(t *testing.T) {
+	for v, want := range map[string]string{"v0.10.0": "v0.10.0", pseudo: "b9d950c"} {
+		info := &debug.BuildInfo{Main: debug.Module{Path: "github.com/McReaper/rumblestrip-go", Version: v}, Settings: cloned("false")}
+		if got := version.Release(t.Context(), info, version.Offline); got != want {
+			t.Errorf("Release of %s offline = %q, want %q", v, got, want)
+		}
+	}
+}
+
 func cloned(modified string) []debug.BuildSetting {
 	return []debug.BuildSetting{{Key: "vcs", Value: "git"}, {Key: "vcs.revision", Value: commit}, {Key: "vcs.modified", Value: modified}}
 }
