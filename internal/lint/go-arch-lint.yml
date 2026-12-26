@@ -10,7 +10,9 @@
 #
 # The compiler already keeps other modules out of a module's internal
 # directory: these rules add what it can't see. A Go file in no component is
-# outside the layout. Tests may reach anything.
+# outside the layout. Tests may reach anything. go-arch-lint reads no
+# package name, so Rumblestrip's gate reads cmd/ itself: each package there
+# is main, with six functions at most (internal/check/wiring.go).
 version: 3
 workdir: .
 allow:

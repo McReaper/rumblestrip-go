@@ -152,7 +152,7 @@ Drift: hollow tests, written to pass or changed to pass.
 - **Every test asserts something:** `rumblestrip-vet testassert`.
   - Proof: `e6-tests`.
 - **No mocks.** depguard denies gomock and testify, so a test's fake implements the interface.
-  - Proof: `m3-consistency`.
+  - Proof: `m3-libraries`.
 - **Guided:**
   - property tests with `rapid`, and native fuzzing;
   - golden files;
@@ -191,9 +191,9 @@ Drift: each session brings its own library.
 - depguard allows one library per need: slog, the standard errors, go-cmp, the MCP go-sdk and cobra (ADR 2).
 - forbidigo refuses `fmt.Print*`.
 - modernize.
-- tagliatelle wants snake_case JSON. Another program's format is decoded in its own casing, in infra or the platform.
+- tagliatelle wants snake_case JSON, except in infra and the platform, which decode other programs' formats.
 
-Proof: `m3-consistency`.
+Proof: `m3-consistency`, `m3-libraries`.
 
 ## M4: one home per rule (partial)
 
@@ -222,7 +222,7 @@ Proof: `m5-minimality`, `m5-deadcode`, `m5-only-tests`. Left to review: speculat
 - `rumblestrip sweep` refuses a log message written twice.
 - forbidigo allows `panic` and `recover` in the platform only, and `os.Exit` in main only.
 
-Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an event deserves a log.
+Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Left to review: whether an event deserves a log.
 
 ## M8, S10: dependencies and supply chain (blocking)
 
@@ -271,16 +271,16 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - `pkg/` imports only `pkg/` from the app;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
-  - every package sits in the layout.
-- `AGENTS.md` says where code goes, and a template test fails on any path it names that doesn't exist.
+  - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
+- `AGENTS.md` says where code goes. A template test checks each path it names exists.
 
-Proof: `e1-boundaries`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e7-wiring`. Left to review: where a new feature goes.
 
 ## E3: additive extension (guided)
 
 The template's reference slices, `add` and `list`, show where a feature goes. Left to review: changes to shared code.
 
-An app's copy of the template drifts from Rumblestrip's. A platform change reaches an app by hand.
+An app's copy of the template drifts: a platform change reaches it by hand.
 
 ## E4: an explicit domain model (partial)
 
@@ -349,7 +349,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The checks close Go's ways around them:
+The checks close them:
 
 - a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
@@ -368,7 +368,7 @@ The checks close Go's ways around them:
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
-- Every message is written for the agent: the rule, why it exists, and the fix.
+- Every message tells the agent the rule, why it exists, and the fix.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).

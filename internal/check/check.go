@@ -172,7 +172,7 @@ func systemName(goos string) string {
 func gates(o Options) []gate {
 	gs := perSystem("./...")
 	gs = append(gs,
-		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only."}, archGate},
+		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only, and each program only wires them together."}, archGate},
 		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain."}, sweepGate},
 		gate{Gate{"deadcode", "deadcode", "Dead code", "No function the program never calls."}, deadcodeGate},
 		gate{Gate{"nilaway", "nilaway", "Nil safety", "No nil value reaches a place that uses it."}, nilawayGate},

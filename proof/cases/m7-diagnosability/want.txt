@@ -8,3 +8,16 @@ golangci/sloglint internal/notes/internal/m7case/m7.go:19 InfoContext should be 
 golangci/sloglint internal/notes/internal/m7case/m7.go:19 default logger should not be used
 golangci/sloglint internal/notes/internal/m7case/m7.go:19 key\-value pairs should not be used
 rumblestrip-vet/logreturn internal/notes/internal/m7case/m7.go:45 M7: err is logged and returned
+# logs.go logs through a global logger, with a message built at run time, loose pairs mixed with attributes, a camelCase key and the keys slog writes itself.
+golangci/gochecknoglobals internal/notes/internal/m7case/logs.go:8 logger is a global variable
+golangci/sloglint internal/notes/internal/m7case/logs.go:11 global logger should not be used
+golangci/sloglint internal/notes/internal/m7case/logs.go:12 message should be a string literal or a constant
+golangci/sloglint internal/notes/internal/m7case/logs.go:13 key\-value pairs should not be used
+golangci/sloglint internal/notes/internal/m7case/logs.go:13 key\-value pairs and attributes should not be mixed
+golangci/sloglint internal/notes/internal/m7case/logs.go:14 keys should be written in snake_case
+golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "time" key is forbidden
+golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "level" key is forbidden
+golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "msg" key is forbidden
+golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "source" key is forbidden
+golangci/depguard internal/notes/internal/m7case/fatal.go:3 import 'log' is not allowed from list 'one\-library\-per\-need': M3/M7: l
+golangci/forbidigo internal/notes/internal/m7case/fatal.go:6 use of `log\.Fatal` forbidden because "M7: return the error; only main ex
