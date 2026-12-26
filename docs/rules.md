@@ -271,16 +271,16 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - `pkg/` imports only `pkg/` from the app;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
-  - every package sits in the layout.
-- `AGENTS.md` says where code goes, and a template test fails on any path it names that doesn't exist.
+  - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
+- `AGENTS.md` says where code goes. A template test checks each path it names exists.
 
-Proof: `e1-boundaries`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e7-wiring`. Left to review: where a new feature goes.
 
 ## E3: additive extension (guided)
 
 The template's reference slices, `add` and `list`, show where a feature goes. Left to review: changes to shared code.
 
-An app's copy of the template drifts from Rumblestrip's. A platform change reaches an app by hand.
+An app's copy of the template drifts: a platform change reaches it by hand.
 
 ## E4: an explicit domain model (partial)
 
@@ -349,7 +349,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The checks close Go's ways around them:
+The checks close them:
 
 - a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
@@ -368,7 +368,7 @@ The checks close Go's ways around them:
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
-- Every message is written for the agent: the rule, why it exists, and the fix.
+- Every message tells the agent the rule, why it exists, and the fix.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).
