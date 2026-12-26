@@ -101,6 +101,18 @@ func TestCheckWritesTheRunsSummary(t *testing.T) {
 	}
 }
 
+// WHY: Check needs the version, gate and review jobs: a result missing,
+// or one more, says the step reads them wrong, and judges nothing.
+func TestCheckWantsTheResultsOfTheThreeJobsItNeeds(t *testing.T) {
+	for _, needs := range [][]string{{"success", "success"}, {"success", "success", "success", "success"}, nil} {
+		r := run()
+		r.Needs = needs
+		if v, err := ci.Judge(t.Context(), newGitHub(t, map[string]string{jobsPath: runJobs(t, green)}), r); err == nil {
+			t.Errorf("needs %q: %+v, want an error", needs, v)
+		}
+	}
+}
+
 // WHY: GitHub lists a run's jobs a hundred at a time: a failing one on the
 // second page fails the check. A failed read never stands for a pass.
 func TestCheckReadsEveryPageOfJobsAndStopsWhenGitHubFails(t *testing.T) {

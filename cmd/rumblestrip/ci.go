@@ -171,7 +171,7 @@ func ciVerdictCommand(out io.Writer) *cobra.Command {
 	var o verdictOptions
 	cmd := required(leaf("verdict", "Say whether every gate of a pull request's run passed and what comes next: the comment's status line, the run's summary, and the exit code", func(cmd *cobra.Command) error {
 		return runCIVerdict(cmd, out, o)
-	}), "repo", "pr", "run", "step-summary")
+	}), "repo", "pr", "run", "needs", "step-summary")
 	f := cmd.Flags()
 	f.StringVar(&o.run.Repo, "repo", "", "the pull request's repository, owner/name")
 	f.IntVar(&o.run.Number, "pr", 0, "the pull request's number")
