@@ -3,6 +3,7 @@ package files_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
@@ -41,5 +42,20 @@ func TestRelSaysWhetherThePathIsInsideTheRoot(t *testing.T) {
 		if got != c.want || inside != c.inside {
 			t.Errorf("Rel(%s) = %q, %v; want %q, %v", c.path, got, inside, c.want, c.inside)
 		}
+	}
+}
+
+func TestNamesListsTheFilesAndFolders(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "License"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(dir, "docs"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	got, err := files.Names(dir)
+	slices.Sort(got)
+	if err != nil || !slices.Equal(got, []string{"License", "docs"}) {
+		t.Errorf("Names = %q, %v; want [License docs]", got, err)
 	}
 }
