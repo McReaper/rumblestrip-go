@@ -178,11 +178,14 @@ func TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne(t *testing.T) 
 // newest run of the approved commit that has one, once the run finished;
 // and nothing when the status already says approved. An edit to the
 // description starts a run whose jobs all skip (#156): it's passed over.
+// An approval of an older head, or one a push overtakes while the run
+// finishes, re-runs nothing: the head's own run judges it.
 func TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun(t *testing.T) {
 	script := stepRun(t, "../.github/workflows/rumblestrip-approval.yml", "Re-run the review sheet of the approved commit")
 	fake := `gh() {
   echo "$*" >> "$LOG"
   case "$*" in
+  *commits/pull/7/head/status*) echo "$HEADS" | cut -d ' ' -f "$(grep -c 'commits/pull/7/head/status' "$LOG")" ;;
   *commits/h1/status*) echo "$STATE" ;;
   *"actions/runs?head_sha=h1"*) printf '%b' "$RUNS" ;;
   *runs/11/jobs*) echo 101 ;;
@@ -190,20 +193,22 @@ func TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun(t *testing.T) {
 }
 `
 	for _, c := range []struct {
-		name, state, runs, want string
-		code                    int
+		name, heads, state, runs, want string
+		code                           int
 	}{
-		{"pending", "pending", `11\n`, "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
-		{"after an edit", "pending", `12\n11\n`, "run watch 12 --repo o/r\nrun watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
-		{"approved", "success", `11\n`, "", 0},
-		{"no review sheet", "pending", `12\n`, "run watch 12 --repo o/r", 1},
+		{"pending", "h1", "pending", `11\n`, "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
+		{"after an edit", "h1", "pending", `12\n11\n`, "run watch 12 --repo o/r\nrun watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
+		{"approved", "h1", "success", `11\n`, "", 0},
+		{"no review sheet", "h1", "pending", `12\n`, "run watch 12 --repo o/r", 1},
+		{"an older head", "h2", "pending", `11\n`, "", 0},
+		{"a push while the run finishes", "h1 h2", "pending", `11\n`, "run watch 11 --repo o/r", 0},
 	} {
-		out, code, log := runStep(t, fake+script, "HEAD=h1", "STATE="+c.state, "RUNS="+c.runs, "WORKFLOW=.github/workflows/rumblestrip.yml")
+		out, code, log := runStep(t, fake+script, "PR=7", "APPROVED=h1", "HEADS="+c.heads, "STATE="+c.state, "RUNS="+c.runs, "WORKFLOW=.github/workflows/rumblestrip.yml")
 		if got := strings.Join(gestures(log), "\n"); got != c.want || code != c.code {
 			t.Errorf("%s: exit %d, gestures %q, want %q\n%s", c.name, code, got, c.want, out)
 		}
-		if c.state == "pending" && !strings.Contains(log, `select(.path == ".github/workflows/rumblestrip.yml")`) {
-			t.Errorf("%s: the runs listed are not rumblestrip.yml's only:\n%s", c.name, log)
+		if listed := strings.Contains(log, `select(.path == ".github/workflows/rumblestrip.yml")`); listed != (c.state == "pending" && c.heads != "h2") {
+			t.Errorf("%s: listed rumblestrip.yml's runs %v:\n%s", c.name, listed, log)
 		}
 	}
 }

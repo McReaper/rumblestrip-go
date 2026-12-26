@@ -54,7 +54,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
-  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both checks pass, Rumblestrip's merge job merges the change as the App.
+  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App.
   - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
@@ -67,9 +67,9 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - Approval holds those files, and the powers and API breaks the approved commit had, through rebases.
+  - Approval, the owner's latest review, holds those files, and the powers and API breaks the approved commit had, through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`, `TestOnlyTheOwnersLatestReviewApprovesTheCommitItReviewed`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;

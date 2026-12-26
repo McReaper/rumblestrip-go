@@ -1,0 +1,85 @@
+package approved_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/approved"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+)
+
+func by(login, state, commit string) approved.Review {
+	return approved.Review{User: &approved.Account{Login: login}, State: state, Commit: commit}
+}
+
+// WHY: the owner's approval status is theirs alone to give: another
+// member's approval counts for nothing, the owner's "changes requested"
+// withdraws their approval, and an approval is of the commit it reviewed.
+func TestOnlyTheOwnersLatestReviewApproves(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		reviews []approved.Review
+		want    string
+	}{
+		{"the owner's approval", []approved.Review{by("octo", "APPROVED", "c1")}, "c1"},
+		{"another member's approval", []approved.Review{by("teammate", "APPROVED", "c1")}, ""},
+		{"the owner's login in another case", []approved.Review{by("Octo", "APPROVED", "c1")}, "c1"},
+		{"the owner's approval, then their changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "CHANGES_REQUESTED", "c1")}, ""},
+		{"changes requested, then the owner's approval", []approved.Review{by("octo", "CHANGES_REQUESTED", "c1"), by("octo", "APPROVED", "c2")}, "c2"},
+		{"the owner's approval, then their comment", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "COMMENTED", "c2")}, "c1"},
+		{"the owner's approval, dismissed", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c2")}, ""},
+		{"the owner's approval, then another member's changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("teammate", "CHANGES_REQUESTED", "c2")}, "c1"},
+		{"an approval of an older head, then of the head", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c2")}, "c2"},
+		{"a deleted account's approval", []approved.Review{{State: "APPROVED", Commit: "c1"}}, ""},
+		{"no review", nil, ""},
+	} {
+		if got := approved.Latest("octo", c.reviews); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}
+
+// WHY: the fake answers like GitHub's reviews API, a hundred at a time from
+// the list it holds, or fails every call.
+type fakeGitHub struct {
+	reviews []approved.Review
+	fail    bool
+	calls   []string
+}
+
+func (f *fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
+	f.calls = append(f.calls, r.Method+" "+r.Path)
+	if f.fail {
+		return nil, &ghapi.HTTPError{Status: 404, Message: "Not Found (HTTP 404)"}
+	}
+	var page int
+	if _, err := fmt.Sscanf(r.Path[strings.LastIndex(r.Path, "page=")+len("page="):], "%d", &page); err != nil {
+		return nil, err
+	}
+	from, to := min((page-1)*100, len(f.reviews)), min(page*100, len(f.reviews))
+	return json.Marshal(f.reviews[from:to])
+}
+
+// WHY: the owner's latest review may be past the first hundred, so every
+// page is read; and an error from GitHub is no answer, not "not approved".
+func TestCommitReadsEveryPageAndStopsWhenGitHubFails(t *testing.T) {
+	pr := approved.PullRequest{Repo: "o/r", Number: 7, Owner: "octo"}
+	reviews := make([]approved.Review, 100, 101)
+	for i := range reviews {
+		reviews[i] = by("octo", "APPROVED", "c1")
+	}
+	gh := &fakeGitHub{reviews: append(reviews, by("octo", "CHANGES_REQUESTED", "c1"))}
+	if got, err := approved.Commit(t.Context(), gh, pr); got != "" || err != nil || len(gh.calls) != 2 || gh.calls[0] != "GET repos/o/r/pulls/7/reviews?per_page=100&page=1" {
+		t.Errorf("changes requested on the second page: %q, %v, calls %v", got, err, gh.calls)
+	}
+	gh = &fakeGitHub{reviews: reviews}
+	if got, err := approved.Commit(t.Context(), gh, pr); got != "c1" || err != nil || len(gh.calls) != 2 {
+		t.Errorf("a full first page, then an empty one: %q, %v, calls %v", got, err, gh.calls)
+	}
+	if got, err := approved.Commit(t.Context(), &fakeGitHub{fail: true}, pr); got != "" || err == nil || !strings.Contains(err.Error(), "HTTP 404") {
+		t.Errorf("GitHub failing: %q, %v", got, err)
+	}
+}
