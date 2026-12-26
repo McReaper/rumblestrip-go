@@ -89,12 +89,19 @@ func (c *code) lineCount(p string) int {
 	return n
 }
 
-func (c *code) changedSince(ctx context.Context, commit string) (int, error) {
+// WHY: a shallow clone lacks the commits before its last few. The share
+// of code changed since one of those is unknown, so its doc is due rather
+// than taken as fresh.
+func (c *code) changedSince(ctx context.Context, commit string) (share int, missing bool, err error) {
+	there, err := git.Run(ctx, c.dir, "rev-list", "--no-walk", "--ignore-missing", commit+"^{commit}", "--")
+	if err != nil || strings.TrimSpace(there) == "" {
+		return 0, err == nil, err
+	}
 	changed, err := c.linesSince(ctx, commit)
 	if err != nil || c.lines == 0 {
-		return 0, err
+		return 0, false, err
 	}
-	return changed * 100 / c.lines, nil
+	return changed * 100 / c.lines, false, nil
 }
 
 // WHY: the lines added and removed both count, so rewriting a function

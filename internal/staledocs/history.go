@@ -5,27 +5,40 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
-// WHY: the commit is what the share of changed code is counted from. It is
-// all zeros when the working tree changed the line and no commit holds it
-// yet, or when git doesn't track File.
+// WHY: the share of changed code is counted from the commit a line names.
+// A line from before lines named one is read as it was: from the commit
+// git blame says last changed it.
 type entry struct {
-	date, commit string
-	time         int64
+	line   Line
+	commit string
+	time   int64
 }
-
-const uncommitted = "0000000000000000000000000000000000000000"
 
 type history struct {
 	dir         string
 	root        *os.Root
 	base        string
 	before, now map[string]entry
+}
+
+// Base returns the commit where HEAD, in the repository at dir, leaves the
+// branch base.
+func Base(ctx context.Context, dir, base string) (string, error) {
+	if err := git.CheckRef(base); err != nil {
+		return "", fmt.Errorf("base: %w", err)
+	}
+	mb, err := git.Run(ctx, dir, "merge-base", base, "HEAD")
+	if err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(mb), nil
 }
 
 func (h *history) rereadsAt(ctx context.Context, mb string) (map[string]entry, error) {
@@ -44,7 +57,7 @@ func (h *history) rereadsAt(ctx context.Context, mb string) (map[string]entry, e
 	if err != nil {
 		return nil, err
 	}
-	origins, err := blame(ctx, h.dir, mb)
+	origins, err := h.blame(ctx, mb, lines)
 	if err != nil {
 		return nil, err
 	}
@@ -52,16 +65,14 @@ func (h *history) rereadsAt(ctx context.Context, mb string) (map[string]entry, e
 	return rereads, nil
 }
 
-func (h *history) rereadsNow(ctx context.Context) (map[string]entry, []string, error) {
+// WHY: a change rereads a doc when it changes the doc's line, which the
+// working tree alone says, whatever history the clone holds.
+func (h *history) rereadsNow() (map[string]entry, []string, error) {
 	lines, err := read(h.root)
-	if err != nil || len(lines) == 0 {
-		return map[string]entry{}, nil, err
-	}
-	origins, err := blame(ctx, h.dir, "")
 	if err != nil {
 		return nil, nil, err
 	}
-	rereads, skips := byDoc(lines, origins)
+	rereads, skips := byDoc(lines, nil)
 	return rereads, skips, nil
 }
 
@@ -78,30 +89,23 @@ func byDoc(lines []numbered, origins map[int]origin) (map[string]entry, []string
 			skips = append(skips, l.line.Doc)
 			continue
 		}
-		o, ok := origins[l.n]
-		if !ok {
-			o = origin{commit: uncommitted}
+		e := entry{line: l.line, commit: l.line.Commit}
+		if e.commit == "" {
+			o := origins[l.n]
+			e.commit, e.time = o.commit, o.time
 		}
-		rereads[l.line.Doc] = entry{l.line.Reread, o.commit, o.time}
+		rereads[l.line.Doc] = e
 	}
 	return rereads, skips
 }
 
-// WHY: blaming the working tree, rather than HEAD, counts what the agent
-// rereads before it commits, as the guard counts its edits.
-func blame(ctx context.Context, dir, rev string) (map[int]origin, error) {
-	args := []string{"blame", "--line-porcelain", rev, "--", File}
-	if rev == "" {
-		tracked, err := git.Run(ctx, dir, "ls-files", "--", File)
-		if err != nil {
-			return nil, err
-		}
-		if strings.TrimSpace(tracked) == "" {
-			return map[int]origin{}, nil
-		}
-		args = []string{"blame", "--line-porcelain", "--", File}
+// WHY: git blame runs only for a line that names no commit, since a
+// shallow clone blames every older line on its oldest commit.
+func (h *history) blame(ctx context.Context, rev string, lines []numbered) (map[int]origin, error) {
+	if !slices.ContainsFunc(lines, func(l numbered) bool { return !l.line.Skip && l.line.Commit == "" }) {
+		return map[int]origin{}, nil
 	}
-	out, err := git.Run(ctx, dir, args...)
+	out, err := git.Run(ctx, h.dir, "blame", "--line-porcelain", rev, "--", File)
 	if err != nil {
 		return nil, err
 	}

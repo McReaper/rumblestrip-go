@@ -21,8 +21,11 @@ type Doc struct {
 	Date, Commit string
 	// Changed is how much of the code, in percent, has changed since then.
 	Changed int
-	// Due is whether it was due before the change: never reread, or
-	// Changed reached Share.
+	// Missing is whether the clone lacks Commit, as a shallow one can.
+	// Changed is then unknown.
+	Missing bool
+	// Due is whether it was due before the change: never reread, Commit
+	// missing, or Changed reached Share.
 	Due bool
 	// Here is whether the change rereads it.
 	Here bool
@@ -47,7 +50,7 @@ func (r Report) Owed() []Doc {
 		}
 	}
 	slices.SortStableFunc(out, func(a, b Doc) int {
-		return cmp.Or(cmp.Compare(len(a.Commit), len(b.Commit)), cmp.Compare(a.time, b.time), cmp.Compare(a.Path, b.Path))
+		return cmp.Or(cmp.Compare(len(a.Commit), len(b.Commit)), cmp.Compare(a.Date, b.Date), cmp.Compare(a.time, b.time), cmp.Compare(a.Path, b.Path))
 	})
 	return out
 }
@@ -96,8 +99,11 @@ func Check(ctx context.Context, dir, base string) ([]Finding, error) {
 
 // Since says how long ago d was reread, in changed code.
 func (d Doc) Since() string {
-	if d.Commit == "" {
+	switch {
+	case d.Commit == "":
 		return "was never reread"
+	case d.Missing:
+		return fmt.Sprintf("was last reread on %s, against commit %.12s, which this clone lacks", d.Date, d.Commit)
 	}
 	return fmt.Sprintf("was last reread on %s, and %d%% of the code has changed since", d.Date, d.Changed)
 }
@@ -105,10 +111,7 @@ func (d Doc) Since() string {
 // Status returns where each watched doc of the repository at dir stands
 // for the change from base's merge base to the working tree.
 func Status(ctx context.Context, dir, base string) (r Report, err error) {
-	if err := git.CheckRef(base); err != nil {
-		return Report{}, fmt.Errorf("base: %w", err)
-	}
-	mb, err := git.Run(ctx, dir, "merge-base", base, "HEAD")
+	mb, err := Base(ctx, dir, base)
 	if err != nil {
 		return Report{}, err
 	}
@@ -117,12 +120,12 @@ func Status(ctx context.Context, dir, base string) (r Report, err error) {
 		return Report{}, fmt.Errorf("open %s: %w", dir, err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	h := &history{dir: dir, root: root, base: strings.TrimSpace(mb)}
+	h := &history{dir: dir, root: root, base: mb}
 	if h.before, err = h.rereadsAt(ctx, h.base); err != nil {
 		return Report{}, err
 	}
 	var skips []string
-	if h.now, skips, err = h.rereadsNow(ctx); err != nil {
+	if h.now, skips, err = h.rereadsNow(); err != nil {
 		return Report{}, err
 	}
 	docs, err := watched(ctx, dir, skips)
@@ -151,17 +154,20 @@ func (h *history) report(ctx context.Context, docs []string) (Report, error) {
 	return r, nil
 }
 
+// WHY: a later change's reread names another commit, even on the same
+// day, so it changes the doc's line.
 func (h *history) doc(ctx context.Context, c *code, p string) (Doc, error) {
 	d := Doc{Path: p, Due: true}
-	if b, ok := h.before[p]; ok {
-		changed, err := c.changedSince(ctx, b.commit)
-		if err != nil {
+	b, reread := h.before[p]
+	if reread {
+		var err error
+		if d.Changed, d.Missing, err = c.changedSince(ctx, b.commit); err != nil {
 			return Doc{}, err
 		}
-		d.Date, d.Commit, d.time, d.Changed, d.Due = b.date, b.commit, b.time, changed, changed >= Share
+		d.Date, d.Commit, d.time, d.Due = b.line.Reread, b.commit, b.time, d.Missing || d.Changed >= Share
 	}
 	n, ok := h.now[p]
-	d.Here = ok && n.commit != d.Commit
+	d.Here = ok && (!reread || n.line != b.line)
 	return d, nil
 }
 

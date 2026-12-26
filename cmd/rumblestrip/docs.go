@@ -26,10 +26,19 @@ func docsCommand(out io.Writer) *cobra.Command {
 	})
 	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
-	cmd.AddCommand(leafOn("reread <doc>...", "Record docs as reread today, once each says what the code does", func(cmd *cobra.Command, args []string) error {
-		return markReread(cmd.Context(), out, args)
-	}))
+	var r rereadOptions
+	reread := leafOn("reread <doc>...", "Record docs as reread today, once each says what the code does", func(cmd *cobra.Command, args []string) error {
+		r.docs = args
+		return markReread(cmd.Context(), out, r)
+	})
+	reread.Flags().StringVar(&r.base, "base", "origin/main", "the branch the change goes into")
+	cmd.AddCommand(reread)
 	return cmd
+}
+
+type rereadOptions struct {
+	base string
+	docs []string
 }
 
 func runDocs(ctx context.Context, out io.Writer, o docsOptions) error {
@@ -81,21 +90,28 @@ func writeDocsJSON(out io.Writer, findings []staledocs.Finding) error {
 
 // WHY: a doc is named as git lists it, from the repository's root, so
 // ./README.md and docs\guide.md name the same lines as README.md and
-// docs/guide.md.
-func markReread(ctx context.Context, out io.Writer, args []string) error {
+// docs/guide.md. It is reread against the commit where the change leaves
+// its base: a pull request is squashed, so its own commits leave the
+// history once it merges, and the base's stay. Its own code then counts as
+// changed since the reread: a doc comes due a little early, never late.
+func markReread(ctx context.Context, out io.Writer, o rereadOptions) error {
 	watched, err := staledocs.Watched(ctx, ".")
 	if err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}
-	docs := make([]string, 0, len(args))
-	for _, a := range args {
+	commit, err := staledocs.Base(ctx, ".", o.base)
+	if err != nil {
+		return fmt.Errorf("docs reread: %w", err)
+	}
+	docs := make([]string, 0, len(o.docs))
+	for _, a := range o.docs {
 		d := filepath.ToSlash(filepath.Clean(a))
 		if !slices.Contains(watched, d) {
 			return fmt.Errorf("docs reread: %s is no doc to reread: a markdown file of the repository, named from its root, that %s doesn't leave out", a, staledocs.File)
 		}
 		docs = append(docs, d)
 	}
-	if err := staledocs.Mark(".", docs, time.Now().Format(time.DateOnly)); err != nil {
+	if err := staledocs.Mark(".", docs, staledocs.Reread{Date: time.Now().Format(time.DateOnly), Commit: commit}); err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}
 	if _, err := fmt.Fprintf(out, "Reread: %s. Commit %s with the change.\n", strings.Join(docs, ", "), staledocs.File); err != nil {
