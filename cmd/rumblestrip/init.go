@@ -198,6 +198,9 @@ func initReport(r initrepo.Report) string {
 	for _, p := range r.Removed {
 		fmt.Fprintf(&b, "removed, Rumblestrip no longer keeps it: %s\n", p)
 	}
+	if len(r.Held) > 0 {
+		fmt.Fprintf(&b, "left as they are, and not written if missing: %s, as %s\n", strings.Join(r.Held, ", "), r.HeldBy)
+	}
 	return b.String()
 }
 

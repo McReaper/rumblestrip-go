@@ -142,33 +142,116 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 	}
 }
 
-// WHY: a caller left on its old pin while init moves the others fails the
-// files gate. Callers that differ by an older pin alone hold nothing of the
-// owner's, so init moves them all; an edit in one, a newer pin, or a pin
-// naming no release keeps them all.
+var callers = []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}
+
+// WHY: a caller on another pin than the others fails the files gate.
+// Callers that differ by an older release's pin alone hold nothing of the
+// owner's, so init moves them all and writes a missing one. An edit in
+// one, a pin it can't order, or one no older than its own leaves them all
+// as they are, a missing one unwritten, and says which and why.
 func TestWriteMovesTheCallersForwardAllOrNone(t *testing.T) {
-	callers := []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}
 	for _, c := range []struct {
 		name, tag string
-		edit      bool
-		moved     bool
+		change    func(t *testing.T, dir string)
+		says      string // WHY: "" when init moves them all
 	}{
-		{"an older release", "v0.1.0", false, true},
-		{"an older release, rumblestrip.yml edited", "v0.1.0", true, false},
-		{"a newer release", "v0.3.0", false, false},
-		{"a commit no release names", "abababababab", false, false},
+		{"an older release", "v0.1.0", nil, ""},
+		{"an older release, a caller missing", "v0.1.0", gone(callers[2]), ""},
+		{"older releases, mixed", "v0.1.0", pinnedAt(callers[1], "v0.1.5"), ""},
+		{"an older pre-release", "v0.2.0-rc.1", nil, ""},
+		{"rumblestrip.yml edited, a caller missing", "v0.1.0", both(edited(callers[0]), gone(callers[2])), "rumblestrip.yml differs from what init writes beyond its pin"},
+		{"the approval's caller edited", "v0.1.0", edited(callers[1]), "rumblestrip-approval.yml differs from what init writes beyond its pin"},
+		{"older and newer, mixed", "v0.1.0", pinnedAt(callers[1], "v0.3.0"), "pins v0.3.0, no older than this init's v0.2.0"},
+		{"a newer pre-release", "v0.3.0-rc.1", nil, "no older than this init's v0.2.0"},
+		{"a commit no release names", "abababababab", nil, "pins a commit no release names"},
+		{"a pin with no comment", "v0.1.0", uncommented, "pins a commit no release names"},
 	} {
-		dir := writtenAt(t, c.tag, c.edit)
-		got, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
-		if err != nil {
+		t.Run(c.name, func(t *testing.T) {
+			dir := writtenAt(t, c.tag, c.change)
+			before := callersIn(t, dir)
+			got, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
+			if err != nil || !strings.Contains(got.HeldBy, c.says) || (c.says == "") != (got.HeldBy == "") {
+				t.Fatalf("held by %q, %v, want %q", got.HeldBy, err, c.says)
+			}
+			// WHY: moved, every caller is what init writes; held, each is
+			// as it was, a missing one still missing.
+			want := before
+			if c.says == "" {
+				want = files(t)
+			}
+			checkCallers(t, callersIn(t, dir), want)
+		})
+	}
+}
+
+func checkCallers(t *testing.T, got, want map[string]string) {
+	t.Helper()
+	for _, p := range callers {
+		if got[p] != want[p] {
+			t.Errorf("%s is\n%s\nwant\n%s", p, got[p], want[p])
+		}
+	}
+}
+
+func callersIn(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, p := range callers {
+		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
 		}
-		if moved := slices.Equal(got.Repinned, callers); moved != c.moved || len(got.Repinned) != 0 && !moved {
-			t.Errorf("%s: moved %v, kept %v", c.name, got.Repinned, got.Kept)
+		out[p] = string(data)
+	}
+	return out
+}
+
+func gone(p string) func(*testing.T, string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(p))); err != nil {
+			t.Fatal(err)
 		}
-		if c.moved && string(readIn(t, dir, callers[1])) != files(t)[callers[1]] {
-			t.Errorf("%s: %s isn't what init writes for the new pin", c.name, callers[1])
+	}
+}
+
+func edited(p string) func(*testing.T, string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		writeIn(t, filepath.Join(dir, p), string(readIn(t, dir, p))+"# the owner's line\n")
+	}
+}
+
+func pinnedAt(p, tag string) func(*testing.T, string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		for _, f := range versionFiles(t, tag, strings.Repeat("cd", 20)) {
+			if f.Path == p {
+				writeIn(t, filepath.Join(dir, p), string(f.Content))
+			}
 		}
+	}
+}
+
+func uncommented(t *testing.T, dir string) {
+	t.Helper()
+	for _, p := range callers {
+		writeIn(t, filepath.Join(dir, p), strings.ReplaceAll(string(readIn(t, dir, p)), " # v0.1.0", ""))
+	}
+}
+
+func both(a, b func(*testing.T, string)) func(*testing.T, string) {
+	return func(t *testing.T, dir string) {
+		t.Helper()
+		a(t, dir)
+		b(t, dir)
+	}
+}
+
+func writeIn(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -181,19 +264,15 @@ func versionFiles(t *testing.T, tag, at string) []initrepo.File {
 	return fs
 }
 
-// WHY: a repository init set up at tag, rumblestrip.yml edited by the
-// owner if edit.
-func writtenAt(t *testing.T, tag string, edit bool) string {
+// WHY: a repository init set up at tag, then changed.
+func writtenAt(t *testing.T, tag string, change func(*testing.T, string)) string {
 	t.Helper()
 	dir := t.TempDir()
 	if _, err := initrepo.Write(dir, versionFiles(t, tag, strings.Repeat("ab", 20))); err != nil {
 		t.Fatal(err)
 	}
-	if edit {
-		ci := filepath.Join(dir, ".github", "workflows", "rumblestrip.yml")
-		if err := os.WriteFile(ci, append(readIn(t, dir, ".github/workflows/rumblestrip.yml"), "# the owner's line\n"...), 0o600); err != nil {
-			t.Fatal(err)
-		}
+	if change != nil {
+		change(t, dir)
 	}
 	return dir
 }

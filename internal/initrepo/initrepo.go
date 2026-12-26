@@ -18,11 +18,8 @@ import (
 	"os"
 	"path"
 	"regexp"
-	"slices"
 	"strings"
 	"text/template"
-
-	"golang.org/x/mod/semver"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
@@ -156,10 +153,13 @@ func render(name string, data any) ([]byte, error) {
 
 // Report says what Write did with each file: written, already there as the
 // rumblestrip writes it, there with an older pin alone, which it moves to
-// its own, or there with other content, which it keeps; and the files it
-// removed, which Rumblestrip no longer has a repository keep.
+// its own, or there with other content, which it keeps; the callers it
+// leaves as they are, or doesn't write, and why; and the files it removed,
+// which Rumblestrip no longer has a repository keep.
 type Report struct {
 	Written, Same, Repinned, Kept, Removed []string
+	Held                                   []string
+	HeldBy                                 string
 }
 
 // Write writes each file into the repository at dir, unless it is there,
@@ -168,19 +168,19 @@ type Report struct {
 // WHY: a file the repository already has may hold the owner's own changes
 // (a second code owner): rumblestrip init lists it rather than overwriting it, and
 // the owner decides. Callers that differ by an older pin alone hold none,
-// and one left on its pin while init moves the others fails the files
-// gate: init moves them all, or none, and never back to an older
-// Rumblestrip. Dependabot's file goes: Renovate replaces it, and both
-// would propose every update twice.
+// and one on another pin than the others fails the files gate: init moves
+// them all, missing ones written, or none, missing ones not written, and
+// never back to an older Rumblestrip. Dependabot's file goes: Renovate
+// replaces it, and both would propose every update twice.
 func Write(dir string, fs []File) (r Report, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Report{}, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	repin := callersMoveForward(root, fs)
+	r.HeldBy = callersHeld(root, fs)
 	for _, f := range fs {
-		if err := r.write(root, f, repin); err != nil {
+		if err := r.write(root, f); err != nil {
 			return r, err
 		}
 	}
@@ -204,59 +204,27 @@ func (r *Report) remove(root *os.Root, p string) error {
 	return nil
 }
 
-// WHY: init moves the callers only when every one the repository has
-// differs from what it writes by nothing, or by an older pin alone.
-func callersMoveForward(root *os.Root, fs []File) bool {
-	for _, f := range fs {
-		old, err := root.ReadFile(f.Path)
-		if err != nil || !isCaller(f.Path) || bytes.Equal(old, f.Content) {
-			continue
-		}
-		if !pinMovesForward(old, f.Content) {
-			return false
-		}
-	}
-	return true
-}
-
-func isCaller(p string) bool {
-	return slices.ContainsFunc(workflowFiles(), func(w file) bool { return w.path == p })
-}
-
-// WHY: a pin that names no release, a commit alone, can't be ordered: init
-// leaves it.
-func pinMovesForward(old, next []byte) bool {
-	if !bytes.Equal(anyPin.ReplaceAll(old, nil), anyPin.ReplaceAll(next, nil)) {
-		return false
-	}
-	was, is := pinTag(old), pinTag(next)
-	return semver.IsValid(was) && semver.IsValid(is) && semver.Compare(was, is) < 0
-}
-
-func pinTag(content []byte) string {
-	m := anyPin.FindSubmatch(content)
-	if m == nil {
-		return ""
-	}
-	return string(m[1])
-}
-
-func (r *Report) write(root *os.Root, f File, repin bool) error {
+func (r *Report) write(root *os.Root, f File) error {
 	old, err := root.ReadFile(f.Path)
-	switch {
-	case err == nil && bytes.Equal(old, f.Content):
-		r.Same = append(r.Same, f.Path)
-		return nil
-	case err == nil && repin && isCaller(f.Path):
-		r.Repinned = append(r.Repinned, f.Path)
-		return writeFile(root, f)
-	case err == nil:
-		r.Kept = append(r.Kept, f.Path)
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
-	r.Written = append(r.Written, f.Path)
+	there := err == nil
+	switch {
+	case there && bytes.Equal(old, f.Content):
+		r.Same = append(r.Same, f.Path)
+		return nil
+	case r.HeldBy != "" && isCaller(f.Path):
+		r.Held = append(r.Held, f.Path)
+		return nil
+	case there && isCaller(f.Path):
+		r.Repinned = append(r.Repinned, f.Path)
+	case there:
+		r.Kept = append(r.Kept, f.Path)
+		return nil
+	default:
+		r.Written = append(r.Written, f.Path)
+	}
 	return writeFile(root, f)
 }
 
