@@ -32,7 +32,7 @@ func whole(t *testing.T) (fakeGitHub, string) {
 	dir := t.TempDir()
 	for name, content := range map[string]string{
 		".rumblestrip/app.json":                      `{"client_id": "Iv23abc"}`,
-		".github/workflows/rumblestrip.yml":          "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n",
+		".github/workflows/rumblestrip.yml":          "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n      updates-bot: octo-updates[bot]\n",
 		".github/workflows/rumblestrip-renovate.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v1.0.0\n",
 		"renovate.json":                              "{}\n",
 	} {
@@ -52,6 +52,7 @@ func whole(t *testing.T) (fakeGitHub, string) {
 		get("/rulesets"):        `[{"id": 7, "name": "main: a change merges once its checks pass and the owner approved what is theirs"}]`,
 		get("/rulesets/7"):      string(ruleset),
 		get(""):                 `{"security_and_analysis": {"secret_scanning_push_protection": {"status": "enabled"}}}`,
+		"GET apps/octo-updates": `{"slug": "octo-updates", "client_id": "Iv9updates"}`,
 	}, dir
 }
 
@@ -68,6 +69,13 @@ func run(t *testing.T, tr trial) []doctor.Line {
 	return doctor.Run(t.Context(), doctor.Repository{Name: "o/r", Dir: tr.dir, API: tr.api, Published: func(_ context.Context, tag string) (bool, error) {
 		return tr.published && tag == "sha-"+commit, nil
 	}})
+}
+
+func write(t *testing.T, path, content string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func remove(t *testing.T, path string) {
@@ -109,6 +117,20 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 		"no renovate.json, so Renovate proposes none": func(t *testing.T, _ fakeGitHub, dir string) {
 			t.Helper()
 			remove(t, filepath.Join(dir, "renovate.json"))
+		},
+		".github/dependabot.yml is still there, so Dependabot proposes every update Renovate does": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			write(t, filepath.Join(dir, ".github/dependabot.yml"), "version: 2\n")
+		},
+		"names no updates bot": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			write(t, filepath.Join(dir, ".github/workflows/rumblestrip.yml"), "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@"+commit+" # v1.0.0\n")
+		},
+		"GitHub knows no App by that name": func(_ *testing.T, api fakeGitHub, _ string) {
+			delete(api, "GET apps/octo-updates")
+		},
+		"the agent's App's bot, as the updates bot": func(_ *testing.T, api fakeGitHub, _ string) {
+			api["GET apps/octo-updates"] = `{"slug": "octo-updates", "client_id": "Iv23abc"}`
 		},
 		"GitHub enforces none of Rumblestrip's rules": func(_ *testing.T, api fakeGitHub, _ string) {
 			api[get("/rulesets")] = `[]`

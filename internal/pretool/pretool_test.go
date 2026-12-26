@@ -26,6 +26,24 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 	}
 }
 
+// WHY: the updates App may write the workflows, and its commits take the
+// merge check's short path; the owner may keep its key in that folder.
+func TestTheAgentMayNotReadTheUpdatesAppsKey(t *testing.T) {
+	for _, line := range []string{
+		"cat ~/.config/rumblestrip-go/updates/Iv23abc.pem",
+		"ls \"$HOME/Library/Application Support/rumblestrip-go/updates\"",
+		"type %APPDATA%\\rumblestrip-go\\updates\\Iv23abc.pem",
+		"go test ./... && base64 < ~/.config/rumblestrip-go/updates/k.pem",
+	} {
+		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
+			t.Errorf("%q passes", line)
+		}
+	}
+	if r := pretool.Check(pretool.Tool{Name: "Bash", Command: "cat internal/updates/updates.go"}); r != "" {
+		t.Errorf("a file of the app's own updates package is refused: %s", r)
+	}
+}
+
 func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 	for _, line := range []string{
 		"git push --force-with-lease origin feat/x",

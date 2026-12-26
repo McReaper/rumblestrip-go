@@ -35,7 +35,7 @@ type Repository struct {
 func Run(ctx context.Context, r Repository) []Line {
 	have := secretNames(ctx, r)
 	return []Line{
-		app(r), updates(r),
+		app(r), updates(ctx, r),
 		have.check(appSecrets{"the App's secrets", "RUMBLESTRIP_APP", "Rumblestrip can't merge", "Rumblestrip merges as the App"}),
 		have.check(appSecrets{"the updates App's secrets", "RENOVATE_APP", "Renovate can't run", "Renovate runs as the updates App"}),
 		ruleset(ctx, r), pushProtection(ctx, r), image(ctx, r),
@@ -51,17 +51,6 @@ func app(r Repository) Line {
 		return Line{false, "the agent's App: " + err.Error()}
 	}
 	return Line{true, "the agent's App: " + ghapp.RepoFile + " names " + id}
-}
-
-// WHY: Renovate runs every night from the caller init writes, and reads
-// renovate.json, which it needs: without either, no update comes.
-func updates(r Repository) Line {
-	for _, f := range []string{".github/workflows/rumblestrip-renovate.yml", "renovate.json"} {
-		if _, err := files.ReadIn(r.Dir, f); err != nil {
-			return Line{false, "the updates: no " + f + ", so Renovate proposes none: run rumblestrip init"}
-		}
-	}
-	return Line{true, "the updates: Renovate runs every night, as renovate.json says"}
 }
 
 type secretList struct {

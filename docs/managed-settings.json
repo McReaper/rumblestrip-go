@@ -26,7 +26,10 @@
       "Bash(gh api * rulesets *)",
       "Edit(./.rumblestrip/**)",
       "Edit(./.github/**)",
-      "Edit(./.claude/**)"
+      "Edit(./.claude/**)",
+      "Read(~/.config/rumblestrip-go/updates/**)",
+      "Read(~/Library/Application Support/rumblestrip-go/updates/**)",
+      "Read(~/AppData/Roaming/rumblestrip-go/updates/**)"
     ]
   }
 }
