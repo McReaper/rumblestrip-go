@@ -63,10 +63,9 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the spec and its steps;
     - the harness;
     - a new dependency;
-    - the `go` line;
+    - the `go` and `module` lines;
     - a library's API, through apidiff;
-    - a new power over the world, which capslock reads;
-    - the size.
+    - a new power over the world, which capslock reads.
   - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
@@ -122,7 +121,9 @@ Drift (C1): the owner can't read what the agent writes.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
 - **Changes stay small.**
   - A pull request changes at most 400 production lines, in one module. Its title is a conventional commit of 72 characters at most.
-  - Proof: `guard-size`, `TestTheTitleGateWantsAShortConventionalCommit`.
+  - The agent splits a bigger change into a stack. No approval passes it: the owner reads no code.
+  - Rumblestrip, as its base's go.mod names it, counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`, `TestAnAppRenamedRumblestripIsStillJudgedAsAnApp`.
+  - Proof: `guard-size`, `TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack`, `TestTheTitleGateWantsAShortConventionalCommit`.
 
 ## T1: no drift (blocking)
 
@@ -347,16 +348,6 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
 | Rumblestrip's or a tool's config, `go.work` | never read, but `.gitleaksignore`; CODEOWNERS on the harness (`TestTheGoGatesReadNoGoWork`) |
 | Dockerfiles, IaC | out of target (S9) |
-
-## Go's traps
-
-The checks close them:
-
-- a build tag, or a name like `x_darwin.go`, can hide a file;
-- Go never builds `_x`, `.x` or `testdata/`;
-- a generated-code header turns linters off;
-- a `TestMain` can skip a package's tests;
-- `go get pkg@latest` can raise the `go` line.
 
 ## What stays uncovered
 
