@@ -67,20 +67,30 @@ func agentsPaths(root *os.Root) ([]Finding, error) {
 	return out, nil
 }
 
-// WHY: a path in backticks holds a slash, and no space, placeholder or
-// wildcard; a comment like //go:build is none.
 func missing(root *os.Root, line string) []string {
 	var out []string
 	for _, m := range backticked.FindAllStringSubmatch(line, -1) {
-		p := m[1]
-		if !strings.Contains(p, "/") || strings.ContainsAny(p, " <*") || strings.HasPrefix(p, "//") {
-			continue
-		}
-		if _, err := root.Stat(strings.TrimSuffix(p, "/")); err != nil {
-			out = append(out, p)
+		p, ok := asPath(root, m[1])
+		if _, err := root.Stat(p); ok && err != nil {
+			out = append(out, m[1])
 		}
 	}
 	return out
+}
+
+// WHY: a path in backticks is relative, its first segment at the module's
+// root, and holds no space, placeholder or wildcard: a package's path, a
+// URL, a branch, a MIME type, a home or absolute path, ./... or a flag is
+// none. A file's :line is no part of its path.
+func asPath(root *os.Root, text string) (string, bool) {
+	if !strings.Contains(text, "/") || strings.ContainsAny(text, " <*") || strings.Contains(text, "://") || strings.ContainsAny(text[:1], ".~/-") {
+		return "", false
+	}
+	p, _, _ := strings.Cut(text, ":")
+	p = strings.TrimSuffix(p, "/")
+	first, _, _ := strings.Cut(p, "/")
+	_, err := root.Stat(first)
+	return p, err == nil
 }
 
 // WHY: the glossary is the module's words for people and agents: a type of
