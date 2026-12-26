@@ -33,8 +33,7 @@ type Approval struct {
 // covered while its file is, at HEAD, as in an approved commit: the agent
 // goes on without asking again, and touching the file reopens the
 // approval. A power or a library's break is read from the whole program,
-// and covered by what an approved commit's sheet said (see head.reread). A
-// change over the size needs the head approved: more code is more to read.
+// and covered by what an approved commit's sheet said (see head.reread).
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
 		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !f.NeedsApproval() }), nil
@@ -48,7 +47,7 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	}
 	var out, again []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() || f.File == "" || strings.HasPrefix(f.Rule, "size-") {
+		if !f.NeedsApproval() || f.File == "" {
 			continue
 		}
 		if readsTheProgram(f) {

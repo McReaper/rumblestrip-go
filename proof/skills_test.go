@@ -37,6 +37,6 @@ func TestTheSecretsSkillsCodePassesEveryGate(t *testing.T) {
 		t.Errorf("gofmt: %v: %s", err, out)
 	}
 	runIn(t, place{dir: dir}, "go", "test", "-count=1", "./internal/platform/secret/")
-	check(t, wantsOf(golangciTool), golangciFindings(t, dir))
-	check(t, wantsOf(vetTool), vetFindings(t, dir))
+	check(t, wantsOf(golangciTool), findingsOf(t, golangciTool, dir))
+	check(t, wantsOf(vetTool), findingsOf(t, vetTool, dir))
 }

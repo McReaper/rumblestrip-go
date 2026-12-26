@@ -145,8 +145,8 @@ func harnessKind(p string) string {
 	switch {
 	case strings.HasPrefix(p, ".github/"):
 		return "the CI or the code owners"
-	case p == ".rumblestrip/gates.json":
-		return "the gates the owner turned off"
+	case p == GatesFile:
+		return "the checks the owner turned off"
 	case strings.HasPrefix(p, ".claude/") || strings.HasPrefix(p, ".rumblestrip/"):
 		return "the agent's settings"
 	case p == "AGENTS.md" || p == "CLAUDE.md":
@@ -181,6 +181,24 @@ func isTestFile(p string) bool {
 
 func goModChanges(f File) []Finding {
 	return append(goLineChanges(f), newDependencies(f)...)
+}
+
+// WHY: the guard tells Rumblestrip from an app by the root module's path,
+// as the base has it: renamed Rumblestrip, an app would count its size in
+// no module and leave out its template/. A rename is the owner's to
+// approve, and the sheet says when it lifts the size limit.
+func renamed(d Diff) []Finding {
+	if d.HeadModule == "" || d.HeadModule == d.Module {
+		return nil
+	}
+	what := "the module line moves to " + d.HeadModule
+	if d.HeadModule == rumblestrip {
+		what += ", Rumblestrip's own path, and approving it lifts the size limit, since Rumblestrip judges its own size"
+	}
+	return []Finding{{
+		"protected-gomod", "go.mod", 0,
+		"T2: " + what + ": the module's path tells the guard which rules apply, so the owner approves a rename before merge",
+	}}
 }
 
 const goLineWhy = ": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"

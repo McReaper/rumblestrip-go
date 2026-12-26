@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"go/version"
 	"os"
 	"path"
+	"runtime"
 	"slices"
 	"strings"
 
@@ -22,10 +24,14 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 	if !touchesCode(d) {
 		return nil, nil
 	}
-	module, err := output(ctx, dir, "go", "list", "-m")
+	mod, err := readGoMod(dir)
 	if err != nil {
 		return nil, err
 	}
+	if u := newerGo(mod.goVersion); u != nil {
+		return []Finding{unreadable(u)}, nil
+	}
+	module := mod.path
 	old, err := os.MkdirTemp("", "rumblestrip-capabilities-*")
 	if err != nil {
 		return nil, fmt.Errorf("make the base's directory: %w", err)
@@ -44,6 +50,17 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 		return []Finding{unreadable(u)}, nil
 	}
 	return out, err
+}
+
+// WHY: capslock reads the code with the Go that runs the checks. A go line
+// that names a newer one, as go get writes when a dependency needs it,
+// leaves capslock nothing it can read, and the owner reads why plainly.
+func newerGo(goLine string) *capslock.Unreadable {
+	running := runtime.Version()
+	if goLine == "" || !version.IsValid(running) || version.Compare("go"+goLine, running) <= 0 {
+		return nil
+	}
+	return &capslock.Unreadable{Reason: "the go line names Go " + goLine + ", newer than Go " + strings.TrimPrefix(running, "go") + ", which runs the checks"}
 }
 
 // WHY: what no check can read, the owner approves: a change whose powers

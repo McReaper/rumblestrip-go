@@ -152,10 +152,16 @@ func commandPackages(fset *token.FileSet, dir string) (map[string][]*ast.File, e
 }
 
 func skipIgnored(below bool, name string) error {
-	if below && (name == "testdata" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")) {
+	if below && ignored(name) {
 		return filepath.SkipDir
 	}
 	return nil
+}
+
+// WHY: Go never builds a file or directory whose name starts with _ or .,
+// nor testdata.
+func ignored(name string) bool {
+	return name == "testdata" || strings.HasPrefix(name, "_") || strings.HasPrefix(name, ".")
 }
 
 // WHY: the file is parsed under its slash-separated name from the module's

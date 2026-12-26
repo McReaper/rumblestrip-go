@@ -133,9 +133,9 @@ func annotations(e Effect) (*mcp.ToolAnnotations, error) {
 
 // Command returns o as a CLI command whose flags are A's fields, named by
 // their json tags with underscores turned into hyphens; a pointer field is
-// an optional flag, nil when absent. It journals the run in j unless o only
-// reads, and prints the result as JSON to out. The operation's own error
-// comes back as a *Failure.
+// an optional flag, nil when absent, a *Limit among them. It journals the
+// run in j unless o only reads, and prints the result as JSON to out. The
+// operation's own error comes back as a *Failure.
 func Command[A, O any](o Op[A, O], j Journal, out io.Writer) (*cobra.Command, error) {
 	if _, err := check(o, j); err != nil {
 		return nil, fmt.Errorf("command %s: %w", o.Name, err)
@@ -181,6 +181,8 @@ func bindFlags(cmd *cobra.Command, v reflect.Value) error {
 			cmd.Flags().Var(optional[string]{p, func(s string) (string, error) { return s, nil }}, flag, usage)
 		case **int:
 			cmd.Flags().Var(optional[int]{p, strconv.Atoi}, flag, usage)
+		case **Limit:
+			cmd.Flags().Var(optional[Limit]{p, parseLimit}, flag, usage)
 		default:
 			return fmt.Errorf("field %s has type %s, which has no flag", f.Name, f.Type)
 		}
@@ -211,7 +213,13 @@ func (o optional[T]) String() string {
 	return fmt.Sprint(**o.p)
 }
 
+// WHY: the help names the kind a flag takes, int for a Limit, not the Go
+// type that holds it.
 func (o optional[T]) Type() string {
-	var zero T
-	return fmt.Sprintf("%T", zero)
+	return reflect.TypeFor[T]().Kind().String()
+}
+
+func parseLimit(s string) (Limit, error) {
+	n, err := strconv.Atoi(s)
+	return Limit(n), err
 }
