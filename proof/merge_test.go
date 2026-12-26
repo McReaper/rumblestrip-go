@@ -385,7 +385,7 @@ func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
 			t.Errorf("%s: exit %d, status %q, want %q\n%s", approval, code, got, want, out)
 		}
 	}
-	if merge := jobs(t, "../.github/workflows/rumblestrip-check.yml")["merge"]; !strings.Contains(merge, "needs.review.outputs.ci != 'true'") {
+	if merge := jobs(t, "../.github/workflows/rumblestrip-check.yml")["merge"]; !strings.Contains(merge, "needs.version.outputs.ci != 'true'") {
 		t.Errorf("Merge runs on a change to the CI:\n%s", merge)
 	}
 }

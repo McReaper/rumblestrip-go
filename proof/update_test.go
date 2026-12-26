@@ -3,6 +3,7 @@ package proof_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,37 +15,27 @@ import (
 
 const checkWorkflow = "../.github/workflows/rumblestrip-check.yml"
 
-func stepOutput(t *testing.T, s workflowStep, env ...string) (string, int) {
-	t.Helper()
-	out := filepath.Join(t.TempDir(), "output")
-	_, code, _ := runStep(t, s, append(env, "GITHUB_OUTPUT="+out)...)
-	data, err := os.ReadFile(out)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return strings.TrimSpace(string(data)), code
-}
-
 // WHY: a bot's dependency update has no agent's work to judge, so only what
 // shows the update works runs on it: the tests, which build the code, the
 // spec, the dependencies, and Rumblestrip's files, which a move of
 // Rumblestrip's pin leaves out of step if Renovate misses one. Rumblestrip
-// asks GitHub only about a bot's pull request.
+// asks GitHub for the commits of a bot's pull request only.
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 	update := botPR{files: []map[string]string{changed("go.mod", ""), changed("go.sum", "")}}
 	for login, want := range map[string]string{
-		dependabot: "update=true", "renovate[bot]": "update=true", "rumblestrip-updates[bot]": "update=true",
-		"t7-companion-maintainer[bot]": "update=false", "octo": "update=false",
+		dependabot: "true", "renovate[bot]": "true", "rumblestrip-updates[bot]": "true",
+		"t7-companion-maintainer[bot]": "false", "octo": "false",
 	} {
 		update.author, update.updatesBot = login, "rumblestrip-updates[bot]"
 		update.commits = []map[string]any{commitBy(login, "web-flow")}
-		if got, asked := updateVerdict(t, update); got != want || asked != (want == "update=true") {
-			t.Errorf("a pull request by %s: %q, asked Rumblestrip %v, want %q", login, got, asked, want)
+		p := update.plan(t)
+		if asked := strings.Contains(p.log, "/commits?"); p.update != want || asked != (want == "true") {
+			t.Errorf("a pull request by %s: update=%s, asked GitHub for its commits %v, want update=%s", login, p.update, asked, want)
 		}
 	}
 	update.author, update.updatesBot = "rumblestrip-updates[bot]", ""
-	if got, _ := updateVerdict(t, update); got != "update=false" {
-		t.Errorf("an App no caller names as its updates bot: %q", got)
+	if p := update.plan(t); p.update != "false" {
+		t.Errorf("an App no caller names as its updates bot: update=%s", p.update)
 	}
 	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec", "rumblestrip-files"}) {
 		t.Errorf("a bot's update runs %v", got)
@@ -74,13 +65,8 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 		{"a branch the bot's alone again since the run's commit", botPR{head: "c2", commits: bots, files: mod}, 21},
 	} {
 		c.pr.author = dependabot
-		verdict, _ := updateVerdict(t, c.pr)
-		names := make([]string, 0, len(c.pr.files))
-		for _, f := range c.pr.files {
-			names = append(names, f["filename"])
-		}
-		if got := plannedGates(t, strings.TrimPrefix(verdict, "update="), names...); len(got) != c.gates {
-			t.Errorf("a bot's branch with %s: %s, %d gates, want %d: %v", c.name, verdict, len(got), c.gates, got)
+		if p := c.pr.plan(t); len(p.gates) != c.gates {
+			t.Errorf("a bot's branch with %s: update=%s, %d gates, want %d: %v", c.name, p.update, len(p.gates), c.gates, p.gates)
 		}
 	}
 }
@@ -88,12 +74,14 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 const dependabot = "dependabot[bot]"
 
 // WHY: a pull request as GitHub lists it: who opened it, its commits and
-// the files it changes, with their diffs; the caller's updates bot; and the
-// commit the run judges, c1 unless named.
+// the files it changes, with their diffs; the caller's updates bot; the
+// commit the run judges, c1 unless named; and the base's
+// .rumblestrip/gates.json, if any.
 type botPR struct {
 	author, updatesBot, head string
 	commits                  []map[string]any
 	files                    []map[string]string
+	offFile                  string
 }
 
 func commitBy(author, committer string) map[string]any {
@@ -113,9 +101,13 @@ func changed(name, patch string) map[string]string {
 	return map[string]string{"filename": name, "status": "modified", "patch": patch}
 }
 
+func renamed(from, to string) map[string]string {
+	return map[string]string{"filename": to, "previous_filename": from, "status": "renamed"}
+}
+
 // WHY: the step's docker runs the rumblestrip built here, as the image
 // would.
-const updateStepFake = `docker() {
+const dockerFake = `docker() {
   echo "docker $*" >> "$LOG"
   while [ "$1" != "$IMAGE" ]; do shift; done
   shift 2
@@ -123,41 +115,76 @@ const updateStepFake = `docker() {
 }
 `
 
-func updateVerdict(t *testing.T, pr botPR) (string, bool) {
+// WHY: GitHub answers the files the change touches, its commits, and the
+// base's .rumblestrip/gates.json as its contents API gives a file, base64
+// in lines of 60 characters, or a 404 without one.
+func (pr botPR) github(t *testing.T) github {
 	t.Helper()
-	commits, err := json.Marshal(pr.commits)
-	if err != nil {
-		t.Fatal(err)
+	off := httpError(404, "Not Found")
+	if pr.offFile != "" {
+		content := base64.StdEncoding.EncodeToString([]byte(pr.offFile))
+		var lines strings.Builder
+		for ; len(content) > 60; content = content[60:] {
+			lines.WriteString(content[:60] + "\n")
+		}
+		lines.WriteString(content + "\n")
+		off = jsonOf(t, map[string]string{"name": "gates.json", "path": ".rumblestrip/gates.json", "type": "file", "encoding": "base64", "content": lines.String()})
 	}
-	files, err := json.Marshal(pr.files)
-	if err != nil {
-		t.Fatal(err)
-	}
+	return fakeGitHub(t,
+		route{"GET repos/o/r/pulls/1/commits?*", []string{jsonOf(t, pr.commits)}},
+		route{"GET repos/o/r/pulls/1/files?*", []string{jsonOf(t, pr.files)}},
+		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{off}},
+	)
+}
+
+// WHY: what the gates step gives GitHub, whether the change is a bot's
+// update, its gates, those turned off and whether it changes the CI, and
+// the calls the step made.
+type gatesPlan struct {
+	update, off, ci, log string
+	gates                []rscheck.Gate
+}
+
+// WHY: the version job's step picks the gates of the pull request, as
+// GitHub gives it here, with the rumblestrip its image would run.
+func (pr botPR) plan(t *testing.T) gatesPlan {
+	t.Helper()
 	if pr.head == "" {
 		pr.head = "c1"
 	}
-	gh := fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/commits?*", []string{string(commits)}},
-		route{"GET repos/o/r/pulls/1/files?*", []string{string(files)}},
-	)
 	out := filepath.Join(t.TempDir(), "output")
-	step := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
-	stdout, code, log := runStep(t, step.with(updateStepFake, gh), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head,
-		"IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
-	got, err := os.ReadFile(out)
-	if code != 0 || err != nil {
-		t.Fatalf("the step: exit %d, %v\n%s", code, err, stdout)
+	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
+	stdout, code, log := runStep(t, step.with(dockerFake, pr.github(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head,
+		"BASE_SHA=b1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip ci gates --repo o/r --pr 1 --author " + pr.author + " "; code != 0 || !strings.Contains(log, want) {
+		t.Fatalf("the gates step: exit %d, want it to run %q\n%s\n%s", code, want, stdout, log)
 	}
-	var ran string
-	for line := range strings.Lines(log) {
-		if strings.HasPrefix(line, "docker ") {
-			ran += line
+	p := gatesPlan{log: log}
+	var payload string
+	for line := range strings.Lines(readFile(t, out)) {
+		name, value, _ := strings.Cut(strings.TrimSuffix(line, "\n"), "=")
+		switch name {
+		case "update":
+			p.update = value
+		case "gates":
+			payload = value
+		case "off":
+			p.off = value
+		case "ci":
+			p.ci = value
 		}
 	}
-	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip update --repo o/r --pr 1 --bot " + pr.author + " --head " + pr.head + "\n"; ran != "" && ran != want {
-		t.Errorf("the step ran %q, want %q", ran, want)
+	var planned []struct {
+		ID    string `json:"id"`
+		Title string `json:"title"`
 	}
-	return strings.TrimSpace(string(got)), ran != ""
+	if err := json.Unmarshal([]byte(payload), &planned); err != nil {
+		t.Fatalf("the gates step's output: %v: %s", err, payload)
+	}
+	for _, g := range planned {
+		p.gates = append(p.gates, rscheck.Gate{ID: g.ID, Title: g.Title})
+	}
+	return p
 }
 
 // WHY: a spec's pull request changes features/ alone, so only the gates
@@ -174,14 +201,12 @@ func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 		{renamed("internal/notes/notes_test.go", "features/notes_test.go")},
 		{},
 	} {
-		if got, _ := plannedWithOff(t, gatesStep{update: "false", files: files}); len(got) != 21 {
-			t.Errorf("a change to %v runs %d gates, want all 21: %v", files, len(got), got)
+		if p := (botPR{author: "octo", files: files}).plan(t); len(p.gates) != 21 {
+			t.Errorf("a change to %v runs %d gates, want all 21: %v", files, len(p.gates), p.gates)
 		}
 	}
 }
 
-// WHY: the version job's step picks the gates from the pull request's
-// files, which a fake gh gives here.
 func plannedGates(t *testing.T, update string, files ...string) []string {
 	t.Helper()
 	gates := plannedGateJobs(t, update, files...)
@@ -192,84 +217,70 @@ func plannedGates(t *testing.T, update string, files ...string) []string {
 	return ids
 }
 
+// WHY: the gates of a change to the files named: one by the agent, or
+// with update true, Dependabot's update.
 func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gate {
 	t.Helper()
-	files := make([]map[string]string, 0, len(names))
+	pr := botPR{author: "octo", files: []map[string]string{}}
 	for _, name := range names {
-		files = append(files, changed(name, ""))
+		pr.files = append(pr.files, changed(name, ""))
 	}
-	gates, _ := plannedWithOff(t, gatesStep{update: update, files: files})
-	return gates
-}
-
-func renamed(from, to string) map[string]string {
-	return map[string]string{"filename": to, "previous_filename": from, "status": "renamed"}
-}
-
-// WHY: what the gates step reads: whether a bot wrote the change, the files
-// it touches, and the base's .rumblestrip/gates.json, if any.
-type gatesStep struct {
-	update  string
-	files   []map[string]string
-	offFile string
-}
-
-// WHY: GitHub answers the files the change touches, and the base's
-// .rumblestrip/gates.json as its contents API gives a file, base64 in
-// lines of 60 characters, or a 404 without one.
-func (g gatesStep) github(t *testing.T) github {
-	t.Helper()
-	off := httpError(404, "Not Found")
-	if g.offFile != "" {
-		content := base64.StdEncoding.EncodeToString([]byte(g.offFile))
-		var lines strings.Builder
-		for ; len(content) > 60; content = content[60:] {
-			lines.WriteString(content[:60] + "\n")
-		}
-		lines.WriteString(content + "\n")
-		off = jsonOf(t, map[string]string{"name": "gates.json", "path": ".rumblestrip/gates.json", "type": "file", "encoding": "base64", "content": lines.String()})
+	if update == "true" {
+		pr.author, pr.commits = dependabot, []map[string]any{commitBy(dependabot, "web-flow")}
 	}
-	return fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/files", []string{jsonOf(t, g.files)}},
-		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{off}},
-	)
-}
-
-func plannedWithOff(t *testing.T, g gatesStep) ([]rscheck.Gate, string) {
-	t.Helper()
-	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
-	got, code := stepOutput(t, step.with("", g.github(t)), "UPDATE="+g.update, "PR=1", "BASE_SHA=b1")
-	lines := strings.Split(got, "\n")
-	payload, ok := strings.CutPrefix(lines[0], "gates=")
-	if code != 0 || !ok || len(lines) != 2 {
-		t.Fatalf("the gates step: exit %d, %q", code, got)
+	p := pr.plan(t)
+	if p.update != update {
+		t.Fatalf("a change to %v: update=%s, want %s", names, p.update, update)
 	}
-	var planned []struct {
-		ID    string `json:"id"`
-		Title string `json:"title"`
-	}
-	if err := json.Unmarshal([]byte(payload), &planned); err != nil {
-		t.Fatalf("the gates step's output: %v: %s", err, payload)
-	}
-	gates := make([]rscheck.Gate, 0, len(planned))
-	for _, g := range planned {
-		gates = append(gates, rscheck.Gate{ID: g.ID, Title: g.Title})
-	}
-	return gates, strings.TrimPrefix(lines[1], "off=")
+	return p.gates
 }
 
 // WHY: the owner may turn a gate off, in a file only they can change; as
 // the base has it, so a change can't turn off the gate that would fail it.
 // The run's summary says which, and why, so off never passes for green.
 func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
-	gates, off := plannedWithOff(t, gatesStep{update: "false", files: []map[string]string{changed("internal/x.go", "")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`})
-	for _, g := range gates {
+	p := botPR{author: "octo", files: []map[string]string{changed("internal/x.go", "")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
+	for _, g := range p.gates {
 		if g.ID == "go-arch-lint" {
-			t.Errorf("a gate the owner turned off has a job: %v", gates)
+			t.Errorf("a gate the owner turned off has a job: %v", p.gates)
 		}
 	}
-	if want := `[{"title":"Architecture","why":"Rumblestrip is laid out by command"}]`; off != want || len(gates) != 20 {
-		t.Errorf("%d gates, off %s; want 20 and %s", len(gates), off, want)
+	if want := `[{"title":"Architecture","why":"Rumblestrip is laid out by command"}]`; p.off != want || len(p.gates) != 20 {
+		t.Errorf("%d gates, off %s; want 20 and %s", len(p.gates), p.off, want)
+	}
+}
+
+// WHY: a change to the workflows, Rumblestrip's pin say, is the owner's to
+// merge, as Rumblestrip's App may not change the CI: on any page of the
+// files GitHub lists, and by a renamed file's old path too.
+func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
+	many := make([]map[string]string, 0, 100)
+	for i := range 100 {
+		many = append(many, changed(fmt.Sprintf("internal/notes/n%d.go", i), ""))
+	}
+	for name, c := range map[string]struct {
+		pages [][]map[string]string
+		ci    string
+	}{
+		"a Go file":                     {[][]map[string]string{{changed("internal/notes/notes.go", "")}}, "false"},
+		"Rumblestrip's pin":             {[][]map[string]string{{changed(".github/workflows/rumblestrip.yml", "")}}, "true"},
+		"a workflow moved out":          {[][]map[string]string{{renamed(".github/workflows/ci.yml", "ci/ci.yml")}}, "true"},
+		"a workflow on the second page": {[][]map[string]string{many, {changed(".github/workflows/rumblestrip.yml", "")}}, "true"},
+	} {
+		pages := make([]string, 0, len(c.pages))
+		for _, p := range c.pages {
+			pages = append(pages, jsonOf(t, p))
+		}
+		gh := fakeGitHub(t,
+			route{"GET repos/o/r/pulls/1/files?*", pages},
+			route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{httpError(404, "Not Found")}},
+		)
+		out := filepath.Join(t.TempDir(), "output")
+		stdout, code, _ := runStep(t, stepRun(t, checkWorkflow, "Which gates judge this change?").with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1",
+			"IMAGE=img", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+		if code != 0 || !strings.Contains(readFile(t, out), "\nci="+c.ci+"\n") {
+			t.Errorf("%s: exit %d, want ci=%s:\n%s\n%s", name, code, c.ci, readFile(t, out), stdout)
+		}
 	}
 }
 
@@ -278,12 +289,13 @@ func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
 	gh := fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/files", []string{`[{"filename": "internal/x.go", "status": "modified"}]`}},
-		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{httpError(503, "No server is currently available")}},
+		route{"GET repos/o/r/pulls/1/files?*", []string{`[{"filename": "internal/x.go", "status": "modified"}]`}},
+		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{httpError(403, "Resource not accessible by integration")}},
 	)
 	out := filepath.Join(t.TempDir(), "output")
-	stdout, code, _ := runStep(t, step.with("", gh), "UPDATE=false", "PR=1", "BASE_SHA=b1", "GITHUB_OUTPUT="+out)
-	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "gh: No server is currently available (HTTP 503)") {
+	stdout, code, _ := runStep(t, step.with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1", "IMAGE=img",
+		"RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "gh: Resource not accessible by integration (HTTP 403)") {
 		t.Errorf("exit %d, output written %v; want the step to stop before any output, with GitHub's words:\n%s", code, err == nil, stdout)
 	}
 }
@@ -291,8 +303,7 @@ func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 // WHY: a bot's dependency update gets Rumblestrip's comment and labels
 // only when something of the owner's waits, or waited, so the owner reads
 // what they approve: a pin in .github/, a new power. One that changes
-// nothing of theirs merges without a word. The sheet's job says too
-// whether the change touches the workflows, which only the owner merges.
+// nothing of theirs merges without a word.
 func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *testing.T) {
 	sheet := stepRun(t, checkWorkflow, "Post the review sheet and the owner's approval status")
 	fake := `rumblestrip() {
@@ -308,13 +319,12 @@ func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *t
 	for _, c := range []struct {
 		update, state, before, status string
 		comments                      bool
-		changes, ci                   string
 	}{
-		{"true", "none", "", "success", false, "go.mod", "false"},
-		{"true", "none", "yes", "success", true, "go.mod", "false"},
-		{"true", "waiting", "", "pending", true, ".github/workflows/rumblestrip.yml", "true"},
-		{"true", "approved", "yes", "success", true, "go.mod", "false"},
-		{"false", "waiting", "", "pending", true, "go.mod", "false"},
+		{"true", "none", "", "success", false},
+		{"true", "none", "yes", "success", true},
+		{"true", "waiting", "", "pending", true},
+		{"true", "approved", "yes", "success", true},
+		{"false", "waiting", "", "pending", true},
 	} {
 		comments := []map[string]any{{"id": 41, "user": map[string]string{"login": "octo"}, "body": "Looks right to me."}}
 		if c.before != "" {
@@ -323,13 +333,12 @@ func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *t
 		gh := fakeGitHub(t,
 			route{"GET repos/o/r/issues/7/comments?per_page=100", []string{jsonOf(t, comments)}},
 			route{"POST repos/o/r/statuses/abc", []string{`{"state": "success", "context": "Rumblestrip / Owner approval"}`}},
-			route{"GET repos/o/r/pulls/7/files?per_page=100", []string{jsonOf(t, []map[string]string{changed(c.changes, "")})}},
 		)
 		out := filepath.Join(t.TempDir(), "output")
 		_, code, log := runStep(t, sheet.with(fake, gh), "UPDATE="+c.update, "STATE="+c.state, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED=false", "GITHUB_OUTPUT="+out)
 		commented := strings.Contains(log, "rumblestrip comment")
-		if status, ci := gh.field(t, "state"), strings.Contains(readFile(t, out), "ci="+c.ci+"\n"); code != 0 || commented != c.comments || status != c.status || !ci {
-			t.Errorf("update %s, approval %s, commented before %q: exit %d, commented %v, want %v; status %s, want %s; ci=%s %v:\n%s", c.update, c.state, c.before, code, commented, c.comments, status, c.status, c.ci, ci, log)
+		if status := gh.field(t, "state"); code != 0 || commented != c.comments || status != c.status || readFile(t, out) != "approval="+c.state+"\n" {
+			t.Errorf("update %s, approval %s, commented before %q: exit %d, commented %v, want %v; status %s, want %s:\n%s", c.update, c.state, c.before, code, commented, c.comments, status, c.status, log)
 		}
 	}
 }

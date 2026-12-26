@@ -6,10 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 )
 
@@ -84,20 +84,11 @@ func (c Check) latestRun(ctx context.Context, r *Report, pr *pullRequest) error 
 	return fmt.Errorf("no run of %s on %.7s has finished: run this again once it has", caller, pr.head)
 }
 
-var gateList = regexp.MustCompile(`(?s)\ball='([^']*)'`)
-
-// WHY: the candidate's rumblestrip-check.yml lists the gates, and the
-// gates.json of the pull request's base turns some off, as the workflow
-// reads them. Each one left runs a job.
+// WHY: Rumblestrip plans the gates in Go, from rumblestrip check's, and
+// the gates.json of the pull request's base turns some off, as the
+// candidate's workflow reads them. Each one left runs a job. The judge
+// runs at the candidate, so its own list is the candidate's.
 func (c Check) planned(ctx context.Context, pr pullRequest) (map[string]bool, error) {
-	yml, _, err := c.file(ctx, home+"contents/.github/workflows/rumblestrip-check.yml?ref="+pr.to.commit)
-	if err != nil {
-		return nil, err
-	}
-	m := gateList.FindSubmatch(yml)
-	if m == nil {
-		return nil, fmt.Errorf("%.7s's rumblestrip-check.yml lists no gate (all='<id> <title>...')", pr.to.commit)
-	}
 	var gates struct {
 		Off map[string]string `json:"off"`
 	}
@@ -109,10 +100,9 @@ func (c Check) planned(ctx context.Context, pr pullRequest) (map[string]bool, er
 		return nil, fmt.Errorf("the sandbox's gates.json: %w", err)
 	}
 	planned := map[string]bool{"Rumblestrip version": true, "Review sheet": true, "Check": true}
-	for l := range strings.Lines(string(m[1])) {
-		id, title, _ := strings.Cut(strings.TrimSpace(l), " ")
-		if _, off := gates.Off[id]; !off {
-			planned[title] = true
+	for _, g := range ci.Gates() {
+		if _, off := gates.Off[g.ID]; !off {
+			planned[g.Title] = true
 		}
 	}
 	return planned, nil
