@@ -1,29 +1,31 @@
 // Package pretool refuses the agent's gestures that reach past Rumblestrip's
 // judgement: merging, pushing to the default branch, a force push that
 // could rewrite it, a commit that skips its hooks, a change to the rules,
-// and an edit of what runs or configures the checks. Claude Code asks it
-// before each command and edit (rumblestrip hook pre-tool); the platform still
-// refuses what slips past, this only says so before the agent tries.
+// and an edit of what runs or configures the checks, but the gates file.
+// Claude Code asks it before each command and edit (rumblestrip hook
+// pre-tool); the platform still refuses what slips past, this only says so
+// before the agent tries.
 package pretool
 
 import (
+	"cmp"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 
-	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
 // Tool is what the agent is about to do, as Claude Code's PreToolUse hook
 // gives it: the tool's name and its input.
 type Tool struct {
-	Name     string
-	Command  string // Bash's command line
-	FilePath string // the file an edit writes
-	Dir      string // where the agent works, the repository's root or inside it
+	Name         string
+	Command      string // Bash's command line
+	FilePath     string // the file an edit writes
+	NotebookPath string // the notebook NotebookEdit writes
+	Dir          string // where the agent works, which a relative path starts from
 }
 
 // Refusal says why a gesture is refused and what to do instead.
@@ -31,13 +33,18 @@ type Refusal string
 
 // Check returns why t is refused, or "" when it is allowed.
 func Check(t Tool) Refusal {
-	switch t.Name {
-	case "Bash":
+	switch {
+	case t.Name == "Bash":
 		return bash(t.Command)
-	case "Edit", "Write", "MultiEdit", "NotebookEdit":
-		return edit(t.Dir, t.FilePath)
+	case Edits(t.Name):
+		return cmp.Or(edit(t.Dir, t.FilePath), edit(t.Dir, t.NotebookPath))
 	}
 	return ""
+}
+
+// Edits reports whether the tool named name writes a file.
+func Edits(name string) bool {
+	return slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, name)
 }
 
 func bash(line string) Refusal {
@@ -107,14 +114,22 @@ func push(args []string) Refusal {
 // WHY: what runs the checks and configures the agent is the owner's: CI,
 // Rumblestrip's settings, the agent's settings. A change to AGENTS.md or an ADR
 // goes through a pull request the owner approves, so those stay editable.
+// So does the gates file, which the owner asks the agent to change: the
+// guard holds the change for them, and CI reads the base's copy, so it
+// takes effect once merged. A path the hook can't resolve may lead to
+// any of them, so it is refused.
 func edit(dir, file string) Refusal {
-	rel := filepath.ToSlash(file)
-	if filepath.IsAbs(file) && dir != "" {
-		r, ok := files.Rel(dir, file)
-		if !ok {
-			return ""
-		}
-		rel = r
+	if file == "" {
+		return ""
+	}
+	at, rel, err := inRepository(dir, file)
+	switch {
+	case err != nil:
+		return Refusal("T2: where an edit of " + file + " writes can't be told (" + err.Error() + "), so it may be the owner's: edit the file by a path that resolves")
+	case inGitDir(at):
+		return "T2: git's own directory holds its hooks and settings, which could silence the checks: leave .git/ to git"
+	case rel == guard.GatesFile:
+		return ""
 	}
 	for _, p := range []string{".github/", ".rumblestrip/", ".claude/"} {
 		if strings.HasPrefix(rel, p) {

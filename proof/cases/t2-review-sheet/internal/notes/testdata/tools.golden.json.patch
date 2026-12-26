@@ -1,0 +1,5 @@
+@@
+     },
+-    "description": "Adds a note and returns its id. Never overwrites: a second note with the same title in the same second is refused.",
++    "description": "Adds a note. Never overwrites: a second note with the same title in the same second is refused.",
+     "inputSchema": {

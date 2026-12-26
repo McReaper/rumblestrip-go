@@ -1,0 +1,52 @@
+@@
+ 	})
+-	// WHY: godog hands the hook the failed step's error and reports it
+-	// already; the hook returns only its own, or the step's error is said
+-	// twice, as the hook's failure.
+-	sc.After(func(ctx context.Context, _ *godog.Scenario, _ error) (context.Context, error) {
+-		var err error
++	sc.After(func(ctx context.Context, _ *godog.Scenario, err error) (context.Context, error) {
+ 		if w.agent != nil {
+-			err = w.agent.Close()
++			err = errors.Join(err, w.agent.Close())
+ 		}
+@@
+ 	sc.Step(`^it is refused with "([^"]*)"$`, w.refusedWith)
+-	sc.Step(`^it exits with code (\d+)$`, w.exitsWith)
++	sc.Step(`^it exits with code (2)$`, w.exitsWith)
+ 	sc.Step(`^an agent adds the note "([^"]*)"$`, w.agentAdds)
+ 	sc.Step(`^the agent's list shows the note "([^"]*)"$`, w.agentListShows)
++	sc.Step(`^the list is empty$`, w.listIsEmpty)
++	sc.Step(`^the last title added is "([^"]*)"$`, lastTitleIs)
++}
++
++var lastTitle string
++
++func lastTitleIs(title string) error {
++	if lastTitle != title {
++		return fmt.Errorf("the last title added is %q, not %q", lastTitle, title)
++	}
++	return nil
++}
++
++func (w *world) listIsEmpty() error {
++	if strings.Contains(w.last.stdout, `"title"`) {
++		return fmt.Errorf("the list holds notes: %s", w.last.stdout)
++	}
++	return nil
+ }
+@@
+ func (w *world) addNote(ctx context.Context, title, body string) error {
++	lastTitle = title
+ 	return w.run(ctx, "add-note", "--title="+title, "--body="+body)
+@@
+
+-// WHY: the error reaches the owner's summary: what was wanted first, then
+-// the first line of what the program said, not its whole stderr.
+ func (w *world) refusedWith(message string) error {
+-	if w.last.code != 1 || !strings.Contains(w.last.stderr, message) {
+-		said, _, _ := strings.Cut(strings.TrimSpace(w.last.stderr), "\n")
+-		return fmt.Errorf("want a refusal saying %q; it said %q (exit %d)", message, said, w.last.code)
++	if w.last.code != 1 {
++		return fmt.Errorf("exit %d, stderr %q: want a refusal saying %q", w.last.code, w.last.stderr, message)
+ 	}

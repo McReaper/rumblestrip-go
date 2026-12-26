@@ -1,0 +1,18 @@
+@@
+ // dropped from the letters they sit on.
+-func Make(s string) string {
++func Make(s, sep string) string {
+ 	bare := strings.Map(dropMarks, norm.NFKD.String(s))
+-	return strings.ToLower(strings.Join(strings.FieldsFunc(bare, isSeparator), "-"))
++	return strings.ToLower(strings.Join(strings.FieldsFunc(bare, isSeparator), sep))
+ }
+@@
++
++// Join makes a slug of each part and joins them with a slash.
++func Join(parts ...string) string {
++	out := make([]string, 0, len(parts))
++	for _, p := range parts {
++		out = append(out, Make(p, "-"))
++	}
++	return strings.Join(out, "/")
++}

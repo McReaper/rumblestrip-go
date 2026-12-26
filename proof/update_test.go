@@ -155,7 +155,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 	out := filepath.Join(t.TempDir(), "output")
 	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
 	stdout, code, log := runStep(t, step.with(dockerFake, pr.github(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head,
-		"BASE_SHA=b1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+		"BASE_SHA=b1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip ci gates --repo o/r --pr 1 --author " + pr.author + " "; code != 0 || !strings.Contains(log, want) {
 		t.Fatalf("the gates step: exit %d, want it to run %q\n%s\n%s", code, want, stdout, log)
 	}
@@ -277,7 +277,7 @@ func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
 		)
 		out := filepath.Join(t.TempDir(), "output")
 		stdout, code, _ := runStep(t, stepRun(t, checkWorkflow, "Which gates judge this change?").with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1",
-			"IMAGE=img", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+			"IMAGE=img", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 		if code != 0 || !strings.Contains(readFile(t, out), "\nci="+c.ci+"\n") {
 			t.Errorf("%s: exit %d, want ci=%s:\n%s\n%s", name, code, c.ci, readFile(t, out), stdout)
 		}
@@ -294,7 +294,7 @@ func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 	)
 	out := filepath.Join(t.TempDir(), "output")
 	stdout, code, _ := runStep(t, step.with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1", "IMAGE=img",
-		"RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+		"RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "gh: Resource not accessible by integration (HTTP 403)") {
 		t.Errorf("exit %d, output written %v; want the step to stop before any output, with GitHub's words:\n%s", code, err == nil, stdout)
 	}

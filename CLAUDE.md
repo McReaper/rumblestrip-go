@@ -17,7 +17,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `renovate.json` and `.github/workflows/renovate.yml`: Renovate, every night, as the updates App.
 - `plugin/`: the Claude Code plugin, with its skills, rules and hooks. `plugin/bin/rumblestrip` installs the `rumblestrip` the app pins and hands it each call: `rumblestrip plugin` (`internal/launch`) runs the hooks and the checks in the pin's image, and `app` and `init` on the host. The relay's header says how they agree.
 - `template/`: the app template, its own module. Every proof starts from it, and it passes every gate.
-- `proof/`: runs every tool on the template and on each case. It also checks `docs/rules.md` against the cases and `tools.txt`.
+- `proof/`: runs each tool through the gate an app's CI runs, on the template and on each case. It also checks `docs/rules.md` against the cases and `tools.txt`.
 - `proof/cases/<case>/`: one violation, and the findings it must produce, in `want.txt` (`proof/doc.go` gives the format).
 - `tools.txt` and `Dockerfile`: every tool's pinned version, and the image that carries them. A push to main publishes the image as `sha-<commit>`, which an app's gates and the plugin run.
 
@@ -25,7 +25,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 
 - Rumblestrip is for one owner who reads the spec, never the code (ADR 9). When a check misses something, add a check, never more for the owner to read.
 - A rule enters `docs/rules.md` only once a case proves it, with the exact finding.
-- Mark a case `!isolated` if it replaces a file others build on, like go.mod.
+- Mark a case `!isolated` if it changes a file others build on, like go.mod.
 - Never run go-mutesting on `template`: it rewrites the source while tests run.
 - Rumblestrip passes its own rules: `golangci-lint run --config internal/lint/golangci.yml ./...` and rumblestrip-vet, for GOOS linux and windows.
 - `go get x@latest` can move the `go` line: check go.mod after it, and follow ADR 1.
