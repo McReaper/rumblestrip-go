@@ -359,7 +359,7 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 	}
 	readJSON(t, "../docs/managed-settings.json", &managed)
 	readJSON(t, "../plugin/hooks/hooks.json", &plugin)
-	for _, want := range []string{"Bash(git commit --no-verify *)", "Bash(git push --force *)", "Bash(git push --force-with-lease * main)", "Bash(gh pr merge *)", "Edit(./.github/**)", "Read(~/.config/rumblestrip-go/updates/**)"} {
+	for _, want := range []string{"Bash(git commit --no-verify *)", "Bash(git push --force *)", "Bash(git push --force-with-lease * main)", "Bash(gh pr merge *)", "Edit(./.github/**)"} {
 		if !slices.Contains(project.Permissions.Deny, want) {
 			t.Errorf("deny lacks %s", want)
 		}

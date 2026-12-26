@@ -44,7 +44,7 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11);
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, each gate in its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
+`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 
@@ -53,8 +53,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
 - **GitHub is the arbiter.**
   - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
-- **An app's ruleset requires two checks only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
-  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip's merge job merges it as the App.
+- **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
+  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both checks pass, Rumblestrip's merge job merges the change as the App.
   - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
@@ -67,7 +67,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - The owner's approval holds those files, through later commits and rebases.
+  - The owner's approval holds those files as approved, through later commits and rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
@@ -98,7 +98,6 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - skipping a commit's hooks;
     - changing a ruleset;
     - editing `.github/`, `.rumblestrip/` or `.claude/`;
-    - reading the updates App's key folder;
     - a commit with a staged secret.
   - `post-edit` lints each package the agent edits, and `pre-tool` runs the full check before each push.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.

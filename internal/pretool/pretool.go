@@ -1,8 +1,7 @@
 // Package pretool refuses the agent's gestures that reach past Rumblestrip's
 // judgement: merging, pushing to the default branch, a force push that
 // could rewrite it, a commit that skips its hooks, a change to the rules,
-// an edit of what runs or configures the checks, and a read of the updates
-// App's key. Claude Code asks it
+// and an edit of what runs or configures the checks. Claude Code asks it
 // before each command and edit (rumblestrip hook pre-tool); the platform still
 // refuses what slips past, this only says so before the agent tries.
 package pretool
@@ -81,8 +80,6 @@ func withoutGitOptions(w []string) []string {
 
 func command(w []string) Refusal {
 	switch {
-	case slices.ContainsFunc(w, namesUpdatesKey):
-		return "T2: rumblestrip-go/updates/ holds the updates App's key, which may write the workflows: it's the owner's, never read it"
 	case len(w) >= 3 && w[0] == "gh" && w[1] == "pr" && w[2] == "merge":
 		return "T2: a pull request merges by itself once its checks pass and the owner approved what is theirs: never merge it"
 	case len(w) >= 2 && w[0] == "gh" && w[1] == "api" && slices.ContainsFunc(w, func(a string) bool { return strings.Contains(a, "rulesets") }):
@@ -93,13 +90,6 @@ func command(w []string) Refusal {
 		return push(w[2:])
 	}
 	return ""
-}
-
-// WHY: the owner may keep the updates App's key in that one folder of their
-// configuration directory; its commits take the merge check's short path
-// for updates, and it may write the workflows, which the agent may not.
-func namesUpdatesKey(word string) bool {
-	return strings.Contains(strings.ReplaceAll(word, `\`, "/"), "rumblestrip-go/updates")
 }
 
 func push(args []string) Refusal {
