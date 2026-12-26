@@ -41,9 +41,9 @@ func run(pass *analysis.Pass) error {
 }
 
 // WHY: where an expression sits decides whether it builds a stored value.
-// A read (id == "x", m["x"], slices.Contains(ids, "x")) builds none. An
-// operand or the inside of a paren is judged with the whole around it. A
-// store (m["x"] = v) keeps its key.
+// A read (id == "x", m["x"], slices.Contains(ids, "x"), len(id+"x"))
+// builds none. An operand or the inside of a paren is judged with the
+// whole around it. A store (m["x"] = v) keeps its key.
 type mark uint8
 
 const (
@@ -58,7 +58,7 @@ type checker struct {
 	marks map[ast.Expr]mark
 }
 
-var lookups = regexp.MustCompile(`^(delete|slices\.(Contains|Index|BinarySearch))$`)
+var lookups = regexp.MustCompile(`^(delete|len|slices\.(Contains|Index|BinarySearch))$`)
 
 func (c checker) visit(n ast.Node) bool {
 	c.markChildren(n)
@@ -183,9 +183,16 @@ func (c checker) literal(e ast.Expr) {
 	if !ok || c.marks[e] != 0 || tv.Value == nil || isZero(tv.Value) || !raw(c.pass.TypesInfo, e) {
 		return
 	}
-	if named, ok := domainType(tv.Type); ok {
+	named, ok := domainType(tv.Type)
+	if ok && !boolean(named) {
 		c.report(e.Pos(), named, "from a literal")
 	}
+}
+
+// WHY: no Parse can refuse true or false, so a bool literal skips nothing.
+func boolean(named *types.Named) bool {
+	b, ok := named.Underlying().(*types.Basic)
+	return ok && b.Info()&types.IsBoolean != 0
 }
 
 func (c checker) report(pos token.Pos, named *types.Named, how string) {

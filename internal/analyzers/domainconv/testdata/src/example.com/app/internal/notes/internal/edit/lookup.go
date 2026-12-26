@@ -14,7 +14,12 @@ func Lookups(ids []domain.NoteID, m map[domain.NoteID]int, n domain.Note) int {
 	_, ok := m["d"]
 	_ = ok
 	i, _ := slices.BinarySearch(ids, "e")
-	return i
+	return i + len(n.ID+"x")
+}
+
+func Booleans(n domain.Note) domain.Note {
+	n.Done = true
+	return domain.Note{ID: n.ID, Done: !false}
 }
 
 func Stores(ids []domain.NoteID, m map[domain.NoteID]int) []domain.NoteID {

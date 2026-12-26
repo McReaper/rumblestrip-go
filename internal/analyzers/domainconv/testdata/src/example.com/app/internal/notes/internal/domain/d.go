@@ -6,9 +6,12 @@ type NoteID string
 
 type Count int
 
+type Done bool
+
 type Note struct {
 	ID    NoteID
 	Count Count
+	Done  Done
 }
 
 type ID = NoteID
