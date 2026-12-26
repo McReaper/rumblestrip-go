@@ -14,12 +14,13 @@ import (
 )
 
 type args struct {
-	Name    string   `json:"name"`
-	MaxSize int      `json:"max_size,omitempty"`
-	DryRun  bool     `json:"dry_run"`
-	Tag     *string  `json:"tag,omitempty"`
-	Limit   *int     `json:"limit,omitempty"`
-	Labels  []string `json:"labels,omitempty"`
+	Name    string    `json:"name"`
+	MaxSize int       `json:"max_size,omitempty"`
+	DryRun  bool      `json:"dry_run"`
+	Tag     *string   `json:"tag,omitempty"`
+	Limit   *op.Limit `json:"limit,omitempty"`
+	Count   *int      `json:"count,omitempty"`
+	Labels  []string  `json:"labels,omitempty"`
 }
 
 type entry struct {
@@ -82,7 +83,7 @@ func TestCommandFlagsAreTheJSONNamesWithHyphens(t *testing.T) {
 	}
 	var got []string
 	cmd.Flags().VisitAll(func(f *pflag.Flag) { got = append(got, f.Name+" "+f.Value.Type()) })
-	want := []string{"dry-run bool", "labels stringSlice", "limit int", "max-size int", "name string", "tag string"}
+	want := []string{"count int", "dry-run bool", "labels stringSlice", "limit int", "max-size int", "name string", "tag string"}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("flags (-want +got):\n%s", diff)
 	}
@@ -92,11 +93,11 @@ func TestCommandFlagsAreTheJSONNamesWithHyphens(t *testing.T) {
 }
 
 func TestCommandRunsTheOperationWithItsFlags(t *testing.T) {
-	got, err := runCommand(t, bound{echo(op.ReadOnly), &memJournal{}}, "--name", "x", "--max-size", "7", "--dry-run", "--tag", "", "--limit", "0")
+	got, err := runCommand(t, bound{echo(op.ReadOnly), &memJournal{}}, "--name", "x", "--max-size", "7", "--dry-run", "--tag", "", "--limit", "0", "--count", "3")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got != `{"name":"x","max_size":7,"dry_run":true,"tag":"","limit":0}` {
+	if got != `{"name":"x","max_size":7,"dry_run":true,"tag":"","limit":0,"count":3}` {
 		t.Errorf("printed %s", got)
 	}
 }
@@ -121,8 +122,10 @@ func TestAnOptionalFlagLeftOutIsNil(t *testing.T) {
 	if got != `{"name":"x","dry_run":false}` {
 		t.Errorf("printed %s", got)
 	}
-	if _, err := runCommand(t, bound{echo(op.ReadOnly), &memJournal{}}, "--limit", "many"); err == nil {
-		t.Error("--limit many accepted")
+	for _, flag := range []string{"--limit", "--count"} {
+		if _, err := runCommand(t, bound{echo(op.ReadOnly), &memJournal{}}, flag, "many"); err == nil {
+			t.Errorf("%s many accepted", flag)
+		}
 	}
 }
 
