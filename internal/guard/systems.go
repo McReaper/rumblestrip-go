@@ -1,10 +1,19 @@
 package guard
 
 import (
+	"bytes"
+	"errors"
+	"fmt"
+	"go/build"
 	"go/build/constraint"
+	"io"
+	"os"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
+
+	"golang.org/x/mod/modfile"
 )
 
 // Systems returns the systems an app targets: Linux and Windows. The guard
@@ -14,49 +23,124 @@ func Systems() []string {
 }
 
 // WHY: the checks build the code for Linux and for Windows, on one
-// architecture. A file's name or its //go:build line can keep it from them:
-// a custom tag, another system, an architecture, or neither of the two.
+// architecture. A file's name or a //go:build line can keep it from them:
+// a custom tag, another system or an architecture.
 func constraints(f File) []Finding {
-	out, name := nameConstraint(f.Path)
+	out := nameConstraint(f.Path)
 	for _, l := range f.Added {
 		expr, err := constraint.Parse(strings.TrimSpace(l.Text))
 		if err != nil {
 			continue
 		}
-		switch p := tagProblem(expr); {
-		case p.Rule != "":
+		if p := tagProblem(expr); p.Rule != "" {
 			out = append(out, Finding{p.Rule, f.Path, l.N, p.Message})
-		case !buildsForATarget(name, expr):
-			out = append(out, Finding{
-				"bypass-system", f.Path, l.N,
-				"T2: the file builds for neither Linux nor Windows, so no check reads it: gate it on linux or windows",
-			})
 		}
 	}
 	return out
 }
 
-// WHY: a file's name and its //go:build line both constrain it: it builds
-// where both hold.
-func buildsForATarget(name, expr constraint.Expr) bool {
-	if name != nil {
-		expr = &constraint.AndExpr{X: name, Y: expr}
+// WHY: Check reads the change's lines; whether a file builds for a target
+// at all, only the tree shows.
+func checkTree(dir string, d Diff) ([]Finding, error) {
+	out := Check(d)
+	skip := map[string]bool{}
+	for _, f := range out {
+		skip[f.File] = skip[f.File] || f.Rule == "bypass-system" || f.Rule == "bypass-buildtag"
 	}
-	return slices.ContainsFunc(Systems(), func(goos string) bool { return can(expr, goos, true) })
+	none, err := noTarget(dir, d, skip)
+	return append(out, none...), err
+}
+
+// WHY: whether a file builds takes its name and every constraint line of
+// its header together, which a rename moves without adding a line. So each
+// Go file the change leaves is read from the tree at dir and matched as
+// go/build matches it, its Go version tags against the module's go line.
+// skip names the files whose name or tags were refused already.
+func noTarget(dir string, d Diff, skip map[string]bool) (out []Finding, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	release := releaseTags(root)
+	for _, f := range d.Files {
+		if f.Status == 'D' || path.Ext(f.Path) != ".go" || skip[f.Path] {
+			continue
+		}
+		data, err := root.ReadFile(f.Path)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", f.Path, err)
+		}
+		if !builds(path.Base(f.Path), data, release) {
+			out = append(out, Finding{
+				"bypass-system", f.Path, constraintLine(data),
+				"T2: the file builds for neither Linux nor Windows, so no check reads it: gate it on linux or windows",
+			})
+		}
+	}
+	return out, nil
+}
+
+// WHY: a file go/build can't match, its build line malformed, fails to
+// build, which the other gates report.
+func builds(name string, data []byte, release []string) bool {
+	return slices.ContainsFunc(Systems(), func(goos string) bool {
+		ctxt := build.Default
+		ctxt.GOOS, ctxt.ReleaseTags = goos, release
+		ctxt.OpenFile = func(string) (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(data)), nil }
+		ok, err := ctxt.MatchFile(".", name)
+		return ok || err != nil
+	})
+}
+
+// WHY: a Go version tag holds up to the module's go line, the oldest Go
+// the module builds with. A module whose go line can't be read takes the
+// tags of the Go Rumblestrip was built with.
+func releaseTags(root *os.Root) []string {
+	data, err := root.ReadFile("go.mod")
+	if err != nil {
+		return build.Default.ReleaseTags
+	}
+	f, err := modfile.ParseLax("go.mod", data, nil)
+	if err != nil || f.Go == nil {
+		return build.Default.ReleaseTags
+	}
+	parts := strings.Split(f.Go.Version, ".")
+	minor, err := strconv.Atoi(parts[min(1, len(parts)-1)])
+	if err != nil {
+		return build.Default.ReleaseTags
+	}
+	tags := make([]string, 0, minor)
+	for i := 1; i <= minor; i++ {
+		tags = append(tags, "go1."+strconv.Itoa(i))
+	}
+	return tags
+}
+
+// WHY: the finding points at the build line a reader would change, the
+// first in the file's header.
+func constraintLine(data []byte) int {
+	for i, l := range strings.Split(string(data), "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case constraint.IsGoBuild(l) || constraint.IsPlusBuild(l):
+			return i + 1
+		case strings.HasPrefix(l, "package "):
+			return 0
+		}
+	}
+	return 0
 }
 
 // WHY: go/build reads a _GOOS, _GOARCH or _GOOS_GOARCH suffix on a file's
 // name as a constraint, as it does a //go:build line.
-func nameConstraint(file string) ([]Finding, constraint.Expr) {
+func nameConstraint(file string) []Finding {
 	tags := nameTags(file)
-	if len(tags) == 0 {
-		return nil, nil
-	}
 	if other := slices.DeleteFunc(slices.Clone(tags), isTarget); len(other) > 0 {
 		return []Finding{{"bypass-system", file, 0, "T2: the name's _" + strings.Join(tags, "_") +
-			" suffix builds the file for a system or an architecture no check builds for, so it escapes them: name it for linux or windows, or drop the suffix"}}, nil
+			" suffix builds the file for a system or an architecture no check builds for, so it escapes them: name it for linux or windows, or drop the suffix"}}
 	}
-	return nil, &constraint.TagExpr{Tag: tags[0]}
+	return nil
 }
 
 // WHY: as go/build's goodOSArchFile reads a name: what follows its first
@@ -106,30 +190,6 @@ func tagProblem(expr constraint.Expr) Finding {
 			" names a system or an architecture no check builds for, so the code it gates escapes them: gate on linux or windows only"}
 	}
 	return Finding{}
-}
-
-// WHY: a Go version tag holds on one toolchain and not on another, so a
-// file builds for a system when some Go version builds it there. can
-// reports whether expr can evaluate to want on goos.
-func can(expr constraint.Expr, goos string, want bool) bool {
-	switch e := expr.(type) {
-	case *constraint.NotExpr:
-		return can(e.X, goos, !want)
-	case *constraint.AndExpr:
-		return join(can(e.X, goos, want), can(e.Y, goos, want), want)
-	case *constraint.OrExpr:
-		return join(can(e.X, goos, want), can(e.Y, goos, want), !want)
-	case *constraint.TagExpr:
-		return isVersion(e.Tag) || (e.Tag == goos || e.Tag == "gc") == want
-	}
-	return false
-}
-
-func join(x, y, both bool) bool {
-	if both {
-		return x && y
-	}
-	return x || y
 }
 
 func isTarget(tag string) bool {

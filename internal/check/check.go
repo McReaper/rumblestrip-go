@@ -165,8 +165,6 @@ func systemName(goos string) string {
 		return "Linux"
 	case "windows":
 		return "Windows"
-	case "darwin":
-		return "macOS"
 	}
 	return goos
 }
