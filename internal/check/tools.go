@@ -7,6 +7,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -91,12 +92,30 @@ func builds(dir, file, goos string) bool {
 func nilawayGate(ctx context.Context, o Options) Result {
 	lines, err := eachSystem(func(goos string) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"nilaway", "-pretty-print=false", "./..."}})
-		return ran{out, err}.result(3, out.Stderr)
+		r := ran{out, err}.result(3, out.Stderr)
+		r.Findings = fromModule(o.Dir, r.Findings)
+		return r
 	})
 	if err != nil {
 		return failed(err)
 	}
 	return found(slices.Concat(slices.Collect(maps.Values(lines))...))
+}
+
+var goFileAt = regexp.MustCompile(`^(.+?\.go):\d+`)
+
+// WHY: nilaway names each file by its absolute path. The owner's summary
+// and the annotations name it from the module's root, as every gate does,
+// or GitHub pins the annotation to no line.
+func fromModule(dir string, lines []string) []string {
+	out := make([]string, 0, len(lines))
+	for _, l := range lines {
+		if m := goFileAt.FindStringSubmatchIndex(l); m != nil {
+			l = rel(dir, l[:m[3]]) + l[m[3]:]
+		}
+		out = append(out, l)
+	}
+	return out
 }
 
 // WHY: each system's run reads the module apart from the others, so they

@@ -12,7 +12,7 @@ import (
 
 func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), args...)
+	cmd := exec.CommandContext(t.Context(), built(t), args...)
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()
 	if err == nil {
