@@ -98,7 +98,11 @@ func TestTheSecretsCheckReadsPastGitattributes(t *testing.T) {
 // WHY: an app keeps rumblestrip.yml, rumblestrip-approval.yml and
 // rumblestrip-renovate.yml, pinned to a rumblestrip version; once that
 // version needs them otherwise, a permission more or a file more, the
-// app's own check says so and rumblestrip init writes them again.
+// app's own check says so and rumblestrip init writes them again. Its
+// settings pin the plugin at the same version, or the agent's hooks and
+// rules are another Rumblestrip's: init moves that pin. Its renovate.json
+// moves that pin with the workflows', or the next release leaves it
+// behind: init adds what moves it.
 func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 	withZizmor(t)
 	for _, c := range []struct {
@@ -142,6 +146,26 @@ func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 				t.Fatal(err)
 			}
 		}, ".github/workflows/rumblestrip.yml:1: rumblestrip-files: T2: rumblestrip.yml names no updates bot"},
+		{"the plugin at another release", func(t *testing.T, dir string) {
+			t.Helper()
+			older := initFilesAt(t, initrepo.Version{Tag: "v0.1.0", Commit: strings.Repeat("cd", 20)})[initrepo.SettingsFile]
+			if err := os.WriteFile(filepath.Join(dir, ".claude", "settings.json"), []byte(older), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, ".claude/settings.json:1: rumblestrip-files: T2: it pins the plugin at v0.1.0 (cdcdcdc), and the workflows Rumblestrip at v0.2.0 (abababa): run rumblestrip init, which moves it to theirs"},
+		{"Renovate blind to the settings", func(t *testing.T, dir string) {
+			t.Helper()
+			blind := `{"packageRules": [{"matchManagers": ["github-actions"], "groupName": "pins"}]}`
+			if err := os.WriteFile(filepath.Join(dir, "renovate.json"), []byte(blind), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}, "renovate.json:1: rumblestrip-files: T2: it doesn't move the plugin's pin in .claude/settings.json with the workflows' pins: run rumblestrip init, which adds what moves it"},
+		{"the settings gone", func(t *testing.T, dir string) {
+			t.Helper()
+			if err := os.Remove(filepath.Join(dir, ".claude", "settings.json")); err != nil {
+				t.Fatal(err)
+			}
+		}, ".claude/settings.json:1: rumblestrip-files: T2: this Rumblestrip version writes it and the repository has none"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := changeOf(t, trialCase{name: "no change"})

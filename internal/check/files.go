@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -29,7 +30,7 @@ func fileGates() []gate {
 		{Gate{"shellcheck", "shellcheck", "Shell scripts", "The shell scripts have no known pitfall."}, shellcheckGate},
 		{Gate{"psscriptanalyzer", "psscriptanalyzer", "PowerShell scripts", "The PowerShell scripts have no known pitfall."}, psscriptanalyzerGate},
 		{Gate{"gitleaks", "gitleaks", "Secrets", "No secret is committed."}, gitleaksGate},
-		{Gate{"rumblestrip-files", "rumblestrip files", "Rumblestrip files", "Rumblestrip's workflows are the ones this Rumblestrip version writes."}, filesGate},
+		{Gate{"rumblestrip-files", "rumblestrip files", "Rumblestrip files", "Rumblestrip's workflows are the ones this Rumblestrip version writes, and its plugin is at their pin."}, filesGate},
 	}
 }
 
@@ -160,7 +161,11 @@ func gitleaksGate(ctx context.Context, o Options) Result {
 }
 
 // WHY: Rumblestrip's workflows are the files an app keeps; once a Rumblestrip version
-// needs them otherwise, the app hears it from its own check.
+// needs them otherwise, the app hears it from its own check. Its settings
+// are the owner's too, so only the plugin's pin in them must be the
+// workflows': the plugin's hooks and rules would otherwise be another
+// Rumblestrip's. Its renovate.json must move that pin with the
+// workflows', or the next release leaves it behind.
 func filesGate(_ context.Context, o Options) Result {
 	current, err := os.ReadFile(filepath.Join(o.Dir, ".github", "workflows", "rumblestrip.yml"))
 	if errors.Is(err, fs.ErrNotExist) {
@@ -173,17 +178,67 @@ func filesGate(_ context.Context, o Options) Result {
 	if err != nil {
 		return found([]string{".github/workflows/rumblestrip.yml:1: rumblestrip-files: T2: " + err.Error()})
 	}
+	lines, err := differing(o.Dir, want)
+	if err != nil {
+		return failed(err)
+	}
+	settings, err := pluginPinned(o.Dir, current)
+	if err != nil {
+		return failed(err)
+	}
+	renovate, err := renovateMoves(o.Dir)
+	if err != nil {
+		return failed(err)
+	}
+	return found(slices.Concat(lines, settings, renovate))
+}
+
+func differing(dir string, want []initrepo.File) ([]string, error) {
 	var lines []string
 	for _, f := range want {
-		have, err := os.ReadFile(filepath.Join(o.Dir, filepath.FromSlash(f.Path)))
+		have, err := files.ReadIn(dir, f.Path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			lines = append(lines, f.Path+":1: rumblestrip-files: T2: this Rumblestrip version writes it and the repository has none: run rumblestrip init, which writes it")
 		case err != nil:
-			return failed(err)
+			return nil, err
 		case !bytes.Equal(have, f.Content):
 			lines = append(lines, f.Path+":1: rumblestrip-files: T2: it differs from the one this Rumblestrip version writes: delete it and run rumblestrip init, which writes it again")
 		}
 	}
-	return found(lines)
+	return lines, nil
+}
+
+func pluginPinned(dir string, rumblestripYML []byte) ([]string, error) {
+	const at = initrepo.SettingsFile + ":1: rumblestrip-files: T2: "
+	settings, err := files.ReadIn(dir, initrepo.SettingsFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return []string{at + "this Rumblestrip version writes it and the repository has none: run rumblestrip init, which writes it"}, nil
+	case err != nil:
+		return nil, err
+	}
+	v, err := initrepo.Pin(rumblestripYML)
+	if err != nil {
+		return nil, err
+	}
+	if why := initrepo.PluginWhy(settings, v); why != "" {
+		return []string{at + why}, nil
+	}
+	return nil, nil
+}
+
+// WHY: without renovate.json, Renovate moves nothing; doctor says so.
+func renovateMoves(dir string) ([]string, error) {
+	config, err := files.ReadIn(dir, initrepo.RenovateFile)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	}
+	if why := initrepo.RenovateWhy(config); why != "" {
+		return []string{initrepo.RenovateFile + ":1: rumblestrip-files: T2: " + why}, nil
+	}
+	return nil, nil
 }

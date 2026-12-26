@@ -294,7 +294,7 @@ func verdicts(jobs []job, outs []outcome) []Finding {
 			out = append(out, Finding{"spec-run", j.of.File, j.of.Line, "T2: " + o.err.Error()})
 		case j.step < 0 && !o.passed:
 			alone[key] = true
-			out = append(out, Finding{"spec-alone", j.of.File, j.of.Line, aloneMessage(j.of.Name, o.reason)})
+			out = append(out, Finding{"spec-fails", j.of.File, j.of.Line, aloneMessage(j.of.Name, o.reason)})
 		case j.step < 0 || alone[key]:
 		case o.passed:
 			out = append(out, Finding{"spec-vacuous", j.of.File, j.of.Steps[j.step].Line, fmt.Sprintf(

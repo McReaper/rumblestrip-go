@@ -1,6 +1,7 @@
 package initrepo_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,6 +68,56 @@ func TestTheFilesPinRumblestripNameTheOwnerAndTurnThePluginOn(t *testing.T) {
 	for path, content := range got {
 		if strings.Contains(strings.ToLower(content), "dependabot") {
 			t.Errorf("%s still names Dependabot, which Renovate replaces:\n%s", path, content)
+		}
+	}
+}
+
+// WHY: the plugin's hooks, rules and skills are Rumblestrip's at the
+// version the workflows pin: the settings name its marketplace at the
+// pinned commit, and the agent's commits name the release, which Renovate
+// moves the pin by. Auto-update stays on: it moves the installed plugin
+// when the pin moves, and a marketplace at a commit never past it.
+func TestTheSettingsPinThePluginWhereTheWorkflowsPinRumblestrip(t *testing.T) {
+	settings := files(t)[initrepo.SettingsFile]
+	if got, err := initrepo.PluginPin([]byte(settings)); err != nil || got != (initrepo.Version{Tag: "v0.2.0", Commit: commit}) {
+		t.Errorf("PluginPin = %+v, %v", got, err)
+	}
+	var s struct {
+		Marketplaces map[string]struct {
+			AutoUpdate bool `json:"autoUpdate"`
+		} `json:"extraKnownMarketplaces"`
+	}
+	if err := json.Unmarshal([]byte(settings), &s); err != nil || len(s.Marketplaces) != 1 || !s.Marketplaces["rumblestrip-go"].AutoUpdate {
+		t.Errorf("settings.json's marketplaces: %+v, %v", s, err)
+	}
+}
+
+// WHY: the files gate and doctor say what holds the plugin away from the
+// workflows' pin, and what to run: init moves a pin, and writes settings
+// that name no Rumblestrip marketplace again once deleted.
+func TestPluginWhySaysWhyTheSettingsPinThePluginElsewhere(t *testing.T) {
+	settings := files(t)[initrepo.SettingsFile]
+	older := ""
+	for _, f := range versionFiles(t, "v0.1.0", strings.Repeat("ab", 20)) {
+		if f.Path == initrepo.SettingsFile {
+			older = string(f.Content)
+		}
+	}
+	for name, c := range map[string]struct{ settings, says string }{
+		"init's":                    {settings, ""},
+		"an older release":          {older, "it pins the plugin at v0.1.0 (abababa), and the workflows Rumblestrip at v0.2.0 (0123456): run rumblestrip init, which moves it to theirs"},
+		"an older init's, no ref":   {strings.Replace(settings, `, "ref": "`+commit+`"`, "", 1), "names no commit for the plugin's marketplace (its ref), or no release in the agent's commits (Built-with: Rumblestrip <tag> <url>): run rumblestrip init, which pins it"},
+		"no release in the trailer": {strings.Replace(settings, "Rumblestrip v0.2.0 <", "Rumblestrip <", 1), "no release in the agent's commits"},
+		"a branch for a ref":        {strings.Replace(settings, commit, "main", 1), "names no commit for the plugin's marketplace"},
+		"another repository":        {strings.Replace(settings, "McReaper/rumblestrip-go\", \"ref", "octo/plugins\", \"ref", 1), `names no marketplace "rumblestrip-go" from McReaper/rumblestrip-go on GitHub, which the plugin comes from: run rumblestrip init, which pins it as the workflows`},
+		"not JSON":                  {"{", "it isn't Claude Code's settings, as JSON (unexpected end of JSON input): delete it and run rumblestrip init, which writes it"},
+		"the source laid out otherwise": {strings.Replace(settings, `{ "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "`+commit+`" }`, `{ "source": "github", "repo": "McReaper/rumblestrip-go",
+        "ref": "`+commit+`" }`, 1), "its marketplace entry isn't laid out as init writes it, so Renovate can't move the pin: run rumblestrip init, which writes it again"},
+		"the attribution first": {attributionFirst(t, settings), "Renovate can't read the pin, which it reads only with the marketplaces before the attribution"},
+	} {
+		why := initrepo.PluginWhy([]byte(c.settings), initrepo.Version{Tag: "v0.2.0", Commit: commit})
+		if (why == "") != (c.says == "") || !strings.Contains(why, c.says) {
+			t.Errorf("%s: %q, want %q", name, why, c.says)
 		}
 	}
 }
@@ -144,11 +195,16 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 
 var callers = []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}
 
-// WHY: a caller on another pin than the others fails the files gate.
-// Callers that differ by an older release's pin alone hold nothing of the
-// owner's, so init moves them all and writes a missing one. An edit in
-// one, a pin it can't order, or one no older than its own leaves them all
-// as they are, a missing one unwritten, and says which and why.
+// WHY: the files that pin Rumblestrip: the callers, and the settings,
+// which pin its plugin.
+var pinned = []string{callers[0], callers[1], callers[2], initrepo.SettingsFile}
+
+// WHY: a caller on another pin than the others fails the files gate, as
+// do settings that pin the plugin elsewhere. Callers that differ by an
+// older release's pin alone hold nothing of the owner's, so init moves
+// them all, and the settings' pin, and writes a missing one. An edit in a
+// caller, a pin it can't order, or one no older than its own leaves them
+// all as they are, a missing one unwritten, and says which and why.
 func TestWriteMovesTheCallersForwardAllOrNone(t *testing.T) {
 	for _, c := range []struct {
 		name, tag string
@@ -159,44 +215,169 @@ func TestWriteMovesTheCallersForwardAllOrNone(t *testing.T) {
 		{"an older release, a caller missing", "v0.1.0", gone(callers[2]), ""},
 		{"older releases, mixed", "v0.1.0", pinnedAt(callers[1], "v0.1.5"), ""},
 		{"an older pre-release", "v0.2.0-rc.1", nil, ""},
+		{"an older release, the settings missing", "v0.1.0", gone(initrepo.SettingsFile), ""},
+		{"older releases, the settings' the oldest", "v0.1.0", pinnedAt(initrepo.SettingsFile, "v0.0.9"), ""},
 		{"rumblestrip.yml edited, a caller missing", "v0.1.0", both(edited(callers[0]), gone(callers[2])), "rumblestrip.yml differs from what init writes beyond its pin"},
 		{"the approval's caller edited", "v0.1.0", edited(callers[1]), "rumblestrip-approval.yml differs from what init writes beyond its pin"},
 		{"older and newer, mixed", "v0.1.0", pinnedAt(callers[1], "v0.3.0"), "pins v0.3.0, no older than this init's v0.2.0"},
 		{"a newer pre-release", "v0.3.0-rc.1", nil, "no older than this init's v0.2.0"},
+		{"the settings at a newer release", "v0.1.0", pinnedAt(initrepo.SettingsFile, "v0.3.0"), ".claude/settings.json pins v0.3.0, newer than this init's v0.2.0"},
+		{"the callers at a newer release, the settings missing", "v0.3.0", gone(initrepo.SettingsFile), "no older than this init's v0.2.0"},
 		{"a commit no release names", "abababababab", nil, "pins a commit no release names"},
 		{"a pin with no comment", "v0.1.0", uncommented, "pins a commit no release names"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			dir := writtenAt(t, c.tag, c.change)
-			before := callersIn(t, dir)
+			before := pinnedIn(t, dir)
 			got, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
 			if err != nil || !strings.Contains(got.HeldBy, c.says) || (c.says == "") != (got.HeldBy == "") {
 				t.Fatalf("held by %q, %v, want %q", got.HeldBy, err, c.says)
 			}
-			// WHY: moved, every caller is what init writes; held, each is
-			// as it was, a missing one still missing.
+			// WHY: moved, every caller and the settings are what init
+			// writes; held, each is as it was, a missing one still missing.
 			want := before
 			if c.says == "" {
 				want = files(t)
 			}
-			checkCallers(t, callersIn(t, dir), want)
+			checkPinned(t, pinnedIn(t, dir), want)
 		})
 	}
 }
 
-func checkCallers(t *testing.T, got, want map[string]string) {
+// WHY: the settings are the owner's too: init puts Rumblestrip's pin in
+// them alone, keeping the owner's lines. It writes the marketplace entry
+// whole, whatever its keys' order or repository, adds it where it's gone,
+// and moves the release in the trailer, or adds the trailer back. Settings
+// that aren't JSON it keeps as they are, for the files gate to say so.
+func TestWriteMovesThePluginsPinAloneInTheOwnersSettings(t *testing.T) {
+	const oldRef = `{ "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "abababababababababababababababababababab" }`
+	cut := func(from, to string) func(string) string {
+		return func(s string) string { return strings.Replace(s, from, to, 1) }
+	}
+	same := func(s string) string { return s }
+	written := files(t)[initrepo.SettingsFile]
+	for _, c := range []struct {
+		name       string
+		edit, want func(string) string
+	}{
+		{"a deny rule of the owner's", cut(`"deny": [`, `"deny": ["Bash(rm -rf *)",`), cut(`"deny": [`, `"deny": ["Bash(rm -rf *)",`)},
+		{"an older init's, which pinned nothing", func(s string) string {
+			return cut(`, "ref": "`+strings.Repeat("ab", 20)+`"`, "")(cut("Rumblestrip v0.1.0 <", "Rumblestrip <")(s))
+		}, same},
+		{"another repository", cut("McReaper/rumblestrip-go\", \"ref", "octo/plugins\", \"ref"), same},
+		{"the source's keys reordered", cut(oldRef, `{"ref":"`+strings.Repeat("ab", 20)+`","repo":"McReaper/rumblestrip-go","source":"github"}`), same},
+		{"the source at the pin, in another order", cut(oldRef, `{"repo":"McReaper/rumblestrip-go","ref":"`+commit+`","source":"github"}`), same},
+		{"the trailer gone", cut(`\nBuilt-with: Rumblestrip v0.1.0 <https://github.com/McReaper/rumblestrip-go>`, ""), same},
+		{"the marketplace gone", cut(`"rumblestrip-go": {`, `"elsewhere": {`), nil},
+		{"compact", func(s string) string { return compact(t, s) }, nil},
+		{"not JSON", func(s string) string { return s + "}" }, nil},
+	} {
+		r, before, after := settingsMoved(t, c.edit)
+		pinned := initrepo.PluginWhy([]byte(after), initrepo.Version{Tag: "v0.2.0", Commit: commit}) == ""
+		moved := slices.Contains(r.Repinned, initrepo.SettingsFile)
+		if c.want != nil && after != c.want(written) || moved != pinned || !moved && after != before {
+			t.Errorf("%s: %+v, pinned %t, settings\n%s", c.name, r, pinned, after)
+		}
+	}
+}
+
+// WHY: the settings with their attribution moved before the marketplaces.
+func attributionFirst(t *testing.T, settings string) string {
 	t.Helper()
-	for _, p := range callers {
+	start, end := strings.Index(settings, `  "attribution": {`), strings.Index(settings, `  "permissions"`)
+	if start < 0 || end < start {
+		t.Fatalf("no attribution in\n%s", settings)
+	}
+	attribution := settings[start:end]
+	rest := settings[:start] + settings[end:]
+	return strings.Replace(rest, `  "extraKnownMarketplaces"`, attribution+`  "extraKnownMarketplaces"`, 1)
+}
+
+func compact(t *testing.T, s string) string {
+	t.Helper()
+	var b bytes.Buffer
+	if err := json.Compact(&b, []byte(s)); err != nil {
+		t.Fatal(err)
+	}
+	return b.String()
+}
+
+// WHY: an app's renovate.json from an older init lacks the manager that
+// moves the settings' pin: init adds it, enabled and grouped with the
+// workflows' pins, and keeps the owner's own rules. An older manager of the
+// settings it replaces. A config that groups none of the workflows' pins
+// it keeps as it is, and says to write it again.
+func TestWriteGivesRenovateWhatMovesTheSettingsPin(t *testing.T) {
+	current := files(t)[initrepo.RenovateFile]
+	older := regexp.MustCompile(`,\n\s+"custom\.regex"`).ReplaceAllString(current, "")
+	older = older[:strings.Index(older, ",\n  \"customManagers\"")] + "\n}\n"
+	if why := initrepo.RenovateWhy([]byte(current + "}")); !strings.Contains(why, "it isn't JSON as init writes it") {
+		t.Errorf("init's renovate.json with a } more: %q", why)
+	}
+	if initrepo.RenovateWhy([]byte(current)) != "" || !strings.Contains(initrepo.RenovateWhy([]byte(older)), "run rumblestrip init, which adds what moves it") {
+		t.Fatalf("RenovateWhy: init's %q, an older init's %q", initrepo.RenovateWhy([]byte(current)), initrepo.RenovateWhy([]byte(older)))
+	}
+	for _, c := range []struct {
+		name, config, want string
+	}{
+		{"an older init's", older, current},
+		{"an owner's rule more", strings.Replace(older, `"packageRules": [`, `"packageRules": [{"matchPackageNames": ["x"], "enabled": false},`, 1), ""},
+		{"an older manager of the settings", strings.Replace(current, "[0-9a-f]{40}", "[0-9a-f]{7,40}", 1), current},
+		{"compact", compact(t, older), ""},
+		{"no group for the workflows' pins", strings.Replace(older, `"groupName": "Rumblestrip and the actions"`, `"automerge": false`, 1), "it groups no pins of the workflows"},
+	} {
+		r, after := renovateMoved(t, c.config)
+		updated := slices.Contains(r.Updated, initrepo.RenovateFile)
+		why := initrepo.RenovateWhy([]byte(after))
+		if updated != (why == "") || !updated && (after != c.config || !strings.Contains(why, c.want)) || updated && c.want != "" && after != c.want {
+			t.Errorf("%s: %+v, %q\n%s", c.name, r, why, after)
+		}
+	}
+}
+
+// WHY: renovate.json as config has it, after this init's Write.
+func renovateMoved(t *testing.T, config string) (initrepo.Report, string) {
+	t.Helper()
+	dir := writtenAt(t, "v0.1.0", func(t *testing.T, dir string) {
+		t.Helper()
+		writeIn(t, filepath.Join(dir, initrepo.RenovateFile), config)
+	})
+	r, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, string(readIn(t, dir, initrepo.RenovateFile))
+}
+
+// WHY: settings an older init wrote, then edited, before and after this
+// init's Write.
+func settingsMoved(t *testing.T, edit func(string) string) (r initrepo.Report, before, after string) {
+	t.Helper()
+	dir := writtenAt(t, "v0.1.0", func(t *testing.T, dir string) {
+		t.Helper()
+		writeIn(t, filepath.Join(dir, initrepo.SettingsFile), edit(string(readIn(t, dir, initrepo.SettingsFile))))
+	})
+	before = string(readIn(t, dir, initrepo.SettingsFile))
+	r, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, before, string(readIn(t, dir, initrepo.SettingsFile))
+}
+
+func checkPinned(t *testing.T, got, want map[string]string) {
+	t.Helper()
+	for _, p := range pinned {
 		if got[p] != want[p] {
 			t.Errorf("%s is\n%s\nwant\n%s", p, got[p], want[p])
 		}
 	}
 }
 
-func callersIn(t *testing.T, dir string) map[string]string {
+func pinnedIn(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
-	for _, p := range callers {
+	for _, p := range pinned {
 		data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			t.Fatal(err)
