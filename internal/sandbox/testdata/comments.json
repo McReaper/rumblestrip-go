@@ -1,0 +1,8 @@
+[
+  {
+    "body": "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.\n<!-- /rumblestrip status -->\n\n## For you\n\n**Also yours to approve:**\n\n- Rumblestrip moves to v0.10.0 (`.github/workflows/rumblestrip-approval.yml`, `.github/workflows/rumblestrip.yml`)\n\nApproving the pull request approves these; touch one again and it needs approving again.\n\n<sub>[Rumblestrip](https://github.com/McReaper/rumblestrip-go) v0.10.0</sub>\n",
+    "user": {
+      "login": "github-actions[bot]"
+    }
+  }
+]

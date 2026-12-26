@@ -23,9 +23,20 @@ func Commit(ctx context.Context, module, version string) (string, error) {
 	return m.Origin.Hash, err
 }
 
+// Version returns the version of module that rev names: a release's tag,
+// or the pseudo-version of a commit no release tags.
+func Version(ctx context.Context, module, rev string) (string, error) {
+	m, err := download(ctx, module, rev)
+	if err == nil && m.Version == "" {
+		err = fmt.Errorf("go mod download %s@%s: no version", module, rev)
+	}
+	return m.Version, err
+}
+
 type downloaded struct {
-	Dir    string `json:"Dir"`
-	Origin struct {
+	Version string `json:"Version"`
+	Dir     string `json:"Dir"`
+	Origin  struct {
 		Hash string `json:"Hash"`
 	} `json:"Origin"`
 }

@@ -309,6 +309,13 @@ func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
 	if m == nil {
 		return nil, errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
 	}
+	return WorkflowsAt(rumblestripYML, Version{Tag: string(m[2]), Commit: string(m[1])})
+}
+
+// WorkflowsAt returns the workflows rumblestrip init writes at v for the
+// owner and the updates bot rumblestripYML names, whatever it pins: what
+// a repository's callers become once they move to v.
+func WorkflowsAt(rumblestripYML []byte, v Version) ([]File, error) {
 	owner := ownerLine.FindSubmatch(rumblestripYML)
 	if owner == nil {
 		return nil, errors.New("rumblestrip.yml names no owner (owner: <login>, under with:)")
@@ -317,7 +324,7 @@ func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: delete it and run rumblestrip init, which writes it", err)
 	}
-	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
+	return renderAll(Options{Version: v, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
 }
 
 // UpdatesBot returns the login of the bot rumblestripYML, a repository's
