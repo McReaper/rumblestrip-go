@@ -7,10 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
+	"golang.org/x/mod/modfile"
 )
 
 // Line is one added line: its number in the new file and its text.
@@ -26,10 +28,12 @@ type File struct {
 	Gone    []string // the removed lines' text
 }
 
-// Diff is a change: every file it touches, and the commit it starts from.
+// Diff is a change: every file it touches, the commit it starts from, and
+// the Go module it changes.
 type Diff struct {
-	Files []File
-	Base  string // base's merge base with HEAD, set by Read
+	Files  []File
+	Base   string // base's merge base with HEAD, set by Read
+	Module string // the path the go.mod at the root names, set by Read
 }
 
 // AddedLines returns the numbers of the lines d adds to each file keep
@@ -77,7 +81,26 @@ func Read(ctx context.Context, dir, base string) (Diff, error) {
 	}
 	d.Files = append(d.Files, untracked...)
 	d.Base = strings.TrimSpace(mb)
-	return d, nil
+	d.Module, err = modulePath(dir)
+	return d, err
+}
+
+// WHY: a directory with no go.mod names no module, nor does a go.mod
+// without a module line: the other gates say what is wrong with them.
+func modulePath(dir string) (p string, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	data, err := root.ReadFile("go.mod")
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("read go.mod: %w", err)
+	}
+	return modfile.ModulePath(data), nil
 }
 
 func readTracked(ctx context.Context, dir, from string) (Diff, error) {

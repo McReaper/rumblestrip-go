@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/google/go-cmp/cmp"
 )
 
 func TestThePlatformIsNoModule(t *testing.T) {
@@ -48,4 +49,52 @@ func hasRule(fs []guard.Finding, rule string) bool {
 		}
 	}
 	return false
+}
+
+func added(p string, n int) guard.File {
+	f := guard.File{Path: p, Status: 'A'}
+	for i := range n {
+		f.Added = append(f.Added, guard.Line{N: i + 1, Text: "// x"})
+	}
+	return f
+}
+
+// WHY: Rumblestrip itself is laid out by command, not by module, and its
+// cases and template are apps it judges: a change adding a case to a
+// command was held as two modules, and the case's code counted as its own.
+func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
+	d := guard.Diff{Module: "github.com/McReaper/rumblestrip-go", Files: []guard.File{
+		added("internal/guard/size.go", 200),
+		added("internal/check/check.go", 200),
+		added("proof/cases/guard-size/internal/notes/internal/big/big.go", 405),
+		added("template/internal/notes/notes.go", 10),
+	}}
+	if fs := guard.Check(d); len(fs) != 0 {
+		t.Errorf("Rumblestrip's 400 lines, its case and its template: %v", rules(fs))
+	}
+	d.Files = append(d.Files, added("cmd/rumblestrip/main.go", 1))
+	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Check(d))); diff != "" {
+		t.Errorf("Rumblestrip's 401 lines (-want +got):\n%s", diff)
+	}
+	d.Module = "example.com/app"
+	if diff := cmp.Diff([]string{"size-lines", "size-modules"}, rules(guard.Check(d))); diff != "" {
+		t.Errorf("the same change in an app (-want +got):\n%s", diff)
+	}
+}
+
+// WHY: the owner reads the spec, not the code (ADR 9), so the size is the
+// agent's to fix, approved or not. Only CI knows a pull request's own
+// base: locally, a branch holds the branches below it in its stack.
+func TestTheSizeBlocksAPullRequestApprovedOrNotAndWaitsForCI(t *testing.T) {
+	all := guard.Check(guard.Diff{Files: []guard.File{added("internal/notes/notes.go", 401)}})
+	covered, err := guard.Covered(t.Context(), all, guard.Approval{Dir: ".", Head: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := guard.Blocking(all, false, nil); len(got) != 0 {
+		t.Errorf("locally: %v blocks", rules(got))
+	}
+	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Blocking(all, true, covered))); diff != "" {
+		t.Errorf("in CI, approved (-want +got):\n%s", diff)
+	}
 }

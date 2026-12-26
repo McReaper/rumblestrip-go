@@ -130,6 +130,28 @@ func systemsChange(t *testing.T) string {
 	return dir
 }
 
+// WHY: the owner reads the spec, not the code (ADR 9), so their approval
+// of a change over the size read nothing: the agent splits it into a
+// stack. Only CI knows a pull request's own base: locally, a branch holds
+// the branches below it in its stack, so its commits and its check go on.
+func TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack(t *testing.T) {
+	big := changeOf(t, caseNamed(t, "guard-size"))
+	if out, code := guardRun(t, big, "--ci", "--approved"); code != 1 || !strings.Contains(out, "Blocking: fix these") {
+		t.Errorf("the merge check, approved: exit %d\n%s", code, out)
+	}
+	out, code := runRumblestrip(t, big, "check", "--only", "guard", "--base", "base", "--pull-request")
+	if code != 1 || !strings.Contains(out, "FAIL guard\n") || !strings.Contains(out, ":0: size-lines: T3: this change touches 408 production lines, the limit is 400: split it") {
+		t.Errorf("a pull request: exit %d\n%s", code, out)
+	}
+	if out, code := runRumblestrip(t, big, "check", "--only", "guard", "--base", "base"); code != 0 || !strings.Contains(out, "ok   guard\n") {
+		t.Errorf("a branch, locally: exit %d\n%s", code, out)
+	}
+	gitIn(t, big, "update-ref", "refs/remotes/origin/main", "base")
+	if out, code := hookRun(t, bash(t, big, "git commit --allow-empty -m more"), "pre-tool"); code != 0 {
+		t.Errorf("a commit on the branch: exit %d\n%s", code, out)
+	}
+}
+
 // WHY: the owner reads a pull request that changes the spec, so code
 // beside it would merge unread. Only CI knows a pull request's own base:
 // locally, a build branch holds the spec branch below it in its stack, so

@@ -11,7 +11,7 @@ You decide what the app does. The agent decides how, and Rumblestrip checks it. 
 | ⏳ The checks are running | Rumblestrip is checking the change | wait |
 | ✅ Every check passes. **Waiting for you** | Something below is yours to approve | read it, approve |
 | ✅ Every check passes. Rumblestrip merges it now | Nothing is yours | nothing |
-| ✅ Every check passes. It merges once the pull request below it in the stack has | A build waiting for its spec | nothing |
+| ✅ Every check passes. It merges once the pull request below it in the stack has | A build waiting for its spec, or the next part of a big change | nothing |
 | ❌ 2 checks fail: Tests, Spec | The agent's code is wrong | nothing: the agent fixes it |
 | ✅ Merged into `main` as 051208a | Done | nothing |
 | ❌ GitHub refused the merge: … | A rule GitHub enforces said no | read the reason |
@@ -35,8 +35,7 @@ Besides the spec, these are yours:
 - a change that gives the app a new power over the outside world, like reaching the network: the comment says which part gains it;
 - the agent's instructions and the CI: `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`, `.rumblestrip/`, `renovate.json`, any `.gitattributes`, the ADRs;
 - a doc the agent would stop rereading. The Docs check makes it reread each doc once a quarter of the code has changed;
-- an incompatible change to a library's API (`pkg/`);
-- a change of more than 400 lines of code.
+- an incompatible change to a library's API (`pkg/`).
 
 Everything else, the tests included, the checks judge.
 
