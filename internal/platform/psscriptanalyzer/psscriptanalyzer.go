@@ -3,9 +3,9 @@ package psscriptanalyzer
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os/exec"
-	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -17,10 +17,10 @@ const Version = "1.25.0"
 
 // Finding is one rule a script breaks.
 type Finding struct {
-	File    string
-	Line    int
-	Rule    string
-	Message string
+	File    string `json:"file"`
+	Line    int    `json:"line"`
+	Rule    string `json:"rule"`
+	Message string `json:"message"`
 }
 
 // Analyze runs PSScriptAnalyzer on files, paths relative to dir, at
@@ -42,31 +42,41 @@ func Analyze(ctx context.Context, dir string, files []string) ([]Finding, error)
 }
 
 // WHY: the paths come from git and go into single-quoted PowerShell
-// strings, where only a quote needs escaping, doubled; the tab between
-// fields needs double quotes, where PowerShell reads `t.
+// strings, where only a quote needs escaping, doubled. pwsh prints its
+// warnings on stdout too, so the findings come as JSON, on a line of their
+// own after a marker: no finding can be lost in another line's text.
 func script(files []string) string {
 	quoted := make([]string, 0, len(files))
 	for _, f := range files {
 		quoted = append(quoted, "'"+strings.ReplaceAll(f, "'", "''")+"'")
 	}
 	return "$ErrorActionPreference = 'Stop'; Import-Module PSScriptAnalyzer -RequiredVersion " + Version + "; " +
-		"foreach ($f in @(" + strings.Join(quoted, ",") + ")) { " +
+		"$found = @(foreach ($f in @(" + strings.Join(quoted, ",") + ")) { " +
 		"Invoke-ScriptAnalyzer -Path $f -Severity Warning,Error | ForEach-Object { " +
-		"\"{0}`t{1}`t{2}`t{3}\" -f $f, $_.Line, $_.RuleName, ($_.Message -replace '\\s+', ' ') } }"
+		"[pscustomobject]@{ file = $f; line = $_.Line; rule = $_.RuleName; message = $_.Message } } }); " +
+		"'" + marker + "' + (ConvertTo-Json -InputObject $found -Compress)"
 }
 
+const marker = "rumblestrip-findings: "
+
+// WHY: a finding is one line of the gate's report, so its message's
+// whitespace, a line break say, becomes one space.
 func parse(out string) ([]Finding, error) {
-	var fs []Finding
+	var lines []string
 	for line := range strings.Lines(out) {
-		fields := strings.SplitN(strings.TrimRight(line, "\r\n"), "\t", 4)
-		if len(fields) != 4 {
-			continue
+		if found, ok := strings.CutPrefix(strings.TrimRight(line, "\r\n"), marker); ok {
+			lines = append(lines, found)
 		}
-		n, err := strconv.Atoi(fields[1])
-		if err != nil {
-			return nil, fmt.Errorf("PSScriptAnalyzer: line %q: %w", line, err)
-		}
-		fs = append(fs, Finding{File: fields[0], Line: n, Rule: fields[2], Message: fields[3]})
+	}
+	if len(lines) != 1 {
+		return nil, fmt.Errorf("PSScriptAnalyzer: %d lines of findings, not 1: %s", len(lines), strings.TrimSpace(out))
+	}
+	var fs []Finding
+	if err := json.Unmarshal([]byte(lines[0]), &fs); err != nil {
+		return nil, fmt.Errorf("PSScriptAnalyzer: read its findings: %w", err)
+	}
+	for i := range fs {
+		fs[i].Message = strings.Join(strings.Fields(fs[i].Message), " ")
 	}
 	return fs, nil
 }

@@ -17,7 +17,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -25,6 +24,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"time"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/web"
 )
 
 // ErrNoKey is returned when the key file holds no PEM block.
@@ -203,48 +204,39 @@ type call struct {
 	body   any
 }
 
-func (k call) request(ctx context.Context, base string) (*http.Request, error) {
+func (k call) request(base string) (web.Request, error) {
+	r := web.Request{Method: k.method, URL: base + k.path, Header: http.Header{
+		"Accept":               {"application/vnd.github+json"},
+		"X-Github-Api-Version": {"2022-11-28"},
+	}}
+	if k.bearer != "" {
+		r.Header.Set("Authorization", "Bearer "+k.bearer)
+	}
 	if k.body == nil {
-		return http.NewRequestWithContext(ctx, k.method, base+k.path, http.NoBody)
+		return r, nil
 	}
 	data, err := json.Marshal(k.body)
 	if err != nil {
-		return nil, fmt.Errorf("encode: %w", err)
+		return r, fmt.Errorf("encode: %w", err)
 	}
-	req, err := http.NewRequestWithContext(ctx, k.method, base+k.path, bytes.NewReader(data))
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	return req, nil
+	r.Header.Set("Content-Type", "application/json")
+	r.Body = data
+	return r, nil
 }
 
 func (c Client) do(ctx context.Context, k call, out any) error {
-	req, err := k.request(ctx, c.BaseURL)
+	req, err := k.request(c.BaseURL)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", k.method, k.path, err)
 	}
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-	if k.bearer != "" {
-		req.Header.Set("Authorization", "Bearer "+k.bearer)
-	}
-	resp, err := c.HTTP.Do(req)
+	a, err := web.Do(ctx, c.HTTP, req)
 	if err != nil {
 		return fmt.Errorf("%s %s: %w", k.method, k.path, err)
 	}
-	// WHY: Do answers whenever err is nil, but Nil safety can't see it.
-	if resp == nil {
-		return fmt.Errorf("%s %s: no answer", k.method, k.path)
+	if a.Status/100 != 2 {
+		return fmt.Errorf("%s %s: %d %s: %s", k.method, k.path, a.Status, http.StatusText(a.Status), bytes.TrimSpace(a.Body))
 	}
-	body, rerr := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err := errors.Join(rerr, resp.Body.Close()); err != nil {
-		return fmt.Errorf("%s %s: %w", k.method, k.path, err)
-	}
-	if resp.StatusCode/100 != 2 {
-		return fmt.Errorf("%s %s: %s: %s", k.method, k.path, resp.Status, bytes.TrimSpace(body))
-	}
-	if err := json.Unmarshal(body, out); err != nil {
+	if err := json.Unmarshal(a.Body, out); err != nil {
 		return fmt.Errorf("%s %s: decode: %w", k.method, k.path, err)
 	}
 	return nil
