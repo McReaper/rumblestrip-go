@@ -5,15 +5,18 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"time"
 )
 
 // Event is one line of go test -json: an action on a package, or on one of
-// its tests, and the output that came with it.
+// its tests, the output that came with it, and, once it ended, how many
+// seconds it ran.
 type Event struct {
-	Action  string `json:"Action"`
-	Package string `json:"Package"`
-	Test    string `json:"Test"`
-	Output  string `json:"Output"`
+	Action  string  `json:"Action"`
+	Package string  `json:"Package"`
+	Test    string  `json:"Test"`
+	Output  string  `json:"Output"`
+	Elapsed float64 `json:"Elapsed"`
 }
 
 // Events decodes stream, skipping any line that isn't an event.
@@ -31,4 +34,15 @@ func Events(stream []byte) []Event {
 		}
 	}
 	return out
+}
+
+// Slowest returns how long the slowest package's tests ran.
+func Slowest(events []Event) time.Duration {
+	var slowest float64
+	for _, e := range events {
+		if e.Test == "" {
+			slowest = max(slowest, e.Elapsed)
+		}
+	}
+	return time.Duration(slowest * float64(time.Second))
 }

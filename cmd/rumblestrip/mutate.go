@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"runtime"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
@@ -99,6 +100,9 @@ func mutateReport(r mutate.Report, o mutateOptions) string {
 		killed, len(r.Mutants), o.base, 100*r.Score, 100*o.min)
 	if r.ErrorReturns > 0 {
 		fmt.Fprintf(&b, "rumblestrip mutate: %d more only drop an error's return, not counted: the compiler and errcheck refuse a dropped error\n", r.ErrorReturns)
+	}
+	for _, p := range r.Excluded {
+		fmt.Fprintf(&b, "rumblestrip mutate: %s not mutated: none of its Go files builds on %s\n", p, runtime.GOOS)
 	}
 	return b.String()
 }
