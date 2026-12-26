@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a case or a test under `proof/`. A case is a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -82,7 +82,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
   - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
 - **Nothing reaches past the type system.**
-  - depguard denies `unsafe` and `plugin` everywhere, and `reflect` in the domain.
+  - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
@@ -198,7 +198,7 @@ Proof: `m3-consistency`.
 ## M4: one home per rule (partial)
 
 - dupl catches copies of 35 tokens or more inside a package, in production code.
-- `rumblestrip sweep` refuses a domain rule copied outside the domain, running dupl's engine across packages. Slices may share code.
+- `rumblestrip sweep` refuses a domain rule copied outside the domain. Slices may share code.
 - Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/windows` and `x/sys/unix`.
 
 Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left to review: a rule rewritten another way.
@@ -247,8 +247,8 @@ Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`,
 
 ## M10: testability (blocking)
 
-- depguard's `pure-domain` rule keeps these out of the domain: `os`, `net`, `os/exec`, `database/sql`, `log/slog`, `reflect` and randomness.
-- forbidigo refuses `time.Now` and `os.Getenv` in the domain.
+- depguard (`pure`) keeps the standard library's doors out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `syscall`, `database/sql`, `log/slog`, `reflect` and randomness. capslock holds an outside module's for approval.
+- forbidigo refuses `time.Now`, `time.Sleep` and `os.Getenv` there.
 - gochecknoglobals and gochecknoinits.
 - *Guided:* the template reads its configuration once, at startup.
 
@@ -266,8 +266,9 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
 
 ## E1, E2, E7: boundaries and structure (blocking)
 
-- go-arch-lint, a gate of `rumblestrip check`, holds the layout:
+- go-arch-lint holds the layout:
   - the domain imports the standard library and `pkg/` only;
+  - `pkg/` imports only `pkg/` from the app;
   - a slice imports no other slice and no infra;
   - the platform imports no module;
   - every package sits in the layout.

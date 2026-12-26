@@ -38,6 +38,9 @@ func importRule(i goarchlint.Import) string {
 	case i.Component == "domain":
 		return fmt.Sprintf("domain-import: E1: the domain imports %s: it may import the standard library and the module's pkg/ only, "+
 			"so its rules run without any framework or I/O", i.Path)
+	case i.Component == "library":
+		return fmt.Sprintf("library-import: E1: a library imports %s: pkg/ may import the standard library, outside modules "+
+			"and pkg/ only, so the domain that uses it reaches nothing else of the app", i.Path)
 	case i.Component == "platform":
 		return fmt.Sprintf("platform-import: E1: the platform imports module %s: shared code knows no module, "+
 			"or it couples every module to that one", i.Path)
