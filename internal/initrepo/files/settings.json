@@ -24,7 +24,8 @@
       "Bash(gh pr merge *)",
       "Bash(gh stack merge *)",
       "Bash(gh api * rulesets *)",
-      "Edit(./.rumblestrip/**)",
+      "Edit(./.rumblestrip/app.json)",
+      "Edit(./.rumblestrip/reread.jsonl)",
       "Edit(./.github/**)",
       "Edit(./.claude/**)"
     ]

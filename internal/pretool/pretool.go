@@ -1,9 +1,10 @@
 // Package pretool refuses the agent's gestures that reach past Rumblestrip's
 // judgement: merging, pushing to the default branch, a force push that
 // could rewrite it, a commit that skips its hooks, a change to the rules,
-// and an edit of what runs or configures the checks. Claude Code asks it
-// before each command and edit (rumblestrip hook pre-tool); the platform still
-// refuses what slips past, this only says so before the agent tries.
+// and an edit of what runs or configures the checks, but the gates file.
+// Claude Code asks it before each command and edit (rumblestrip hook
+// pre-tool); the platform still refuses what slips past, this only says so
+// before the agent tries.
 package pretool
 
 import (
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 )
 
@@ -107,6 +109,9 @@ func push(args []string) Refusal {
 // WHY: what runs the checks and configures the agent is the owner's: CI,
 // Rumblestrip's settings, the agent's settings. A change to AGENTS.md or an ADR
 // goes through a pull request the owner approves, so those stay editable.
+// So does the gates file, which the owner asks the agent to change: the
+// guard holds the change for them, and CI reads the base's copy, so it
+// takes effect once merged.
 func edit(dir, file string) Refusal {
 	rel := filepath.ToSlash(file)
 	if filepath.IsAbs(file) && dir != "" {
@@ -115,6 +120,9 @@ func edit(dir, file string) Refusal {
 			return ""
 		}
 		rel = r
+	}
+	if rel == guard.GatesFile {
+		return ""
 	}
 	for _, p := range []string{".github/", ".rumblestrip/", ".claude/"} {
 		if strings.HasPrefix(rel, p) {

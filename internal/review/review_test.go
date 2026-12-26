@@ -1,10 +1,13 @@
 package review_test
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 )
@@ -93,5 +96,39 @@ func TestTheSheetMentionsNoOne(t *testing.T) {
 	outside := regexp.MustCompile("`[^`]*`").ReplaceAllString(got, "")
 	if strings.Contains(outside, "@") {
 		t.Errorf("the sheet has an @ outside code:\n%s", got)
+	}
+}
+
+func gitIn(t *testing.T, dir string, args ...string) {
+	t.Helper()
+	if _, err := git.Run(t.Context(), dir, append([]string{"-c", "user.name=test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"}, args...)...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// WHY: the owner asks the agent to turn a check off, and approves the
+// pull request from its sheet: it says which check and the reason the file
+// gives, and the pull request waits for them.
+func TestTheSheetSaysWhichCheckTheChangeTurnsOffAndWhy(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "base")
+	gitIn(t, dir, "branch", "base")
+	if err := os.MkdirAll(filepath.Join(dir, ".rumblestrip"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	gates := "{\n  \"off\": {\n    \"go-arch-lint\": \"The app keeps an older layout.\"\n  }\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, ".rumblestrip", "gates.json"), []byte(gates), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "chore: turn go-arch-lint off")
+	s, err := review.Build(t.Context(), dir, "base")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "- the go-arch-lint check turns off, because \"The app keeps an older layout.\" (`.rumblestrip/gates.json:3`)\n"
+	if got := s.Markdown(""); s.State != review.Waiting || !s.Labels()["human-review"] || !strings.Contains(got, want) {
+		t.Errorf("state %s, the sheet lacks %q:\n%s", s.State, want, got)
 	}
 }

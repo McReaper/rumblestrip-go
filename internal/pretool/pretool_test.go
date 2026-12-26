@@ -86,12 +86,20 @@ func TestOnlyRumblestripSetupRunsBeforeSetup(t *testing.T) {
 	}
 }
 
-func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *testing.T) {
+// WHY: the owner asks the agent to turn a gate off or back on, and the
+// guard holds the change to the gates file for them: that file alone, of
+// the harness, the agent writes.
+func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeItsInstructionsOrTheGates(t *testing.T) {
 	dir := t.TempDir()
 	for file, refused := range map[string]bool{
 		".github/workflows/rumblestrip.yml": true,
+		".github/gates.json":                true,
 		".claude/settings.json":             true,
 		".rumblestrip/sync":                 true,
+		".rumblestrip/app.json":             true,
+		".rumblestrip/reread.jsonl":         true,
+		".rumblestrip/gates.json.bak":       true,
+		".rumblestrip/gates.json":           false,
 		"AGENTS.md":                         false,
 		"internal/notes/notes.go":           false,
 		"features/notes.feature":            false,

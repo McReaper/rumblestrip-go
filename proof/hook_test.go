@@ -62,3 +62,25 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		t.Errorf("a commit with a staged token: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: the owner asks the agent to turn a gate off or on. Of what runs or
+// configures the checks, the hook lets it edit the gates file alone, which
+// the guard then holds for the owner.
+func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.T) {
+	dir := t.TempDir()
+	for file, code := range map[string]int{
+		".rumblestrip/gates.json":           0,
+		".rumblestrip/reread.jsonl":         2,
+		".rumblestrip/app.json":             2,
+		".github/workflows/rumblestrip.yml": 2,
+		".claude/settings.json":             2,
+	} {
+		data, err := json.Marshal(map[string]any{"tool_name": "Write", "cwd": dir, "tool_input": map[string]string{"file_path": filepath.Join(dir, filepath.FromSlash(file))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, got := hookRun(t, string(data), "pre-tool"); got != code || code == 2 && !strings.Contains(out, "the owner's to change") {
+			t.Errorf("an edit of %s: exit %d, want %d\n%s", file, got, code, out)
+		}
+	}
+}

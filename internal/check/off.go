@@ -9,12 +9,14 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
 // OffFile is where a repository's owner turns gates off, each with why:
 // {"off": {"<gate id>": "<why>"}}. It sits in .rumblestrip/, part of the
 // harness, so a change to it waits for the owner's approval.
-const OffFile = ".rumblestrip/gates.json"
+const OffFile = guard.GatesFile
 
 type offFile struct {
 	Off map[string]string `json:"off"`

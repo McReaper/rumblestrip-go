@@ -37,14 +37,14 @@ func Check(d Diff) []Finding {
 
 // Run reads the change from base to the working tree of the git repository
 // at dir and returns it with every rule it breaks: Check's, and what it does
-// to the spec, its steps, the libraries' API and the program's powers over
-// the world, which need the repository to read.
+// to the gates the owner turned off, the spec, its steps, the libraries' API
+// and the program's powers over the world, which need the repository to read.
 func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	out, err := checkTree(dir, d)
+	out, err := checkTree(ctx, dir, d)
 	if err != nil {
 		return Diff{}, nil, err
 	}
