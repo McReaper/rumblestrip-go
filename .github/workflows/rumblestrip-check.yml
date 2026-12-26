@@ -199,12 +199,13 @@ jobs:
       - name: Which commits has the owner approved?
         # Those the owner approved since they last requested changes, as
         # rumblestrip approved reads them: another member's approval counts
-        # for nothing. Each one's tree goes to rumblestrip review, from the
-        # API, so a commit a rebase left behind still counts: a protected
-        # file whose content is the one approved stays approved. A tree
-        # GitHub no longer gives approves nothing. The commit is fetched too,
-        # if the checkout lacks it: a power or a library's break is read
-        # again there once the code moves.
+        # for nothing. It writes each one's tree, from the API, for
+        # rumblestrip review, so a commit a rebase left behind still counts:
+        # a protected file whose content is the one approved stays
+        # approved. A tree GitHub no longer gives approves nothing; any
+        # other failure stops the job. The commit is fetched too, if the
+        # checkout lacks it: a power or a library's break is read again
+        # there once the code moves.
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
@@ -215,15 +216,10 @@ jobs:
         shell: bash
         run: |
           set -eu
-          mkdir -p "$RUNNER_TEMP/approved-trees"
-          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER")
+          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER" --trees "$RUNNER_TEMP/approved-trees")
           head=false
           for sha in $commits; do
             if [ "$sha" = "$HEAD" ]; then head=true; fi
-            tree="$RUNNER_TEMP/approved-trees/$sha"
-            gh api "repos/$REPO/git/trees/$sha?recursive=1" \
-              --jq '.tree[] | select(.type == "blob") | "\(.sha) \(.path)"' > "$tree" ||
-              { rm -f "$tree"; echo "::notice::GitHub gives no tree of approved commit $sha: what it approved holds no longer"; }
             git cat-file -e "$sha^{commit}" 2> /dev/null ||
               git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
               echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"

@@ -7,7 +7,7 @@
 //	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
 //	rumblestrip spec [--base origin/main] [--json]
 //	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
-//	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login>
+//	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--trees dir]
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
 //	rumblestrip secrets
 //	rumblestrip version
