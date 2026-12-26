@@ -1,0 +1,73 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "The app's updates, the Go modules' and the workflows' pins, each a week after its release, a vulnerability fix at once and alone, a major alone. A module under testdata/ pins what its test needs, so it stays out. Rumblestrip merges the Go modules once their checks pass, and Go's toolchain once the owner approved it. Rumblestrip's pin and the actions' come in one pull request, which the owner merges.",
+  "enabledManagers": [
+    "gomod",
+    "github-actions"
+  ],
+  "ignorePaths": [
+    "**/testdata/**"
+  ],
+  "minimumReleaseAge": "7 days",
+  "internalChecksFilter": "strict",
+  "osvVulnerabilityAlerts": true,
+  "postUpdateOptions": [
+    "gomodTidy",
+    "gomodUpdateImportPaths"
+  ],
+  "packageRules": [
+    {
+      "description": "The go line moves with Rumblestrip's golangci-lint, by hand.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "golang"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "Go's toolchain line takes its patches: a new minor waits for a Rumblestrip that supports it.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "toolchain"
+      ],
+      "matchUpdateTypes": [
+        "major",
+        "minor"
+      ],
+      "enabled": false
+    },
+    {
+      "description": "The Go modules: one pull request.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest"
+      ],
+      "groupName": "Go modules"
+    },
+    {
+      "description": "Go's toolchain patches: a pull request of their own, since the owner approves the toolchain line, and the modules don't wait for them.",
+      "matchManagers": [
+        "gomod"
+      ],
+      "matchDepTypes": [
+        "toolchain"
+      ],
+      "groupName": "Go toolchain"
+    },
+    {
+      "description": "Rumblestrip's pin, in every caller, and the actions': a pull request of their own, which the owner merges, since a pin changes what runs with the repository's tokens.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "groupName": "Rumblestrip and the actions"
+    }
+  ]
+}

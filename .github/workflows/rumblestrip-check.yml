@@ -16,7 +16,7 @@ name: rumblestrip-check
 # hold. Check and Merge rewrite the comment's status line as it moves on.
 #
 # Rumblestrip is the commit this workflow runs at, read from the job's OIDC
-# token, so the pin Dependabot moves is the only one. Each gate runs in
+# token, so the pin Renovate moves is the only one. Each gate runs in
 # Rumblestrip's image for that commit, which carries rumblestrip and every
 # tool at the versions its tools.txt pins: a gate's job installs nothing.
 #
@@ -41,7 +41,7 @@ on:
         type: string
         default: ""
       updates-bot:
-        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the App a self-hosted Renovate runs as.
+        description: The login of a bot whose pull requests are dependency updates, besides Dependabot's and Renovate's, such as the updates App rumblestrip-renovate.yml runs Renovate as, which rumblestrip init writes. GitHub must sign its commits, as Renovate's platformCommit has it do, or its pull requests run every gate.
         required: false
         type: string
         default: ""
@@ -66,7 +66,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
-      pull-requests: read # the files the change touches
+      pull-requests: read # the files and commits the change holds
       contents: read # the gates the owner turned off
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
@@ -74,20 +74,52 @@ jobs:
       gates: ${{ steps.gates.outputs.gates }}
       off: ${{ steps.gates.outputs.off }}
     steps:
+      - name: Which rumblestrip commit is this workflow?
+        id: rumblestrip
+        env:
+          PINNED: ${{ inputs.rumblestrip-version }}
+        run: |
+          if [ -n "$PINNED" ]; then
+            echo "version=$PINNED" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
+          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
+          sha=$(printf '%s' "$payload" | base64 -d | jq -r .job_workflow_sha)
+          case $sha in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
+          esac
       - name: Is it a bot's dependency update?
-        # Dependabot's or Renovate's: no agent wrote it, so the gates that
-        # judge an agent's work, and the review sheet, stay out of it.
+        # Dependabot's, Renovate's or the caller's updates bot's, and nothing
+        # else: no agent wrote it, so the gates that judge an agent's work,
+        # and the review sheet, stay out of it. Rumblestrip decides, in its
+        # image, only on a bot's pull request: every commit must be the
+        # bot's, and every change a go.mod, a go.sum or a pin's ref, at the
+        # commit this run judges. A commit pushed onto the bot's branch runs
+        # every gate.
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           UPDATES_BOT: ${{ inputs.updates-bot }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          IMAGE: ghcr.io/mcreaper/rumblestrip:sha-${{ steps.rumblestrip.outputs.version }}
         run: |
-          update=false
+          set -eu
+          bot=false
           case $AUTHOR in
-            'dependabot[bot]' | 'renovate[bot]') update=true ;;
+            'dependabot[bot]' | 'renovate[bot]') bot=true ;;
           esac
           if [ -n "$UPDATES_BOT" ] && [ "$AUTHOR" = "$UPDATES_BOT" ]; then
-            update=true
+            bot=true
+          fi
+          update=false
+          if [ "$bot" = true ]; then
+            update=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip update --repo "$REPO" --pr "$PR" --bot "$AUTHOR" --head "$HEAD_SHA")
           fi
           echo "update=$update" >> "$GITHUB_OUTPUT"
       - name: Which gates judge this change?
@@ -153,23 +185,6 @@ jobs:
           off=$(OFF="$off" jq -c '(env.OFF | fromjson | .off // {}) as $off | map(select($off[.id] != null) | {title, why: $off[.id]})' "$RUNNER_TEMP/all.json")
           echo "gates=$gates" >> "$GITHUB_OUTPUT"
           echo "off=$off" >> "$GITHUB_OUTPUT"
-      - name: Which rumblestrip commit is this workflow?
-        id: rumblestrip
-        env:
-          PINNED: ${{ inputs.rumblestrip-version }}
-        run: |
-          if [ -n "$PINNED" ]; then
-            echo "version=$PINNED" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
-          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
-          case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
-          sha=$(printf '%s' "$payload" | base64 -d | jq -r .job_workflow_sha)
-          case $sha in
-            [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
-            *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
-          esac
 
   gate:
     # One job a gate, all at once: the checks list says which one failed.
@@ -232,6 +247,7 @@ jobs:
     name: Review sheet
     needs: version
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     container:
       image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
       options: --user root
@@ -261,7 +277,9 @@ jobs:
       - name: Which commits has a code owner approved?
         # Each approved commit's tree goes to rumblestrip review, from the API, so a
         # commit a rebase left behind still counts: a protected file whose
-        # content is the one approved stays approved.
+        # content is the one approved stays approved. The commit is fetched too,
+        # if the checkout lacks it: a power or a library's break is read again
+        # there once the code moves.
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
@@ -278,6 +296,9 @@ jobs:
             if [ "$sha" = "$HEAD" ]; then head=true; fi
             gh api "repos/$REPO/git/trees/$sha?recursive=1" \
               --jq '.tree[] | select(.type == "blob") | "\(.sha) \(.path)"' > "$RUNNER_TEMP/approved-trees/$sha"
+            git cat-file -e "$sha^{commit}" 2> /dev/null ||
+              git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
+              echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done < "$RUNNER_TEMP/approved-commits"
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status

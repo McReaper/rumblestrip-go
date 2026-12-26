@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -59,31 +60,35 @@ type step struct {
 	} `json:"site"`
 }
 
-// Own returns the capabilities each package of the module at dir, whose path
-// is module, has on its own, one each, at the first call that reaches it.
+// Program is a module to read: its directory, its path, and the systems it
+// is built for.
+type Program struct {
+	Dir, Module string
+	Systems     []string
+}
+
+// Own returns the capabilities each package of p has on its own, on any of
+// its systems, one each, at the first call that reaches it.
 //
 // WHY: capslock follows every call. A package that only calls another
 // package of the module inherits that one's powers, and a slice that stores
 // a note through the infra would seem to touch files itself. A package has
 // a power on its own when its code calls the standard library or a
-// third-party package that reaches it.
-func Own(ctx context.Context, dir, module string) ([]Capability, error) {
-	out, err := run.Command(ctx, dir, "capslock", "-packages", "./...", "-output", "json")
-	if err != nil {
-		return nil, err
-	}
-	var r report
-	if out.Code != 0 || json.Unmarshal(out.Stdout, &r) != nil {
-		abs, aerr := filepath.Abs(dir)
-		if aerr != nil {
-			abs = dir
+// third-party package that reaches it. capslock reads one system at a time,
+// and a power a Windows file brings is the program's too.
+func Own(ctx context.Context, p Program) ([]Capability, error) {
+	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p.Dir, goos) })
+	var infos []info
+	for _, r := range reads {
+		if r.err != nil {
+			return nil, r.err
 		}
-		return nil, &Unreadable{reason(string(out.Stderr), abs)}
+		infos = append(infos, r.infos...)
 	}
 	seen := map[[2]string]bool{}
 	var caps []Capability
-	for _, i := range sorted(r.CapabilityInfo) {
-		c, ok := own(module, i)
+	for _, i := range sorted(infos) {
+		c, ok := own(p.Module, i)
 		if !ok || seen[[2]string{c.Dir, c.Name}] {
 			continue
 		}
@@ -91,6 +96,27 @@ func Own(ctx context.Context, dir, module string) ([]Capability, error) {
 		caps = append(caps, c)
 	}
 	return caps, nil
+}
+
+type read struct {
+	infos []info
+	err   error
+}
+
+func analyse(ctx context.Context, dir, goos string) read {
+	out, err := run.Command(ctx, dir, "capslock", "-goos", goos, "-packages", "./...", "-output", "json")
+	if err != nil {
+		return read{err: err}
+	}
+	var r report
+	if out.Code != 0 || json.Unmarshal(out.Stdout, &r) != nil {
+		abs, aerr := filepath.Abs(dir)
+		if aerr != nil {
+			abs = dir
+		}
+		return read{err: &Unreadable{reason(string(out.Stderr), abs)}}
+	}
+	return read{infos: r.CapabilityInfo}
 }
 
 // WHY: capslock gives one example call path per function and power, in no

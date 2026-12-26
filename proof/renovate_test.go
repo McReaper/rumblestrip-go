@@ -175,3 +175,46 @@ func groups(re *regexp.Regexp, match []string) map[string]string {
 	}
 	return out
 }
+
+// WHY: an app's updates come from Renovate, as Rumblestrip's do: each a
+// week after its release, held back until then, the Go modules in one pull
+// request, and the pins, Rumblestrip's in every caller with the actions',
+// in another. None merges by Renovate or by GitHub's auto-merge:
+// Rumblestrip's Merge merges a green update of the modules, and the owner
+// merges the pins, which change the CI.
+func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
+	var config struct {
+		MinimumReleaseAge    string   `json:"minimumReleaseAge"`
+		InternalChecksFilter string   `json:"internalChecksFilter"`
+		EnabledManagers      []string `json:"enabledManagers"`
+		Automerge            bool     `json:"automerge"`
+		PlatformAutomerge    *bool    `json:"platformAutomerge"`
+		PackageRules         []struct {
+			MatchManagers []string `json:"matchManagers"`
+			MatchDepTypes []string `json:"matchDepTypes"`
+			GroupName     string   `json:"groupName"`
+			Automerge     bool     `json:"automerge"`
+		} `json:"packageRules"`
+	}
+	if err := json.Unmarshal([]byte(initFiles(t)["renovate.json"]), &config); err != nil {
+		t.Fatal(err)
+	}
+	groups := map[string]string{}
+	for _, r := range config.PackageRules {
+		if r.Automerge {
+			t.Errorf("the app's renovate.json lets Renovate merge %q", r.GroupName)
+		}
+		if r.GroupName != "" && len(r.MatchDepTypes) == 0 {
+			groups[strings.Join(r.MatchManagers, ",")] = r.GroupName
+		}
+	}
+	if config.MinimumReleaseAge != "7 days" || config.InternalChecksFilter != "strict" || config.Automerge || config.PlatformAutomerge != nil {
+		t.Errorf("the app's renovate.json waits %q, holds an update back until then: %q, merges everything: %t, asks GitHub's auto-merge: %v", config.MinimumReleaseAge, config.InternalChecksFilter, config.Automerge, config.PlatformAutomerge)
+	}
+	if !slices.Equal(config.EnabledManagers, []string{"gomod", "github-actions"}) {
+		t.Errorf("the app's renovate.json runs %q, want the Go modules and the workflows' pins alone, the updates the merge check takes as such", config.EnabledManagers)
+	}
+	if groups["gomod"] == "" || groups["github-actions"] == "" || groups["gomod"] == groups["github-actions"] {
+		t.Errorf("the app's renovate.json groups %v, want the Go modules and the pins apart", groups)
+	}
+}

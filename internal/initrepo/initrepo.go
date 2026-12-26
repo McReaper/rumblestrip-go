@@ -1,10 +1,11 @@
 // Package initrepo sets a repository up for Rumblestrip. It writes the few files
 // the repository keeps: the CI that calls the merge check, the code owners
-// of the harness, the bot that moves Rumblestrip's pin, and the Claude Code
-// settings that turn Rumblestrip's plugin on. Everything else (the checks, the
-// rules, the skills, the hooks) stays in Rumblestrip, at the version the CI
-// pins. As the owner, it also applies the GitHub settings that make the
-// merge check the arbiter, and creates the agent's GitHub App.
+// of the harness, the Renovate that moves Rumblestrip's pin and the
+// dependencies, and the Claude Code settings that turn Rumblestrip's plugin
+// on. Everything else (the checks, the rules, the skills, the hooks) stays
+// in Rumblestrip, at the version the CI pins. As the owner, it also applies
+// the GitHub settings that make the merge check the arbiter, gives the
+// repository its Apps' secrets, and creates the agent's GitHub App.
 package initrepo
 
 import (
@@ -35,12 +36,15 @@ type Version struct {
 }
 
 // Options say what the files name: the Rumblestrip version, the owner's login,
-// the owner's address the agent's commits name them co-author by, and the
-// Client ID of the App the agent acts as, when there is one.
+// the owner's address the agent's commits name them co-author by, the
+// login of the updates App's bot, <slug>[bot], whose pull requests the
+// merge check takes as updates, and the Client ID of the App the agent
+// acts as, when there is one.
 type Options struct {
 	Version    Version
 	Owner      string
 	OwnerEmail string
+	UpdatesBot string
 	ClientID   string
 }
 
@@ -55,13 +59,14 @@ func Files(o Options) ([]File, error) {
 	if o.Owner == "" || o.OwnerEmail == "" || len(o.Version.Commit) != 40 {
 		return nil, errors.New("rumblestrip init needs the owner's login and address and Rumblestrip's full commit id")
 	}
-	out, err := renderAll(o, []struct{ path, from string }{
-		{".github/workflows/rumblestrip.yml", "rumblestrip.yml"},
-		{".github/workflows/rumblestrip-approval.yml", "rumblestrip-approval.yml"},
-		{".github/CODEOWNERS", "CODEOWNERS"},
-		{".github/dependabot.yml", "dependabot.yml"},
-		{".claude/settings.json", "settings.json"},
-	})
+	if !botLogin.MatchString(o.UpdatesBot) {
+		return nil, fmt.Errorf("rumblestrip init: %q is no App's bot (<slug>[bot]): it needs the updates App's", o.UpdatesBot)
+	}
+	out, err := renderAll(o, append(workflowFiles(),
+		file{".github/CODEOWNERS", "CODEOWNERS"},
+		file{"renovate.json", "renovate.json"},
+		file{".claude/settings.json", "settings.json"},
+	))
 	if err != nil || o.ClientID == "" {
 		return out, err
 	}
@@ -72,16 +77,29 @@ func Files(o Options) ([]File, error) {
 	return append(out, File{ghapp.RepoFile, app}), nil
 }
 
+type file struct{ path, from string }
+
+// WHY: the workflows are the files an app's check keeps in step with its
+// Rumblestrip version, through WorkflowsFor.
+func workflowFiles() []file {
+	return []file{
+		{".github/workflows/rumblestrip.yml", "rumblestrip.yml"},
+		{".github/workflows/rumblestrip-approval.yml", "rumblestrip-approval.yml"},
+		{".github/workflows/rumblestrip-renovate.yml", "rumblestrip-renovate.yml"},
+	}
+}
+
 type templateData struct {
 	Version
 	Owner      string
 	OwnerEmail string
+	UpdatesBot string
 	Harness    []string
 	Free       []string
 }
 
-func renderAll(o Options, fs []struct{ path, from string }) ([]File, error) {
-	data := templateData{o.Version, o.Owner, o.OwnerEmail, codeOwned(), codeFree()}
+func renderAll(o Options, fs []file) ([]File, error) {
+	data := templateData{o.Version, o.Owner, o.OwnerEmail, o.UpdatesBot, codeOwned(), codeFree()}
 	var out []File
 	for _, f := range fs {
 		content, err := render(f.from, data)
@@ -134,55 +152,98 @@ func render(name string, data any) ([]byte, error) {
 }
 
 // Report says what Write did with each file: written, already there as the
-// rumblestrip writes it, or there with other content, which it keeps.
+// rumblestrip writes it, there with an older pin alone, which it moves to
+// its own, or there with other content, which it keeps; the callers it
+// leaves as they are, or doesn't write, and why; and the files it removed,
+// which Rumblestrip no longer has a repository keep.
 type Report struct {
-	Written, Same, Kept []string
+	Written, Same, Repinned, Kept, Removed []string
+	Held                                   []string
+	HeldBy                                 string
 }
 
-// Write writes each file into the repository at dir, unless it is there.
+// Write writes each file into the repository at dir, unless it is there,
+// and removes the files Rumblestrip no longer has it keep.
 //
 // WHY: a file the repository already has may hold the owner's own changes
 // (a second code owner): rumblestrip init lists it rather than overwriting it, and
-// the owner decides.
+// the owner decides. Callers that differ by an older pin alone hold none,
+// and one on another pin than the others fails the files gate: init moves
+// them all, missing ones written, or none, missing ones not written, and
+// never back to an older Rumblestrip. Dependabot's file goes: Renovate
+// replaces it, and both would propose every update twice.
 func Write(dir string, fs []File) (r Report, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Report{}, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
+	r.HeldBy = callersHeld(root, fs)
 	for _, f := range fs {
 		if err := r.write(root, f); err != nil {
+			return r, err
+		}
+	}
+	for _, p := range []string{".github/dependabot.yml", ".github/dependabot.yaml"} {
+		if err := r.remove(root, p); err != nil {
 			return r, err
 		}
 	}
 	return r, nil
 }
 
-func (r *Report) write(root *os.Root, f File) error {
-	old, err := root.ReadFile(f.Path)
+func (r *Report) remove(root *os.Root, p string) error {
+	err := root.Remove(p)
 	switch {
-	case err == nil && bytes.Equal(old, f.Content):
-		r.Same = append(r.Same, f.Path)
+	case errors.Is(err, fs.ErrNotExist):
 		return nil
-	case err == nil:
-		r.Kept = append(r.Kept, f.Path)
-		return nil
-	case !errors.Is(err, fs.ErrNotExist):
+	case err != nil:
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
+	r.Removed = append(r.Removed, p)
+	return nil
+}
+
+func (r *Report) write(root *os.Root, f File) error {
+	old, err := root.ReadFile(f.Path)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("rumblestrip init: %w", err)
+	}
+	there := err == nil
+	switch {
+	case there && bytes.Equal(old, f.Content):
+		r.Same = append(r.Same, f.Path)
+		return nil
+	case r.HeldBy != "" && isCaller(f.Path):
+		r.Held = append(r.Held, f.Path)
+		return nil
+	case there && isCaller(f.Path):
+		r.Repinned = append(r.Repinned, f.Path)
+	case there:
+		r.Kept = append(r.Kept, f.Path)
+		return nil
+	default:
+		r.Written = append(r.Written, f.Path)
+	}
+	return writeFile(root, f)
+}
+
+func writeFile(root *os.Root, f File) error {
 	if err := root.MkdirAll(path.Dir(f.Path), 0o750); err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
 	if err := root.WriteFile(f.Path, f.Content, 0o600); err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
-	r.Written = append(r.Written, f.Path)
 	return nil
 }
 
 var (
-	pin       = regexp.MustCompile(`rumblestrip-check\.yml@([0-9a-f]{40}) # (\S+)`)
-	ownerLine = regexp.MustCompile(`(?m)^      owner: (\S+)$`)
+	pin            = regexp.MustCompile(`rumblestrip-check\.yml@([0-9a-f]{40}) # (\S+)`)
+	ownerLine      = regexp.MustCompile(`(?m)^      owner: (\S+)$`)
+	updatesBotLine = regexp.MustCompile(`(?m)^      updates-bot: (\S+)$`)
+	anyPin         = regexp.MustCompile(`@[0-9a-f]{40}(?: # (\S+))?`)
+	botLogin       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\[bot\]$`)
 )
 
 // Pinned returns the Rumblestrip commit rumblestripYML, a repository's
@@ -236,9 +297,10 @@ func RequiredChecks(ruleset []byte) ([]string, error) {
 	return out, nil
 }
 
-// WorkflowsFor returns the workflows rumblestrip init writes for the pin and the
-// owner rumblestripYML, a repository's rumblestrip.yml, holds: what its rumblestrip.yml and
-// rumblestrip-approval.yml must be.
+// WorkflowsFor returns the workflows rumblestrip init writes for the pin, the
+// owner and the updates bot rumblestripYML, a repository's rumblestrip.yml,
+// holds: what its rumblestrip.yml, rumblestrip-approval.yml and
+// rumblestrip-renovate.yml must be.
 //
 // WHY: a Rumblestrip version may need other workflows, a trigger or a permission
 // more; the repository's, pinned to that version, can't say so itself.
@@ -251,8 +313,19 @@ func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
 	if owner == nil {
 		return nil, errors.New("rumblestrip.yml names no owner (owner: <login>, under with:)")
 	}
-	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1])}, []struct{ path, from string }{
-		{".github/workflows/rumblestrip.yml", "rumblestrip.yml"},
-		{".github/workflows/rumblestrip-approval.yml", "rumblestrip-approval.yml"},
-	})
+	bot, err := UpdatesBot(rumblestripYML)
+	if err != nil {
+		return nil, fmt.Errorf("%w: delete it and run rumblestrip init, which writes it", err)
+	}
+	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
+}
+
+// UpdatesBot returns the login of the bot rumblestripYML, a repository's
+// rumblestrip.yml, names to the merge check as its updates App's.
+func UpdatesBot(rumblestripYML []byte) (string, error) {
+	bot := updatesBotLine.FindSubmatch(rumblestripYML)
+	if bot == nil || !botLogin.Match(bot[1]) {
+		return "", errors.New("rumblestrip.yml names no updates bot (updates-bot: <slug>[bot], under with:)")
+	}
+	return string(bot[1]), nil
 }

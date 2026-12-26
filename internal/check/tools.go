@@ -3,11 +3,15 @@ package check
 import (
 	"context"
 	"fmt"
+	"go/build"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 )
@@ -32,23 +36,83 @@ func (r ran) result(findingCode int, text []byte) Result {
 	return failed(fmt.Errorf("exit %d: %s", r.out.Code, strings.TrimSpace(string(r.out.Stderr))))
 }
 
+// WHY: deadcode follows the calls from main on one system. A function only
+// Windows code calls is dead on Linux, and one in a Windows file is never
+// built there: a function is dead when every system that builds it says so.
 func deadcodeGate(ctx context.Context, o Options) Result {
 	if fi, err := os.Stat(filepath.Join(o.Dir, "cmd")); err != nil || !fi.IsDir() {
 		return Result{}
 	}
-	out, err := run.Command(ctx, o.Dir, "deadcode", "./cmd/...")
+	dead, err := eachSystem(func(goos string) Result {
+		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"deadcode", "./cmd/..."}})
+		if err == nil && out.Code != 0 {
+			err = fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr)))
+		}
+		return Result{Findings: nonEmpty(out.Stdout), Err: err}
+	})
 	if err != nil {
 		return failed(err)
 	}
-	if out.Code != 0 {
-		return failed(fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr))))
+	var lines []string
+	for _, l := range slices.Concat(slices.Collect(maps.Values(dead))...) {
+		if !aliveSomewhere(o.Dir, l, dead) {
+			lines = append(lines, l)
+		}
 	}
-	return found(nonEmpty(out.Stdout))
+	return found(lines)
 }
 
+// WHY: a system that builds the function's file and doesn't report it
+// calls it.
+func aliveSomewhere(dir, line string, dead map[string][]string) bool {
+	file, _, _ := strings.Cut(line, ":")
+	for goos, lines := range dead {
+		if !slices.Contains(lines, line) && builds(dir, file, goos) {
+			return true
+		}
+	}
+	return false
+}
+
+// WHY: go/build applies a file's name and its //go:build line as the go
+// tool does. A file it can't read counts as unbuilt, so its finding stays.
+func builds(dir, file, goos string) bool {
+	ctxt := build.Default
+	ctxt.GOOS = goos
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	ok, err := ctxt.MatchFile(filepath.Dir(file), filepath.Base(file))
+	return err == nil && ok
+}
+
+// WHY: a nil a Windows file lets through panics on Windows, so each
+// system's findings count.
 func nilawayGate(ctx context.Context, o Options) Result {
-	out, err := run.Command(ctx, o.Dir, "nilaway", "-pretty-print=false", "./...")
-	return ran{out, err}.result(3, out.Stderr)
+	lines, err := eachSystem(func(goos string) Result {
+		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"nilaway", "-pretty-print=false", "./..."}})
+		return ran{out, err}.result(3, out.Stderr)
+	})
+	if err != nil {
+		return failed(err)
+	}
+	return found(slices.Concat(slices.Collect(maps.Values(lines))...))
+}
+
+// WHY: each system's run reads the module apart from the others, so they
+// run at once. eachSystem returns each one's findings by system, or the
+// first error.
+func eachSystem(f func(goos string) Result) (map[string][]string, error) {
+	systems := guard.Systems()
+	rs := parallel.Map(systems, len(systems), f)
+	out := map[string][]string{}
+	for i, r := range rs {
+		if r.Err != nil {
+			return nil, fmt.Errorf("%s: %w", systems[i], r.Err)
+		}
+		out[systems[i]] = r.Findings
+	}
+	return out, nil
 }
 
 func vulnGate(ctx context.Context, o Options) Result {

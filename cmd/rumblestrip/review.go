@@ -32,7 +32,7 @@ func reviewCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the sheet's items as JSON")
 	cmd.Flags().BoolVar(&o.approval, "approval", false, "print where the owner's approval stands instead: none, waiting or approved")
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "a code owner approved the change's latest commit")
-	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits a code owner approved: the protected files they hold unchanged stay approved")
+	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits a code owner approved, each file named by its commit: what they approved stays approved")
 	cmd.MarkFlagsMutuallyExclusive("labels", "json", "approval")
 	return cmd
 }
@@ -50,7 +50,7 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	if err != nil {
 		return fmt.Errorf("review: %w", err)
 	}
-	if s, err = s.Approve(ctx, guard.Approval{Dir: dir, Head: o.approved, Trees: trees}); err != nil {
+	if s, err = s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Trees: trees}); err != nil {
 		return fmt.Errorf("review: %w", err)
 	}
 	switch {

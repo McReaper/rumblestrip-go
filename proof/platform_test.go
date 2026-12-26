@@ -206,6 +206,64 @@ func TestTheOwnersApprovalReRunsTheMergeCheckFromAWorkflowOfItsOwn(t *testing.T)
 	}
 }
 
+// WHY: an app's Renovate runs every night, from Rumblestrip's workflow at
+// the commit rumblestrip.yml pins, as the owner's updates App: the caller
+// grants nothing and passes that App's secrets alone, and the workflow has
+// GitHub sign the bot's commits, the only ones the merge check takes as an
+// update.
+func TestTheAppsRenovateRunsEveryNightAsTheUpdatesApp(t *testing.T) {
+	caller := "../internal/initrepo/files/rumblestrip-renovate.yml"
+	on, js, _ := strings.Cut(readFile(t, caller), "\njobs:\n")
+	if !strings.Contains(on, "\n  schedule:\n") || strings.Contains(on, "pull_request") || !strings.Contains(on, "\npermissions: {}\n") {
+		t.Errorf("%s runs on more than a schedule, or grants something:\n%s", caller, on)
+	}
+	for _, want := range []string{
+		"uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@{{.Commit}} # {{.Tag}}\n",
+		"      RENOVATE_APP_CLIENT_ID: ${{\"{{\"}} secrets.RENOVATE_APP_CLIENT_ID }}\n",
+		"      RENOVATE_APP_KEY: ${{\"{{\"}} secrets.RENOVATE_APP_KEY }}\n",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("%s lacks %q:\n%s", caller, want, js)
+		}
+	}
+	if strings.Count(js, "secrets.") != 2 || strings.Contains(js, "inherit") || strings.Contains(js, "permissions") {
+		t.Errorf("%s passes more than the updates App's secrets, or grants something:\n%s", caller, js)
+	}
+	renovate := jobs(t, "../.github/workflows/rumblestrip-renovate.yml")["renovate"]
+	for _, want := range []string{
+		"client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}\n",
+		"private-key: ${{ secrets.RENOVATE_APP_KEY }}\n",
+		"token: ${{ steps.app.outputs.token }}\n",
+		"RENOVATE_PLATFORM_COMMIT: enabled\n",
+		"RENOVATE_ONBOARDING: \"false\"\n",
+		"RENOVATE_REQUIRE_CONFIG: required\n",
+	} {
+		if !strings.Contains(renovate, want) {
+			t.Errorf("rumblestrip-renovate.yml's job lacks %q", want)
+		}
+	}
+	if strings.Contains(renovate, "github.token") || strings.Contains(renovate, "\n    permissions:") {
+		t.Errorf("rumblestrip-renovate.yml's job acts with the workflow's own token:\n%s", renovate)
+	}
+}
+
+// WHY: no app runs rumblestrip-renovate.yml before a release; Rumblestrip's
+// own renovate.yml runs its steps every night, so a step that breaks
+// breaks here first.
+func TestRumblestripsNightlyRenovateRunsTheAppsSteps(t *testing.T) {
+	steps := func(path string) string {
+		_, body, ok := strings.Cut(jobs(t, path)["renovate"], "\n    steps:\n")
+		if !ok {
+			t.Fatalf("%s's renovate job has no steps", path)
+		}
+		comment := regexp.MustCompile(`(?m)^\s*#.*\n`)
+		return comment.ReplaceAllString(body, "")
+	}
+	if own, apps := steps("../.github/workflows/renovate.yml"), steps("../.github/workflows/rumblestrip-renovate.yml"); own != apps {
+		t.Errorf("renovate.yml's steps differ from rumblestrip-renovate.yml's:\n%s\nwant\n%s", own, apps)
+	}
+}
+
 // WHY: GitHub counts a skipped check as passed. An edit of the description
 // alone runs nothing at all, by the caller's condition, rather than a run
 // whose Check skips; and Check runs whatever the jobs before it did, so it
@@ -277,7 +335,7 @@ type claudeSettings struct {
 
 func initFiles(t *testing.T) map[string]string {
 	t.Helper()
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "OWNER", OwnerEmail: "1+OWNER@users.noreply.github.com"})
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "OWNER", OwnerEmail: "1+OWNER@users.noreply.github.com", UpdatesBot: "owner-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +444,7 @@ func newRelay(t *testing.T) relay {
 	t.Helper()
 	tmp := t.TempDir()
 	r := relay{dir: t.TempDir(), fakes: t.TempDir(), cache: filepath.Join(tmp, "cache"), log: filepath.Join(tmp, "calls.log"), commit: strings.Repeat("ab", 20)}
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.3.0", Commit: r.commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.3.0", Commit: r.commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -554,7 +612,7 @@ func TestTheAppCodeOwnersHoldTheHarnessAndLeaveTheSpecToTheCheck(t *testing.T) {
 func TestTheCIInitWritesPassesTheWorkflowGates(t *testing.T) {
 	withZizmor(t)
 	dir := t.TempDir()
-	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com"})
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}

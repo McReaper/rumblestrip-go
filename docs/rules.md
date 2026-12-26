@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each one lists what drifts, what checks it, and the proof it fires. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -44,14 +44,14 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11);
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
+`rumblestrip check` runs every gate in Rumblestrip's image, on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 
 Drift (C2): the agent bends tests, thresholds and suppressions to get green.
 
 - **GitHub is the arbiter.**
-  - The agent is a GitHub App with access to contents and pull requests only, never to workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
+  - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
   - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both checks pass, Rumblestrip's merge job merges the change as the App.
@@ -67,14 +67,14 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - The owner's approval holds those files as approved, through later commits and rebases.
+  - Approval holds those files, and the powers and API breaks the approved commit had, through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
-    - an unknown build tag;
+    - a build tag or file name for no target, another system or an architecture;
     - a `_` or `.` directory;
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
@@ -86,8 +86,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
-- **Lint runs for every target system:** `GOOS=linux` and `GOOS=windows`.
-  - Proof: `m11-robustness` (its `clean_windows.go`).
+- **Apps target Linux and Windows** (ADR 13). Lint, the analyzers, capslock, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
+  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`.
 - **The CI an app keeps stays Rumblestrip's.**
   - The rumblestrip-files gate fails when an app's workflows aren't exactly what `rumblestrip init` writes for its pin.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
@@ -102,7 +102,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `post-edit` lints each package the agent edits, and `pre-tool` runs the full check before each push.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
-  - All this only slows the agent down: GitHub's rules hold.
+  - All this only slows the agent: GitHub's rules hold.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
@@ -112,7 +112,7 @@ Left to review: the rare change to a rule. A pull request runs its own workflows
 Drift (C1): the owner can't read what the agent writes.
 
 - **The owner reads the spec and a short sheet, not the diff.**
-  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's, a new dependency with its license.
+  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change of the owner's, a new dependency with its license.
   - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
   - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
@@ -230,15 +230,15 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 - `go mod tidy -diff`, on each line tidy would change.
 - The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
-- Dependabot proposes each update a week after its release. `rumblestrip init` writes its file.
-- A bot's update runs only the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, and says what.
+- `rumblestrip init` has Renovate propose each update a week after release.
+- A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
 
 ## M9: traced intent (partial)
 
 - ADRs, and `// WHY:` comments.
-- `rumblestrip docs` asks for each markdown file to be reread once 25% of the code has changed since its last reread.
+- `rumblestrip docs` asks to reread each markdown file once 25% of the code changed since its last reread.
   - At most two docs per change, the oldest first.
   - A change with no code owes none: it gives a doc nothing new to be wrong about.
   - `.rumblestrip/reread.jsonl` records the rereads.
@@ -247,12 +247,12 @@ Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`,
 
 ## M10: testability (blocking)
 
-- depguard's `pure` rule keeps the standard library's doors out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `syscall`, `database/sql`, `log/slog`, `reflect` and randomness. capslock holds an outside module's for the owner.
+- depguard (`pure`) keeps the standard library's doors out of the domain and `pkg/`: `os`, `path/filepath`, `net`, `net/http`, `syscall`, `database/sql`, `log/slog`, `reflect` and randomness. capslock holds an outside module's for approval.
 - forbidigo refuses `time.Now`, `time.Sleep` and `os.Getenv` there.
 - gochecknoglobals and gochecknoinits.
 - *Guided:* the template reads its configuration once, at startup.
 
-Proof: `m10-testability`, `guard-capability`.
+Proof: `m10-testability`.
 
 ## M11: robustness (blocking)
 
@@ -334,7 +334,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 | Files | Checked by |
 | --- | --- |
-| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation, for each target system |
+| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation |
 | Tests | testassert, testpackage, thelper, usetesting, mutation |
 | The spec | godog, `rumblestrip spec`, the guard |
 | Generated code | linted like the rest; the header is allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
@@ -349,11 +349,10 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The guard and the linters close them:
+The checks close Go's ways around them:
 
-- a custom build tag hides a file from every check;
+- a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
-- a `*_windows.go` file goes unlinted on Linux, unless lint runs for each target system;
 - a generated-code header turns linters off;
 - a new `TestMain` can skip a package's tests;
 - `go get pkg@latest` can silently raise the `go` line.
@@ -370,7 +369,6 @@ The guard and the linters close them:
 
 - A rule that matters fails CI. Docs only say why.
 - Every message is written for the agent: the rule, why it exists, and the fix.
-- Examples beat instructions: the template has reference slices.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).

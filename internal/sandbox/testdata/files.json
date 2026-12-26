@@ -1,0 +1,12 @@
+[
+  {
+    "filename": ".github/workflows/rumblestrip-approval.yml",
+    "patch": "@@ -15,4 +15,4 @@ jobs:\n     permissions:\n       actions: write # re-run the review sheet's job\n       statuses: read # the owner's approval status\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-approval.yml@a60e478309fe390c1a4b71587efa0adbd8d57440 # v0.8.3-0.20261223122959-a60e478309fe\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-approval.yml@b8809c79b7861441df886cb333ef50f79b1932fc # v0.10.0",
+    "status": "modified"
+  },
+  {
+    "filename": ".github/workflows/rumblestrip.yml",
+    "patch": "@@ -30,7 +30,7 @@ jobs:\n       statuses: write # the owner's approval\n       actions: read # the gates' results\n       id-token: write # Rumblestrip's version, read from the job's token\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@a60e478309fe390c1a4b71587efa0adbd8d57440 # v0.8.3-0.20261223122959-a60e478309fe\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@b8809c79b7861441df886cb333ef50f79b1932fc # v0.10.0\n     with:\n       owner: McReaper\n     secrets:",
+    "status": "modified"
+  }
+]

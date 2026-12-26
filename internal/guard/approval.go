@@ -6,88 +6,151 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
+	"path"
+	"slices"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
-// Tree is an approved commit's files: each path's git blob id.
+// Tree is an approved commit's files: each path, from the repository's
+// root, and its git blob id.
 type Tree map[string]string
 
 // Approval is what a code owner approved on a change: its head, or earlier
-// commits whose trees hold the protected files they saw. Dir is the
-// repository whose HEAD the trees are compared with.
+// commits, each id with its files. Dir is the module whose HEAD they are
+// compared with, and Base the branch the change goes into.
 type Approval struct {
 	Dir   string
+	Base  string
 	Head  bool
-	Trees []Tree
+	Trees map[string]Tree
 }
 
-// Covered returns the findings an approval is enough for. A protected file
-// is covered while its content at HEAD is its content in an approved tree:
-// the agent goes on without asking again, and touching the file reopens the
-// approval. A change over the size needs the head approved: more code is
-// more to read.
+// Covered returns the findings an approval is enough for. A finding is
+// covered while its file is, at HEAD, as in an approved commit: the agent
+// goes on without asking again, and touching the file reopens the
+// approval. A power or a library's break is read from the whole program,
+// and covered by what an approved commit's sheet said (see head.reread). A
+// change over the size needs the head approved: more code is more to read.
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
-	var out []Finding
+	if a.Head {
+		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !f.NeedsApproval() }), nil
+	}
+	if len(a.Trees) == 0 {
+		return nil, nil
+	}
+	h, err := readHead(ctx, a.Dir)
+	if err != nil {
+		return nil, err
+	}
+	var out, again []Finding
 	for _, f := range fs {
-		ok, err := covers(ctx, f, a)
-		if err != nil {
-			return nil, err
+		if !f.NeedsApproval() || f.File == "" || strings.HasPrefix(f.Rule, "size-") {
+			continue
 		}
-		if ok {
+		if readsTheProgram(f) {
+			again = append(again, f)
+		} else if h.covers(f, a.Trees) {
 			out = append(out, f)
 		}
 	}
-	return out, nil
+	more, err := h.reread(ctx, again, a)
+	return append(out, more...), err
 }
 
-func covers(ctx context.Context, f Finding, a Approval) (bool, error) {
-	switch {
-	case !f.NeedsApproval():
-		return false, nil
-	case a.Head:
-		return true, nil
-	case f.File == "" || strings.HasPrefix(f.Rule, "size-") || len(a.Trees) == 0:
-		return false, nil
-	}
-	head, err := blob(ctx, a.Dir, f.File)
+// WHY: a finding's path starts at its module's directory, HEAD's files and
+// the approved trees at the repository's root.
+type head struct {
+	files  Tree
+	prefix string
+}
+
+// WHY: the approved trees, from GitHub's API, start at the repository's
+// root and hold each path as it is. --full-tree and -z do the same, where
+// git would start at the working directory and quote an unusual letter.
+func readHead(ctx context.Context, dir string) (head, error) {
+	prefix, err := git.Run(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil {
-		return false, err
+		return head{}, fmt.Errorf("read HEAD's files: %w", err)
 	}
-	for _, t := range a.Trees {
-		if t[f.File] == head {
-			return true, nil
+	out, err := git.Run(ctx, dir, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
+	if err != nil {
+		return head{}, fmt.Errorf("read HEAD's files: %w", err)
+	}
+	files := Tree{}
+	for entry := range strings.SplitSeq(out, "\x00") {
+		meta, p, _ := strings.Cut(entry, "\t")
+		if fields := strings.Fields(meta); len(fields) == 3 && fields[1] == "blob" {
+			files[p] = fields[2]
 		}
 	}
-	return false, nil
+	return head{files, strings.TrimSuffix(prefix, "\n")}, nil
 }
 
-// WHY: an empty id stands for a file HEAD doesn't have, so an approved
+// WHY: an empty id stands for a file a tree doesn't have, so an approved
 // deletion stays approved while the file stays deleted.
-func blob(ctx context.Context, dir, path string) (string, error) {
-	out, err := git.Run(ctx, dir, "ls-tree", "HEAD", "--", path)
-	if err != nil {
-		return "", fmt.Errorf("read %s at HEAD: %w", path, err)
+func (h head) covers(f Finding, trees map[string]Tree) bool {
+	file := h.prefix + f.File
+	for _, t := range trees {
+		if t[file] == h.files[file] {
+			return true
+		}
 	}
-	fields := strings.Fields(out)
-	if len(fields) < 3 {
-		return "", nil
-	}
-	return fields[2], nil
+	return false
 }
 
-// ReadTrees reads the approved trees in dir, one file per approved commit,
-// each line a blob id, a space and a path. No dir, or one that doesn't
-// exist, holds none.
-func ReadTrees(dir string) (trees []Tree, err error) {
+// WHY: the approved commits whose program is HEAD's, file for file.
+func (h head) sameProgram(trees map[string]Tree) []string {
+	now := h.files.only(isProgram)
+	var ids []string
+	for id, t := range trees {
+		if maps.Equal(t.only(isProgram), now) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// WHY: capslock follows calls, and the values they pass, across packages
+// and into libraries, and an API holds types from other packages: another
+// file, another package or a library's update can give a package a power
+// or break a library while its own files stay as approved.
+func readsTheProgram(f Finding) bool {
+	return f.Rule == "protected-capability" || f.Rule == "protected-api"
+}
+
+func isProgram(p string) bool {
+	switch path.Base(p) {
+	case "go.mod", "go.sum", "go.work", "go.work.sum":
+		return true
+	}
+	return path.Ext(p) == ".go" && !isTestFile(p)
+}
+
+func (t Tree) only(in func(string) bool) Tree {
+	out := Tree{}
+	for p, id := range t {
+		if in(p) {
+			out[p] = id
+		}
+	}
+	return out
+}
+
+// ReadTrees reads the approved trees in dir, by commit: one file per
+// approved commit, named by its id, each line a blob id, a space and a
+// path. No dir, or one that doesn't exist, holds none.
+func ReadTrees(dir string) (trees map[string]Tree, err error) {
+	trees = map[string]Tree{}
 	if dir == "" {
-		return nil, nil
+		return trees, nil
 	}
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
+		return trees, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("approved trees: %w", err)
@@ -106,7 +169,7 @@ func ReadTrees(dir string) (trees []Tree, err error) {
 		if err != nil {
 			return nil, fmt.Errorf("approved tree %s: %w", e.Name(), err)
 		}
-		trees = append(trees, t)
+		trees[e.Name()] = t
 	}
 	return trees, nil
 }
