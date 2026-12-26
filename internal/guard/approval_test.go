@@ -38,7 +38,11 @@ func (r repo) git(args ...string) string {
 func (r repo) commit(files map[string]string, deleted ...string) {
 	r.t.Helper()
 	for name, text := range files {
-		if err := os.WriteFile(filepath.Join(r.dir, name), []byte(text), 0o600); err != nil {
+		file := filepath.Join(r.dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			r.t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
 			r.t.Fatal(err)
 		}
 	}
@@ -98,6 +102,73 @@ func TestAnApprovedDeletionStaysApprovedWhileTheFileStaysDeleted(t *testing.T) {
 	r.commit(map[string]string{"x_test.go": "package x // back again\n"})
 	if got := r.covered(changedTest, approved); len(got) != 0 {
 		t.Errorf("brought back after an approved deletion: covered %v, want none", got)
+	}
+}
+
+// WHY: a power is one finding a package, at its weightiest call, and the
+// call's file need not change for the package to gain another (#166).
+func TestAPowerApprovedForAPackageIsAskedAgainWhenItGainsAnother(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"go.mod": "module x\n", "infra/http.go": "package infra // calls net/http\n"})
+	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
+	network := []guard.Finding{{
+		Rule: "protected-capability", File: "infra/http.go", Line: 1,
+		Message: "T2: infra can now reach the network: a new power over the world outside the program, so the owner approves it before merge",
+	}}
+	r.commit(map[string]string{"infra/http_test.go": "package infra // a test\n", "README.md": "notes\n"})
+	if diff := cmp.Diff([]string{"protected-capability"}, r.covered(network, approved)); diff != "" {
+		t.Errorf("only a test and a doc moved (-want +got):\n%s", diff)
+	}
+	r.commit(map[string]string{"infra/run.go": "package infra // calls os/exec\n"})
+	both := []guard.Finding{{
+		Rule: "protected-capability", File: "infra/http.go", Line: 1,
+		Message: "T2: infra can now reach the network and run other programs: a new power over the world outside the program, so the owner approves it before merge",
+	}}
+	if got := r.covered(both, approved); len(got) != 0 {
+		t.Errorf("approved to reach the network, then running other programs: covered %v, want none", got)
+	}
+}
+
+// WHY: capslock follows the values a package is handed and the libraries
+// it calls into, so another package's code or a library's update can give
+// a package a power while its own files stay as approved.
+func TestAPowerStaysApprovedOnlyWhileTheCodeAndTheLibrariesDo(t *testing.T) {
+	for name, moved := range map[string]map[string]string{
+		"another package's code":    {"main.go": "package main // hands infra a net.Conn\n"},
+		"the libraries it pins":     {"go.sum": "example.com/lib v1.1.0 h1:new=\n"},
+		"the modules it depends on": {"go.mod": "module x\n\nrequire example.com/lib v1.1.0\n"},
+	} {
+		r := newRepo(t)
+		r.commit(map[string]string{"go.mod": "module x\n", "go.sum": "", "infra/http.go": "package infra // calls lib.Get\n"})
+		approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
+		network := []guard.Finding{{Rule: "protected-capability", File: "infra/http.go", Line: 1}}
+		if diff := cmp.Diff([]string{"protected-capability"}, r.covered(network, approved)); diff != "" {
+			t.Errorf("%s: nothing moved (-want +got):\n%s", name, diff)
+		}
+		r.commit(moved)
+		if got := r.covered(network, approved); len(got) != 0 {
+			t.Errorf("%s moved after the approval: covered %v, want none", name, got)
+		}
+	}
+}
+
+// WHY: a library's finding is about its package, a directory: it holds
+// while the package's own files do.
+func TestALibrarysBreakStaysApprovedWhileItsPackageDoes(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"pkg/slug/slug.go": "package slug // Make is gone\n", "pkg/slug/sub/sub.go": "package sub\n"})
+	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
+	removed := []guard.Finding{{
+		Rule: "protected-api", File: "pkg/slug",
+		Message: "E5: an incompatible change to the library's API, Make: removed: every program that imports it breaks; the owner approves it",
+	}}
+	r.commit(map[string]string{"pkg/slug/slug_test.go": "package slug // a test\n", "pkg/slug/sub/sub.go": "package sub // another package\n"})
+	if diff := cmp.Diff([]string{"protected-api"}, r.covered(removed, approved)); diff != "" {
+		t.Errorf("only a test and another package moved (-want +got):\n%s", diff)
+	}
+	r.commit(map[string]string{"pkg/slug/more.go": "package slug // another break\n"})
+	if got := r.covered(removed, approved); len(got) != 0 {
+		t.Errorf("a file added to the package after the approval: covered %v, want none", got)
 	}
 }
 

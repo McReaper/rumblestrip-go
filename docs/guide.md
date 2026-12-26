@@ -26,7 +26,7 @@ Under **For you**, the comment lists what you approve: the spec's scenarios firs
 
 Read the scenarios the comment lists, in the **Files** tab. If they say what you want, approve the pull request (Review changes → Approve); Rumblestrip checks again and merges it. If not, tell the agent what to change: the changed scenarios need your approval again.
 
-Your approval holds what you read. A file of yours changed afterwards needs it again; the rest doesn't.
+Your approval holds until a file of yours changes. For a new power, until any code or library does.
 
 Besides the spec, these are yours:
 

@@ -44,7 +44,7 @@ Rumblestrip ships every rule, pinned by version. An app never carries its own:
 - `.rumblestrip/gates.json`, the gates the owner turns off (ADR 11);
 - `tools.txt`, every tool's pinned version, which Rumblestrip's image carries.
 
-`rumblestrip check` runs every gate in Rumblestrip's image, alike on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
+`rumblestrip check` runs every gate in Rumblestrip's image, on the agent's machine and in CI, where each gate is its own job. A gate turned off shows as off, never as passed. Proof: `TestCheckSkipsTheGatesTheOwnerTurnedOff`, `TestAGateTheOwnerTurnedOffGetsNoJob`, `guard-gates-off`, `TestCheckRunsEveryGateAndFailsOnAny`, `TestCIRunsEachGateOfCheckInAJobOfItsOwn`, `TestRumblestripsJobsRunInTheImageOfTheirCommit`, `TestEachGateJudgesWithTheAppsOwnGo`.
 
 ## T2: the agent can't change what judges it (blocking)
 
@@ -67,7 +67,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - The owner's approval holds those files as approved, through later commits and rebases.
+  - Approval holds while those files stay as approved: for a new power, all the code and libraries.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
@@ -238,7 +238,7 @@ Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow
 ## M9: traced intent (partial)
 
 - ADRs, and `// WHY:` comments.
-- `rumblestrip docs` asks for each markdown file to be reread once 25% of the code changed since its last reread.
+- `rumblestrip docs` asks to reread each markdown file once 25% of the code changed since its last reread.
   - At most two docs per change, the oldest first.
   - A change with no code owes none: it gives a doc nothing new to be wrong about.
   - `.rumblestrip/reread.jsonl` records the rereads.

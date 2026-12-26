@@ -1,9 +1,11 @@
 package proof_test
 
 import (
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"testing"
 )
 
@@ -41,14 +43,16 @@ func commitFile(t *testing.T, dir string, files map[string]string) {
 // The approval holds the protected files' content, the spec's included:
 // the code goes on without asking again, a spec's pull request is pushed
 // again without asking (it holds nothing but the spec), and touching one
-// reopens it.
+// reopens it. A new power holds while the code and the libraries do: the
+// infra approved to reach the network, then running other programs from
+// another of its files, is asked again (#166).
 func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *testing.T) {
 	for name, c := range map[string]struct {
-		after   map[string]string
-		touched string
+		after, touched map[string]string
 	}{
-		"guard-protected": {map[string]string{"README.md": "notes, with more said about them\n"}, "AGENTS.md"},
-		"guard-spec":      {nil, "features/notes.feature"},
+		"guard-protected":  {map[string]string{"README.md": "notes, with more said about them\n"}, map[string]string{"AGENTS.md": "Feature: Notes\n"}},
+		"guard-spec":       {nil, map[string]string{"features/notes.feature": "Feature: Notes\n"}},
+		"guard-capability": {map[string]string{"README.md": "notes, with more said about them\n"}, map[string]string{"internal/notes/internal/infra/run.go": runsAProgram}},
 	} {
 		dir := changeOf(t, caseNamed(t, name))
 		trees := t.TempDir()
@@ -57,9 +61,22 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 0 {
 			t.Errorf("%s: pushed again, the protected files as approved: exit %d, want 0\n%s", name, code, out)
 		}
-		commitFile(t, dir, map[string]string{c.touched: "Feature: Notes\n"})
+		commitFile(t, dir, c.touched)
 		if out, code := guardRun(t, dir, "--ci", "--approved-trees", trees); code != 1 {
-			t.Errorf("%s: %s touched after the approval: exit %d, want 1\n%s", name, c.touched, code, out)
+			t.Errorf("%s: %v touched after the approval: exit %d, want 1\n%s", name, slices.Collect(maps.Keys(c.touched)), code, out)
 		}
 	}
 }
+
+const runsAProgram = `package infra
+
+import (
+	"context"
+	"os/exec"
+)
+
+// Run runs a program.
+func Run(ctx context.Context, name string) error {
+	return exec.CommandContext(ctx, name).Run()
+}
+`
