@@ -21,11 +21,14 @@ type Mutant = mutesting.Mutant
 
 // Report is the mutants of the changed lines and their score: the share a
 // test killed, 1 when no changed line could be mutated. ErrorReturns counts
-// the mutants left out because they only drop an error's return.
+// the mutants left out because they only drop an error's return. Excluded
+// are the changed packages with no Go file that builds on this system,
+// left out too.
 type Report struct {
 	Mutants      []Mutant
 	Score        float64
 	ErrorReturns int
+	Excluded     []string
 }
 
 // Run mutates the lines changed since base in the module at dir, the root
@@ -44,11 +47,20 @@ func Run(ctx context.Context, dir, base string) (r Report, err error) {
 		return Report{}, err
 	}
 	defer func() { err = errors.Join(err, os.RemoveAll(work)) }()
-	mutants, err := mutesting.Run(ctx, work, Packages(changed))
+	pkgs, excluded, err := mutesting.Buildable(ctx, work, Packages(changed))
 	if err != nil {
 		return Report{}, err
 	}
-	return Score(mutants, changed), nil
+	if len(pkgs) == 0 {
+		return Report{Score: 1, Excluded: excluded}, nil
+	}
+	mutants, err := mutesting.Run(ctx, work, pkgs)
+	if err != nil {
+		return Report{}, err
+	}
+	r = Score(mutants, changed)
+	r.Excluded = excluded
+	return r, nil
 }
 
 // Lines are the lines a change adds to each production Go file, by path.

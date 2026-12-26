@@ -27,3 +27,4 @@ Reopen this choice if the fork Rumblestrip pins, avito-tech's, stops, if gremlin
 - Each mutant means a recompile plus the package's tests. That's why the gate runs in the merge check, not in the check before the agent's push.
 - go-mutesting counts a failing test as a kill, so the tests run once on the copy first, and the gate fails if they fail there. The copy keeps each file's mode, but it has no `.git` and none of the files git ignores. A test that needs them fails the gate.
 - go-mutesting also counts a test it stops as a kill. Each mutant's tests get its default 10 seconds plus twice the slowest package's first run.
+- A changed package with no Go file that builds on the system the gate runs on, one only for Windows say, isn't mutated. The report names it.

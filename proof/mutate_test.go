@@ -1,8 +1,10 @@
 package proof_test
 
 import (
+	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -80,5 +82,26 @@ func TestMutateFailsWhenTheTestsFailOnTheCopy(t *testing.T) {
 	out, code := runRumblestrip(t, dir, "mutate", "--base", "base")
 	if code != 1 || !strings.Contains(out, "the tests fail on the copy before any mutant") || !strings.Contains(out, "rates.txt") {
 		t.Errorf("tests red on the copy: exit %d\n%s", code, out)
+	}
+}
+
+// WHY: go test fails on a package whose every Go file a build constraint
+// excludes, one only for another system: mutation leaves it out, says so,
+// and still mutates the rest of the change.
+func TestMutateLeavesOutAPackageBuiltOnlyForAnotherSystem(t *testing.T) {
+	other := "windows"
+	if runtime.GOOS == "windows" {
+		other = "linux"
+	}
+	dir := changeOf(t, caseNamed(t, "m6-weak-test"))
+	pkg := "internal/notes/internal/m6other"
+	if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(pkg)), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	commitFile(t, dir, map[string]string{pkg + "/name_" + other + ".go": "package m6other\n\nfunc Name() string {\n\treturn \"" + other + "\"\n}\n"})
+	out, code := runRumblestrip(t, dir, "mutate", "--base", "base")
+	if code != 1 || !strings.Contains(out, "killed 4 of the 7 mutants") ||
+		!strings.Contains(out, "rumblestrip mutate: ./"+pkg+" not mutated: none of its Go files builds on "+runtime.GOOS+"\n") {
+		t.Errorf("a package for %s: exit %d\n%s", other, code, out)
 	}
 }

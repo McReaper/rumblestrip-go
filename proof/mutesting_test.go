@@ -18,7 +18,7 @@ func mutestingFindings(t *testing.T, dir string) []finding {
 	t.Helper()
 	var findings []finding
 	for _, pkg := range casePackages(t, dir) {
-		out := runIn(t, place{dir, []int{1}}, "go-mutesting", "./"+pkg)
+		out := runIn(t, place{dir: dir}, "go-mutesting", "./"+pkg)
 		findings = append(findings, livedMutants(pkg, string(out))...)
 	}
 	return findings

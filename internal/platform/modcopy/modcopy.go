@@ -67,7 +67,7 @@ func copyFile(src, dst *os.Root, p string) error {
 		return nil
 	}
 	if err != nil {
-		return fmt.Errorf("read %s: %w", p, err)
+		return fmt.Errorf("stat %s: %w", p, err)
 	}
 	data, err := src.ReadFile(p)
 	if err != nil {

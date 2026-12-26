@@ -56,6 +56,30 @@ func Run(ctx context.Context, dir string, pkgs []string) ([]Mutant, error) {
 	return Read(dir)
 }
 
+// Buildable splits pkgs, ./dir patterns of the module in dir, into those
+// with a Go file that builds on this system and those without one, a
+// package only for Windows on Linux say.
+//
+// WHY: go test fails on a package whose every Go file a build constraint
+// excludes, and go-mutesting finds nothing in it to mutate.
+func Buildable(ctx context.Context, dir string, pkgs []string) (builds, excluded []string, err error) {
+	for _, p := range pkgs {
+		out, err := run.Command(ctx, dir, "go", "list", "-e", "-f", "{{if or .GoFiles .CgoFiles}}builds{{end}}", p)
+		if err != nil {
+			return nil, nil, err
+		}
+		if out.Code != 0 {
+			return nil, nil, fmt.Errorf("go list %s: %s", p, strings.TrimSpace(string(out.Stderr)))
+		}
+		if strings.TrimSpace(string(out.Stdout)) == "builds" {
+			builds = append(builds, p)
+		} else {
+			excluded = append(excluded, p)
+		}
+	}
+	return builds, excluded, nil
+}
+
 // WHY: go-mutesting counts a mutant killed whenever go test fails. Tests
 // that fail before any mutant would kill them all, and the hollow tests the
 // gate exists to catch would pass. They can pass in the tree and fail on
