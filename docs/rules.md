@@ -103,7 +103,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
   - All this only slows the agent: GitHub's rules hold.
-  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
+  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
