@@ -187,7 +187,7 @@ func nilawayFindings(t *testing.T, dir string) []finding {
 // them as an app's gate runs them: once for each target system, merged.
 func gateOutput(t *testing.T, dir, gate string) []byte {
 	t.Helper()
-	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, GOOS: targetGOOS, Only: []string{gate}})
+	results, err := rscheck.Run(t.Context(), rscheck.Options{Dir: dir, Only: []string{gate}})
 	if err != nil {
 		t.Fatal(err)
 	}

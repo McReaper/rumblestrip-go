@@ -172,7 +172,7 @@ func postEditHook(cmd *cobra.Command, _ []string) error {
 	if !check.Compiles(cmd.Context(), root, pattern) {
 		return nil
 	}
-	o := check.Options{Dir: root, GOOS: guard.Systems()}
+	o := check.Options{Dir: root}
 	return feedback(cmd.ErrOrStderr(), check.Package(cmd.Context(), o, pattern))
 }
 

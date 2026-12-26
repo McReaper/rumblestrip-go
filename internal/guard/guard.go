@@ -44,7 +44,10 @@ func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	out := Check(d)
+	out, err := checkTree(dir, d)
+	if err != nil {
+		return Diff{}, nil, err
+	}
 	specs, err := specChanges(ctx, dir, base)
 	if err != nil {
 		return Diff{}, nil, err

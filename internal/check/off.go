@@ -59,6 +59,6 @@ func TurnedOff(dir string) (map[string]string, error) {
 // WHY: the file names gates as CI's jobs do, the lint of every system and
 // the title and mutation's included, whichever this run has.
 func knownGateIDs() []string {
-	ids := gateIDs(gates(Options{GOOS: []string{"linux", "windows", "darwin"}, Title: "title"}))
+	ids := gateIDs(gates(Options{Title: "title"}))
 	return append(ids, "mutate")
 }

@@ -86,8 +86,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
-- **Apps target Linux and Windows.** Lint, the analyzers, capslock, sweep, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
-  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`, `guard-capability`.
+- **Apps target Linux and Windows** (ADR 13). Lint, the analyzers, capslock, sweep, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
+  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`.
 - **The CI an app keeps stays Rumblestrip's.**
   - The rumblestrip-files gate fails when an app's workflows aren't exactly what `rumblestrip init` writes for its pin.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
@@ -140,7 +140,7 @@ Drift: hollow tests, written to pass or changed to pass.
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
-  - `rumblestrip spec` runs each scenario alone, then once per value its `Then` steps expect, that value altered. That run must fail.
+  - `rumblestrip spec` runs each scenario alone. Then it runs it again once per value its `Then` steps expect, that value altered, and that run must fail.
   - Proof: `spec-proof`, `spec-untested`, `TestSpecReportsEveryCase`.
 - **The spec runs what a change adds.**
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
@@ -333,7 +333,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 | Files | Checked by |
 | --- | --- |
-| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, sweep, deadcode, nilaway, capslock, govulncheck, mutation |
+| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation |
 | Tests | testassert, testpackage, thelper, usetesting, mutation |
 | The spec | godog, `rumblestrip spec`, the guard |
 | Generated code | linted like the rest; the header is allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
@@ -350,7 +350,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 The checks close Go's ways around them:
 
-- a build tag can hide a file;
+- a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
 - a generated-code header turns linters off;
 - a new `TestMain` can skip a package's tests;
@@ -368,7 +368,6 @@ The checks close Go's ways around them:
 
 - A rule that matters fails CI. Docs only say why.
 - Every message is written for the agent: the rule, why it exists, and the fix.
-- Examples beat instructions: the template has reference slices.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).

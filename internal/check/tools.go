@@ -2,7 +2,6 @@ package check
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"go/build"
 	"maps"
@@ -11,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
@@ -43,7 +43,7 @@ func deadcodeGate(ctx context.Context, o Options) Result {
 	if fi, err := os.Stat(filepath.Join(o.Dir, "cmd")); err != nil || !fi.IsDir() {
 		return Result{}
 	}
-	dead, err := eachSystem(o, func(goos string) Result {
+	dead, err := eachSystem(func(goos string) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"deadcode", "./cmd/..."}})
 		if err == nil && out.Code != 0 {
 			err = fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr)))
@@ -89,7 +89,7 @@ func builds(dir, file, goos string) bool {
 // WHY: a nil a Windows file lets through panics on Windows, so each
 // system's findings count.
 func nilawayGate(ctx context.Context, o Options) Result {
-	lines, err := eachSystem(o, func(goos string) Result {
+	lines, err := eachSystem(func(goos string) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"nilaway", "-pretty-print=false", "./..."}})
 		return ran{out, err}.result(3, out.Stderr)
 	})
@@ -102,17 +102,15 @@ func nilawayGate(ctx context.Context, o Options) Result {
 // WHY: each system's run reads the module apart from the others, so they
 // run at once. eachSystem returns each one's findings by system, or the
 // first error.
-func eachSystem(o Options, f func(goos string) Result) (map[string][]string, error) {
-	if len(o.GOOS) == 0 {
-		return nil, errors.New("no system to build the code for: pass --goos")
-	}
-	rs := parallel.Map(o.GOOS, len(o.GOOS), f)
+func eachSystem(f func(goos string) Result) (map[string][]string, error) {
+	systems := guard.Systems()
+	rs := parallel.Map(systems, len(systems), f)
 	out := map[string][]string{}
 	for i, r := range rs {
 		if r.Err != nil {
-			return nil, fmt.Errorf("%s: %w", o.GOOS[i], r.Err)
+			return nil, fmt.Errorf("%s: %w", systems[i], r.Err)
 		}
-		out[o.GOOS[i]] = r.Findings
+		out[systems[i]] = r.Findings
 	}
 	return out, nil
 }

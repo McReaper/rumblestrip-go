@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
 func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
@@ -20,6 +22,21 @@ func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
 		t.Fatalf("rumblestrip %v: %v\n%s", args, err, out)
 	}
 	return string(out), 1
+}
+
+// WHY: the gates build the code for the systems the guard lets an app
+// target, and for no other list: a flag that narrowed them would judge a
+// Windows file the guard accepts on Linux alone.
+func TestCheckBuildsForTheSystemsTheGuardAllows(t *testing.T) {
+	if out, code := runRumblestrip(t, t.TempDir(), "check", "--list", "--goos", "linux"); code != 1 || !strings.Contains(out, "unknown flag: --goos") {
+		t.Errorf("rumblestrip check --goos linux: exit %d, want the flag refused\n%s", code, out)
+	}
+	out, _ := runRumblestrip(t, t.TempDir(), "check", "--list")
+	for _, goos := range guard.Systems() {
+		if !strings.Contains(out, "golangci-lint-"+goos+"\t") {
+			t.Errorf("rumblestrip check --list lacks golangci-lint-%s:\n%s", goos, out)
+		}
+	}
 }
 
 // WHY: crash tests ran a local check.sh that missed a gate CI ran; rumblestrip
