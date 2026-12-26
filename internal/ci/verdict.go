@@ -48,9 +48,14 @@ type job struct {
 }
 
 // Judge reads the run's jobs through api, and says whether every gate
-// passed and what happens next. An error from GitHub stops here, so it
-// never stands for a check that passed.
+// passed and what happens next. Check needs three jobs, the version's,
+// the gates' and the review sheet's: Needs holds a result for each, or it
+// judges nothing. An error from GitHub stops here, so it never stands for
+// a check that passed.
 func Judge(ctx context.Context, api ghapi.API, r Run) (Verdict, error) {
+	if len(r.Needs) != 3 {
+		return Verdict{}, fmt.Errorf("ci: Check needs the results of the version, gate and review jobs, 3, not %d: %q", len(r.Needs), r.Needs)
+	}
 	jobs, err := r.jobs(ctx, api)
 	if err != nil {
 		return Verdict{}, err
