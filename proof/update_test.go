@@ -143,7 +143,7 @@ func updateVerdict(t *testing.T, pr botPR) (string, bool) {
 	out := filepath.Join(t.TempDir(), "output")
 	step := stepRun(t, checkWorkflow, "Is it a bot's dependency update?")
 	stdout, code, log := runStep(t, step.with(updateStepFake, gh), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head,
-		"IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_OUTPUT="+out)
+		"IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	got, err := os.ReadFile(out)
 	if code != 0 || err != nil {
 		t.Fatalf("the step: exit %d, %v\n%s", code, err, stdout)

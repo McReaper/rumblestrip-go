@@ -6,19 +6,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
 
 const golangciTool = "golangci/"
 
-// WHY: lint runs once per system: a file built for one system only is
-// invisible to a run for any other.
-var targetGOOS = []string{"linux", "windows"}
-
 type golangciReport struct {
-	Issues []golangciIssue `json:"Issues"`
 	Report struct {
 		Linters []struct {
 			Name    string `json:"Name"`
@@ -27,34 +21,33 @@ type golangciReport struct {
 	} `json:"Report"`
 }
 
-type golangciIssue struct {
-	FromLinter string `json:"FromLinter"`
-	Text       string `json:"Text"`
-	Pos        struct {
-		Filename string `json:"Filename"`
-		Line     int    `json:"Line"`
-	} `json:"Pos"`
-}
-
-func runGolangci(t *testing.T, dir, goos string) golangciReport {
+// WHY: golangci-lint's report lists the linters Rumblestrip's config
+// enables; their findings come from the gates.
+func enabledLinters(t *testing.T) []string {
 	t.Helper()
 	config, err := filepath.Abs("../internal/lint/golangci.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.CommandContext(t.Context(), "golangci-lint", "run", "--config", config, "--path-mode", "abs",
+	cmd := exec.CommandContext(t.Context(), "golangci-lint", "run", "--config", config,
 		"--output.json.path", "stdout", "--output.text.path", "stderr", "--show-stats=false", "./...")
-	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), "GOOS="+goos, "GOFLAGS=-mod=readonly")
+	cmd.Dir = cleanDir
+	cmd.Env = append(os.Environ(), "GOFLAGS=-mod=readonly")
 	out, err := cmd.Output()
 	if err != nil && exitCode(err) != 1 {
-		t.Fatalf("golangci-lint (GOOS=%s): %v\n%s", goos, err, stderrOf(err))
+		t.Fatalf("golangci-lint: %v\n%s", err, stderrOf(err))
 	}
 	var r golangciReport
 	if err := json.Unmarshal(out, &r); err != nil {
-		t.Fatalf("golangci-lint (GOOS=%s): %v\n%s", goos, err, out)
+		t.Fatalf("golangci-lint: %v\n%s", err, out)
 	}
-	return r
+	var names []string
+	for _, l := range r.Report.Linters {
+		if l.Enabled {
+			names = append(names, l.Name)
+		}
+	}
+	return names
 }
 
 func stderrOf(err error) string {
@@ -71,34 +64,12 @@ func exitCode(err error) int {
 	return -1
 }
 
-func golangciFindings(t *testing.T, dir string) []finding {
-	t.Helper()
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var all []finding
-	for _, goos := range targetGOOS {
-		for _, is := range runGolangci(t, dir, goos).Issues {
-			rel, err := filepath.Rel(abs, is.Pos.Filename)
-			if err != nil {
-				t.Fatal(err)
-			}
-			f := finding{tool: golangciTool + is.FromLinter, file: filepath.ToSlash(rel), line: is.Pos.Line, text: is.Text}
-			if !slices.Contains(all, f) {
-				all = append(all, f)
-			}
-		}
-	}
-	return all
-}
-
 func TestGolangciFindsNothingInTheCleanTrial(t *testing.T) {
-	check(t, wantsOf(golangciTool), golangciFindings(t, cleanDir))
+	check(t, wantsOf(golangciTool), findingsOf(t, golangciTool, changeOf(t)))
 }
 
 func TestGolangciReportsEveryCase(t *testing.T) {
-	proveCases(t, golangciTool, golangciFindings)
+	proveTool(t, golangciTool)
 }
 
 func TestEveryEnabledLinterHasACase(t *testing.T) {
@@ -108,9 +79,9 @@ func TestEveryEnabledLinterHasACase(t *testing.T) {
 			proven[strings.TrimPrefix(w.tool, golangciTool)] = true
 		}
 	}
-	for _, l := range runGolangci(t, cleanDir, "linux").Report.Linters {
-		if l.Enabled && !proven[l.Name] && l.Name != "typecheck" {
-			t.Errorf("linter %s is enabled but no case under proof/cases proves it fires", l.Name)
+	for _, l := range enabledLinters(t) {
+		if !proven[l] && l != "typecheck" {
+			t.Errorf("linter %s is enabled but no case under proof/cases proves it fires", l)
 		}
 	}
 }

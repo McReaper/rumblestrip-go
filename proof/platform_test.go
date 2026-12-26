@@ -657,8 +657,8 @@ func TestTheCIInitWritesPassesTheWorkflowGates(t *testing.T) {
 	}
 	gitIn(t, dir, "init", "-q")
 	gitIn(t, dir, "add", "-A")
-	check(t, nil, actionlintFindings(t, dir))
-	check(t, nil, zizmorFindings(t, dir))
+	check(t, nil, findingsOf(t, "actionlint/", dir))
+	check(t, nil, findingsOf(t, "zizmor/", dir))
 }
 
 // WHY: the plugin is how an app gets Rumblestrip's skills, rules and hooks;
@@ -703,7 +703,7 @@ func TestThePluginShipsWhatItsManifestsAndHooksName(t *testing.T) {
 
 func hookRun(t *testing.T, input string, args ...string) (string, int) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), append([]string{"hook"}, args...)...)
+	cmd := exec.CommandContext(t.Context(), built(t), append([]string{"hook"}, args...)...)
 	cmd.Stdin = strings.NewReader(input)
 	out, err := cmd.CombinedOutput()
 	if err == nil {

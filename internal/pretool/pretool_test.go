@@ -101,6 +101,7 @@ func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeItsInstructionsOrTheGa
 		".rumblestrip/reread.jsonl":         true,
 		".rumblestrip/gates.json.bak":       true,
 		".rumblestrip/gates.json":           false,
+		".Rumblestrip/Gates.json":           false,
 		"AGENTS.md":                         false,
 		"internal/notes/notes.go":           false,
 		"features/notes.feature":            false,
@@ -160,8 +161,10 @@ func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
 		{sub, filepath.Join(dir, ".github", "x"), true},
 		{sub, "../.github/x", true},
 		{sub, "../.rumblestrip/app.json", true},
+		{dir, ".gıthub/x", true},
+		{sub, "../notes.go", false},
+		{dir, "new/../notes.go", false},
 		{sub, "../.rumblestrip/gates.json", false},
-		{dir, "./.rumblestrip/gates.json", false},
 		{dir, "new/../.rumblestrip/gates.json", false},
 		{sub, filepath.Join(sub, ".github", "x"), false},
 		{sub, ".github/x", false},
@@ -187,8 +190,9 @@ func TestANotebookEditIsJudgedByItsNotebook(t *testing.T) {
 }
 
 // WHY: the image reads the host's paths as the host does: from its cwd,
-// "." and ".." taken, in either case, a Windows name's trailing dots and
-// spaces dropped. What the image can't follow fails.
+// "." and ".." taken, the root in any case, a Windows name's trailing dots
+// and spaces dropped, a Linux one's kept. What the image can't follow
+// fails.
 func TestTheHostsPathsAreReadAsTheHostReadsThem(t *testing.T) {
 	linux := pretool.Host{Root: "/home/u/repo", Image: "/work"}
 	windows := pretool.Host{Root: `C:\Users\u\repo`, Image: "/work"}
@@ -201,6 +205,10 @@ func TestTheHostsPathsAreReadAsTheHostReadsThem(t *testing.T) {
 		{linux, "/home/u/repo", "/home/u//repo/./a/../.github/x", "/work/.github/x"},
 		{linux, "/home/u/repo", "/home/u/other/x", "/home/u/other/x"},
 		{linux, "/home/u/repo", "/home/u/repository/x", "/home/u/repository/x"},
+		{linux, "/home/u/repo", "/home/u/repo/d./e /x", "/work/d./e /x"},
+		{linux, "/home/u/repo", "/home/u/REPO/x", "/work/x"},
+		{pretool.Host{Root: "/home/u/repo//", Image: "/work"}, "/home/u/repo", "x", "/work/x"},
+		{pretool.Host{Root: `C:\Users\u\Iris`, Image: "/work"}, `C:\`, `C:\Users\u\ırıs\x`, "/work/x"},
 		{windows, `C:\Users\u\repo\sub`, `..\.github \x`, "/work/.github/x"},
 		{windows, `C:\Users\u\repo`, `\Users\U\Repo\x.go`, "/work/x.go"},
 		{windows, `C:\Users\u\repo`, `/c/users/u/repo/x.go`, "/work/x.go"},
@@ -214,5 +222,8 @@ func TestTheHostsPathsAreReadAsTheHostReadsThem(t *testing.T) {
 		if got, err := windows.Path(`C:\Users\u\repo`, p); err == nil {
 			t.Errorf("%s: %q, want an error", p, got)
 		}
+	}
+	if got, err := linux.Path("", ".github/x"); err == nil {
+		t.Errorf("a relative path with no cwd: %q, want an error", got)
 	}
 }

@@ -34,7 +34,13 @@ func inRepository(dir, file string) (at, rel string, err error) {
 		return at, "", err
 	}
 	rel, _ = files.Rel(root, at)
-	return at, strings.ToLower(rel), nil
+	return at, fold(rel), nil
+}
+
+// WHY: strings.EqualFold leaves ı and I apart, which the file systems that
+// fold case take as one letter: upper case first brings them together.
+func fold(s string) string {
+	return strings.ToLower(strings.ToUpper(s))
 }
 
 // WHY: git reads its hooks, and core.hooksPath, from its own directory:
@@ -42,7 +48,7 @@ func inRepository(dir, file string) (at, rel string, err error) {
 // repository, a worktree's main checkout included.
 func inGitDir(at string) bool {
 	for name := range strings.SplitSeq(filepath.ToSlash(at), "/") {
-		if strings.EqualFold(name, ".git") {
+		if fold(name) == ".git" {
 			return true
 		}
 	}
@@ -98,7 +104,7 @@ func lookup(dir, name string) (string, error) {
 		return "", nil
 	}
 	for _, e := range entries {
-		if strings.EqualFold(e.Name(), name) {
+		if strings.EqualFold(e.Name(), name) || fold(e.Name()) == fold(name) {
 			return filepath.Join(dir, e.Name()), nil
 		}
 	}

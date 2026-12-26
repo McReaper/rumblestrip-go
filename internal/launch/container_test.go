@@ -140,3 +140,33 @@ func TestContainersStopWithTheirSession(t *testing.T) {
 		t.Errorf("with Docker down, a session's end ended %d: %q", got.code, got.out+got.err)
 	}
 }
+
+// WHY: a symlink outside the repository can lead into it, and the image
+// sees neither: the launcher resolves the hook's paths on the host, and
+// hands the image the root's own, as RUMBLESTRIP_HOST_ROOT names it. A path
+// that leads nowhere is refused before the image reads it.
+func TestTheHooksPathsAreResolvedOnTheHost(t *testing.T) {
+	root, outside := t.TempDir(), t.TempDir()
+	if err := os.Mkdir(filepath.Join(root, ".github"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"r": root, "gone": filepath.Join(root, "missing.yml")} {
+		if err := os.Symlink(target, filepath.Join(outside, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r := newRig(t).pulled()
+	r.repo.Root = root
+	link := filepath.Join(outside, "r")
+	got := r.run(t, `{"tool_name":"Write","cwd":"`+link+`","tool_input":{"file_path":"`+link+`/.github/x","content":"y"}}`, "hook", "pre-tool")
+	want := `{"cwd":"` + root + `","tool_input":{"content":"y","file_path":"` + root + `/.github/x"},"tool_name":"Write"}`
+	if got.code != 0 || len(r.docker.input) != 1 || r.docker.input[0] != want {
+		t.Errorf("an edit through a symlink ended %d; the image read %q, want %q", got.code, r.docker.input, want)
+	}
+	for _, file := range []string{filepath.Join(outside, "gone"), filepath.Join(outside, "gone", "x")} {
+		got = r.run(t, `{"tool_name":"Write","cwd":"`+root+`","tool_input":{"file_path":"`+file+`"}}`, "hook", "pre-tool")
+		if got.code != 2 || !strings.Contains(got.err, "can't be resolved on this machine") || len(r.docker.input) != 1 {
+			t.Errorf("an edit through a symlink that leads nowhere, %s, ended %d: %s", file, got.code, got.err)
+		}
+	}
+}

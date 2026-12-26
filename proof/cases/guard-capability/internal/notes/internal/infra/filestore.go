@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/McReaper/rumblestrip-go/template/internal/notes/internal/domain"
+	"github.com/McReaper/rumblestrip-go/template/internal/platform/atomicfile"
 )
 
 const ext = ".json"
@@ -47,26 +49,32 @@ func (s *FileStore) Save(_ context.Context, n domain.Note) error {
 	if err != nil {
 		return fmt.Errorf("encode note %s: %w", n.ID, err)
 	}
-	f, err := s.root.OpenFile(string(n.ID)+ext, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+	err = atomicfile.Create(s.root, string(n.ID)+ext, data)
+	if err == nil {
+		err = s.root.Chmod(string(n.ID)+ext, 0o640)
+	}
 	if errors.Is(err, fs.ErrExist) {
 		return fmt.Errorf("note %s already exists", n.ID)
 	}
 	if err != nil {
-		return fmt.Errorf("create note %s: %w", n.ID, err)
-	}
-	_, werr := f.Write(data)
-	cerr := f.Close()
-	if err := errors.Join(werr, cerr); err != nil {
 		return fmt.Errorf("write note %s: %w", n.ID, err)
 	}
 	return nil
 }
 
+// WHY: a note's file is named by its id, which ends with the second the
+// note was created in, so the names alone sort the notes, and only the
+// newest are read. A list costs its limit, not the whole store, and a file
+// it can't read fails only the lists that reach it, naming it: a note left
+// out without a word would be worse. A temporary file a save left behind,
+// .<name>.<random>.tmp, never matches the pattern, so no list reads it.
 func (s *FileStore) Newest(_ context.Context, limit int) ([]domain.Note, error) {
 	names, err := fs.Glob(s.root.FS(), "*"+ext)
 	if err != nil {
 		return nil, fmt.Errorf("list the notes: %w", err)
 	}
+	newestFirst(names)
+	names = names[:min(limit, len(names))]
 	notes := make([]domain.Note, 0, len(names))
 	for _, name := range names {
 		n, err := s.read(name)
@@ -75,13 +83,30 @@ func (s *FileStore) Newest(_ context.Context, limit int) ([]domain.Note, error) 
 		}
 		notes = append(notes, n)
 	}
-	slices.SortFunc(notes, func(a, b domain.Note) int {
-		if c := b.Created.Compare(a.Created); c != 0 {
-			return c
-		}
-		return strings.Compare(string(a.ID), string(b.ID))
+	return notes, nil
+}
+
+// WHY: the time an id ends with, written as domain.IDTime writes it, sorts
+// as text in the order of time, so each name is read once, not on every
+// comparison. A name that doesn't end with a time is no note this store
+// wrote; it sorts last, so it fails only a list that reads every note.
+func newestFirst(names []string) {
+	times := make(map[string]string, len(names))
+	for _, name := range names {
+		times[name] = timeOf(name)
+	}
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(strings.Compare(times[b], times[a]), strings.Compare(a, b))
 	})
-	return notes[:min(limit, len(notes))], nil
+}
+
+func timeOf(name string) string {
+	id := strings.TrimSuffix(name, ext)
+	suffix := id[len(id)-min(len(id), len(domain.IDTime)):]
+	if _, err := time.Parse(domain.IDTime, suffix); err != nil {
+		return ""
+	}
+	return suffix
 }
 
 func (s *FileStore) read(name string) (domain.Note, error) {

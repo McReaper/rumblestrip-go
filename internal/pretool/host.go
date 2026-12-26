@@ -27,16 +27,20 @@ var (
 //
 // WHY: the image resolves the path, where the host's names don't exist,
 // so the host's spellings are undone first: backslashes, "." and "..",
-// either case, and the trailing dots and spaces Windows drops. What the
-// image can't follow fails: on Windows a short name, a stream or a device
-// path, and anywhere a ".." right after a symlink, which the system takes
-// from the symlink's target.
+// the root in any case, and on Windows the trailing dots and spaces it
+// drops. What the image can't follow fails: on Windows a short name, a
+// stream or a device path, a relative path with no directory to start
+// from, and a ".." right after a symlink, which the system takes from the
+// symlink's target.
 func (h Host) Path(cwd, p string) (string, error) {
 	if p == "" {
 		return "", nil
 	}
 	v := h.view()
 	q := v.slashes(p)
+	if !v.absolute(q) && cwd == "" {
+		return "", errors.New("a relative path, and no directory it starts from")
+	}
 	if !v.absolute(q) {
 		q = v.join(v.slashes(cwd), q)
 	}
@@ -47,8 +51,8 @@ func (h Host) Path(cwd, p string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	at, inside := v.image(q)
-	if err := v.windowsNames(q, inside); err != nil {
+	at, names, inside := v.image(q)
+	if err := v.windowsNames(names); err != nil {
 		return "", err
 	}
 	if !inside {
@@ -64,7 +68,7 @@ type hostView struct {
 }
 
 func (h Host) view() hostView {
-	root := strings.TrimSuffix(strings.ReplaceAll(h.Root, `\`, "/"), "/")
+	root := strings.TrimRight(strings.ReplaceAll(h.Root, `\`, "/"), "/")
 	return hostView{Host: h, root: root, windows: len(root) >= 2 && root[1] == ':'}
 }
 
@@ -107,10 +111,14 @@ func (v hostView) clean(q string) (string, error) {
 	return head + strings.Join(names, "/"), nil
 }
 
-// WHY: a name of dots and spaces alone, but "." and "..", Windows reads in
-// ways the image can't tell.
+// WHY: Windows drops a name's trailing dots and spaces, and reads a name
+// of dots and spaces alone, but "." and "..", in ways the image can't
+// tell. Linux and macOS keep them: "d." is a name of its own there.
 func (v hostView) step(head string, names []string, name string) ([]string, error) {
-	trimmed := strings.TrimRight(name, ". ")
+	trimmed := name
+	if v.windows {
+		trimmed = strings.TrimRight(name, ". ")
+	}
 	switch {
 	case name == "" || name == ".":
 		return names, nil
@@ -127,7 +135,7 @@ func (v hostView) step(head string, names []string, name string) ([]string, erro
 }
 
 func (v hostView) notAfterSymlink(q string) error {
-	at, inside := v.image(q)
+	at, _, inside := v.image(q)
 	if !inside {
 		return nil
 	}
@@ -148,28 +156,38 @@ func (v hostView) notAfterSymlink(q string) error {
 
 // WHY: a host that folds case, Windows' or macOS', names the root in any
 // case; one that doesn't has no other repository by that name to edit.
-func (v hostView) image(q string) (string, bool) {
-	n := len(v.root)
-	if len(q) < n || !strings.EqualFold(q[:n], v.root) || len(q) > n && q[n] != '/' {
-		return "", false
+// The names past the root, or past the drive when the path is outside it,
+// are the ones Windows could read as another.
+func (v hostView) image(q string) (at string, names []string, inside bool) {
+	root, all := strings.Split(v.root, "/"), strings.Split(q, "/")
+	if len(all) < len(root) || !sameNames(all[:len(root)], root) {
+		return "", all[min(1, len(all)):], false
 	}
-	return v.Image + q[n:], true
+	if names = all[len(root):]; len(names) > 0 {
+		return v.Image + "/" + strings.Join(names, "/"), names, true
+	}
+	return v.Image, nil, true
+}
+
+func sameNames(a, b []string) bool {
+	for i := range a {
+		if !strings.EqualFold(a[i], b[i]) && fold(a[i]) != fold(b[i]) {
+			return false
+		}
+	}
+	return true
 }
 
 // WHY: Windows reads a name with ~ and a digit as a short name, and one
-// with a colon past the drive as a stream: either may be anything in the
-// repository, the root's own names aside.
-func (v hostView) windowsNames(q string, inside bool) error {
+// with a colon as a stream: either may be anything in the repository.
+func (v hostView) windowsNames(names []string) error {
 	if !v.windows {
 		return nil
 	}
-	if inside {
-		q = q[len(v.root):]
-	} else if len(q) >= 2 && driveLetter.MatchString(q[:2]) {
-		q = q[2:]
-	}
-	if strings.Contains(q, ":") || shortName.MatchString(q) {
-		return errors.New("a Windows short name or stream: " + q)
+	for _, name := range names {
+		if strings.Contains(name, ":") || shortName.MatchString(name) {
+			return errors.New("a Windows short name or stream: " + name)
+		}
 	}
 	return nil
 }
