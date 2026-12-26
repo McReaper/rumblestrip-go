@@ -334,7 +334,7 @@ func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *t
 		)
 		out := filepath.Join(t.TempDir(), "output")
 		stdout, code, log := runStep(t, stepRun(t, checkWorkflow, "Post the review sheet and the owner's approval status").with(sheetFake, gh),
-			"APP="+c.app, "RUMBLESTRIP="+built(t, "rumblestrip"), "UPDATE="+c.update, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED="+c.approved, "GITHUB_OUTPUT="+out)
+			"APP="+c.app, "RUMBLESTRIP="+built(t), "UPDATE="+c.update, "PR=7", "HEAD=abc", "BASE=main", "OWNER=octo", "APPROVED="+c.approved, "GITHUB_OUTPUT="+out)
 		commented := strings.Contains(log, " repos/o/r/issues/7/comments ") || strings.Contains(log, " repos/o/r/issues/comments/42 ")
 		if status := gh.field(t, "state"); code != 0 || commented != c.comments || status != c.status || gh.field(t, "context") != approvalStatus || !strings.HasPrefix(readFile(t, out), "approval=") {
 			t.Errorf("%s, update %s, approved %s, commented before %q: exit %d, commented %v, want %v; status %s, want %s:\n%s\n%s", filepath.Base(c.app), c.update, c.approved, c.before, code, commented, c.comments, status, c.status, stdout, log)
