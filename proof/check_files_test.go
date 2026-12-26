@@ -47,6 +47,24 @@ func TestCheckFailsOnAWorkflowAScriptAndASecret(t *testing.T) {
 	}
 }
 
+// WHY: git applies a .gitattributes file in any directory, and "*.go -diff"
+// makes it print "Binary files differ" for a Go file: a scan of git's diff
+// would miss a secret in one, committed or staged.
+func TestTheSecretsCheckReadsPastGitattributes(t *testing.T) {
+	for _, commit := range []bool{true, false} {
+		dir := changeOf(t, caseNamed(t, "guard-nested-attributes"))
+		apply(t, caseNamed(t, "s1-secrets"), dir)
+		gitIn(t, dir, "add", "-A")
+		if commit {
+			gitIn(t, dir, "commit", "-q", "-m", "a secret")
+		}
+		out, code := runRumblestrip(t, dir, "check", "--only", "gitleaks", "--base", "base")
+		if code != 1 || !strings.Contains(out, "internal/notes/internal/add/config.go:3: generic-api-key") {
+			t.Errorf("a secret under *.go -diff, committed %t: exit %d\n%s", commit, code, out)
+		}
+	}
+}
+
 // WHY: an app keeps rumblestrip.yml and rumblestrip-approval.yml, pinned to a rumblestrip
 // version; once that version needs them otherwise, a permission more or a
 // file more, the app's own check says so and rumblestrip init writes them again.

@@ -4,10 +4,8 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	"fmt"
 	"os"
 	"regexp"
-	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
@@ -100,39 +98,27 @@ func (c *code) changedSince(ctx context.Context, commit string) (int, error) {
 }
 
 // WHY: the lines added and removed both count, so rewriting a function
-// counts twice its size: it changed that much of what a doc may say.
+// counts twice its size: it changed that much of what a doc may say. They
+// come from the patch: --numstat prints "-" for a file a .gitattributes
+// line marks binary, even with --text.
 func (c *code) linesSince(ctx context.Context, commit string) (int, error) {
 	if n, ok := c.since[commit]; ok {
 		return n, nil
 	}
-	out, err := git.Run(ctx, c.dir, "diff", "--numstat", "-z", "--no-renames", commit, "--", "*.go")
+	out, err := git.Diff(ctx, c.dir, "-U0", "--no-prefix", "--no-renames", commit, "--", "*.go")
+	if err != nil {
+		return 0, err
+	}
+	p, err := git.ParsePatch(out)
 	if err != nil {
 		return 0, err
 	}
 	changed := c.untracked
-	for rec := range strings.SplitSeq(out, "\x00") {
-		n, err := c.numstatLines(rec)
-		if err != nil {
-			return 0, err
+	for _, f := range p.Files() {
+		if c.counts(f) {
+			changed += len(p.Added[f]) + len(p.Gone[f])
 		}
-		changed += n
 	}
 	c.since[commit] = changed
 	return changed, nil
-}
-
-func (c *code) numstatLines(rec string) (int, error) {
-	f := strings.SplitN(rec, "\t", 3)
-	if len(f) < 3 || f[0] == "-" || !c.counts(f[2]) {
-		return 0, nil
-	}
-	added, err := strconv.Atoi(f[0])
-	if err != nil {
-		return 0, fmt.Errorf("git diff --numstat: %q: %w", rec, err)
-	}
-	removed, err := strconv.Atoi(f[1])
-	if err != nil {
-		return 0, fmt.Errorf("git diff --numstat: %q: %w", rec, err)
-	}
-	return added + removed, nil
 }

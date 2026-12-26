@@ -68,6 +68,21 @@ func TestParseRefusesAStatusWithNoPath(t *testing.T) {
 	}
 }
 
+// WHY: a patch the guard can't read whole hides lines from it, so it fails
+// rather than judge part of the change: a file the status doesn't list, a
+// hunk cut short, a line no hunk holds.
+func TestParseRefusesAPatchItCantReadWhole(t *testing.T) {
+	for name, patch := range map[string]string{
+		"a file the status doesn't list": "--- /dev/null\n+++ b.go\n@@ -0,0 +1 @@\n+x\n",
+		"a hunk cut short":               "--- a.go\n+++ a.go\n@@ -1 +1,2 @@\n-x\n+y\n",
+		"a line no hunk holds":           "--- a.go\n+++ a.go\n@@ -1 +1 @@\n-x\n?y\n+y\n",
+	} {
+		if d, err := guard.Parse("M\x00a.go\x00", patch); err == nil {
+			t.Errorf("%s: Parse = %+v, want an error", name, d)
+		}
+	}
+}
+
 // WHY: a .gitattributes line makes git print "Binary files differ" for a
 // file, git quotes a name with a non-ASCII letter, and an added "++ x"
 // reads like a header: the guard reads every line a change adds, whatever

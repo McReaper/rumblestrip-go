@@ -12,6 +12,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/lint"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -28,6 +29,8 @@ type Leak struct {
 //
 // WHY: Rumblestrip's config goes with every scan; without --config gitleaks
 // reads the repository's own .gitleaks.toml, which could allow a secret.
+// The git gitleaks runs reads no .gitattributes: a line like "*.go -diff"
+// in one would print a Go file as "Binary files differ", unscanned.
 func Scan(ctx context.Context, dir string, scope ...string) (leaks []Leak, err error) {
 	config, err := files.WriteTemp("rumblestrip-gitleaks-*.toml", lint.Gitleaks)
 	if err != nil {
@@ -35,7 +38,7 @@ func Scan(ctx context.Context, dir string, scope ...string) (leaks []Leak, err e
 	}
 	defer func() { err = errors.Join(err, os.Remove(config)) }()
 	argv := append([]string{"gitleaks", "git", "--no-banner", "--redact", "--config", config, "-f", "json", "-r", "-"}, scope...)
-	out, err := run.Command(ctx, dir, append(argv, ".")...)
+	out, err := run.Run(ctx, run.Cmd{Dir: dir, Env: []string{git.NoAttributes}, Argv: append(argv, ".")})
 	if err != nil {
 		return nil, err
 	}

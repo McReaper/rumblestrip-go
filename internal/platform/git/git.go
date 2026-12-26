@@ -30,7 +30,8 @@ func Run(ctx context.Context, dir string, args ...string) (string, error) {
 // Diff runs git diff with args in dir and returns its standard output,
 // alike whatever the repository holds: every file compared as text, with
 // no external diff and no text conversion, uncolored, and a name with a
-// non-ASCII letter left unquoted.
+// non-ASCII letter left unquoted. Read its patch with ParsePatch: --numstat
+// ignores --text, and still prints "-" for a file marked binary.
 //
 // WHY: a committed .gitattributes line like "*.go -diff" makes git print
 // "Binary files differ" for every Go file, and git quotes a non-ASCII name
@@ -40,6 +41,13 @@ func Diff(ctx context.Context, dir string, args ...string) (string, error) {
 		"-c", "core.quotePath=false", "diff", "--text", "--no-ext-diff", "--no-textconv", "--no-color",
 	}, args...)...)
 }
+
+// NoAttributes is the environment variable that keeps git from reading the
+// repository's .gitattributes files, for a tool that runs git itself.
+//
+// WHY: GIT_ATTR_SOURCE has git read them from a tree instead, here the
+// empty one, by its SHA-1 name: GitHub hosts SHA-1 repositories only.
+const NoAttributes = "GIT_ATTR_SOURCE=4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 var githubRemote = regexp.MustCompile(`github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$`)
 
