@@ -152,7 +152,7 @@ Drift: hollow tests, written to pass or changed to pass.
 - **Every test asserts something:** `rumblestrip-vet testassert`.
   - Proof: `e6-tests`.
 - **No mocks.** depguard denies gomock and testify, so a test's fake implements the interface.
-  - Proof: `m3-consistency`.
+  - Proof: `m3-libraries`.
 - **Guided:**
   - property tests with `rapid`, and native fuzzing;
   - golden files;
@@ -191,9 +191,9 @@ Drift: each session brings its own library.
 - depguard allows one library per need: slog, the standard errors, go-cmp, the MCP go-sdk and cobra (ADR 2).
 - forbidigo refuses `fmt.Print*`.
 - modernize.
-- tagliatelle wants snake_case JSON. Another program's format is decoded in its own casing, in infra or the platform.
+- tagliatelle wants snake_case JSON, except in infra and the platform, which decode other programs' formats.
 
-Proof: `m3-consistency`.
+Proof: `m3-consistency`, `m3-libraries`.
 
 ## M4: one home per rule (partial)
 
@@ -222,7 +222,7 @@ Proof: `m5-minimality`, `m5-deadcode`, `m5-only-tests`. Left to review: speculat
 - `rumblestrip sweep` refuses a log message written twice.
 - forbidigo allows `panic` and `recover` in the platform only, and `os.Exit` in main only.
 
-Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an event deserves a log.
+Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Left to review: whether an event deserves a log.
 
 ## M8, S10: dependencies and supply chain (blocking)
 
