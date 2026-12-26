@@ -87,7 +87,8 @@ func (c Check) latestRun(ctx context.Context, r *Report, pr *pullRequest) error 
 // WHY: Rumblestrip plans the gates in Go, from rumblestrip check's, and
 // the gates.json of the pull request's base turns some off, as the
 // candidate's workflow reads them. Each one left runs a job. The judge
-// runs at the candidate, so its own list is the candidate's.
+// runs at the candidate's commit (see atCandidate), so its own list is the
+// candidate's.
 func (c Check) planned(ctx context.Context, pr pullRequest) (map[string]bool, error) {
 	var gates struct {
 		Off map[string]string `json:"off"`
