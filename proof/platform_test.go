@@ -19,6 +19,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 )
 
@@ -404,6 +405,25 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 				t.Errorf("the session's end hook, matching %q, runs on %s: %t", end[0].Matcher, reason, !runs)
 			}
 		}
+	}
+}
+
+// WHY: the owner asks the agent to turn a gate off or back on, so the
+// settings let it edit the gates file, and deny the other files Rumblestrip
+// keeps in .rumblestrip/. The pre-tool hook refuses any other file there.
+func TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile(t *testing.T) {
+	var project claudeSettings
+	if err := json.Unmarshal([]byte(initFiles(t)[".claude/settings.json"]), &project); err != nil {
+		t.Fatal(err)
+	}
+	var denied []string
+	for _, rule := range project.Permissions.Deny {
+		if f, ok := strings.CutPrefix(rule, "Edit(./.rumblestrip/"); ok {
+			denied = append(denied, ".rumblestrip/"+strings.TrimSuffix(f, ")"))
+		}
+	}
+	if want := []string{ghapp.RepoFile, staledocs.File}; !slices.Equal(denied, want) {
+		t.Errorf("the settings deny editing %q in .rumblestrip/, want %q and never %s", denied, want, guard.GatesFile)
 	}
 }
 

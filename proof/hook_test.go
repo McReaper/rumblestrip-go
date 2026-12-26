@@ -63,6 +63,31 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 	}
 }
 
+// WHY: the owner asks the agent to turn a gate off or on. Of what runs or
+// configures the checks, the hook lets it edit the gates file alone, which
+// the guard then holds for the owner.
+func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	for file, code := range map[string]int{
+		".rumblestrip/gates.json":           0,
+		".rumblestrip/reread.jsonl":         2,
+		".rumblestrip/app.json":             2,
+		".github/workflows/rumblestrip.yml": 2,
+		".claude/settings.json":             2,
+	} {
+		data, err := json.Marshal(map[string]any{"tool_name": "Write", "cwd": dir, "tool_input": map[string]string{"file_path": filepath.Join(dir, filepath.FromSlash(file))}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if out, got := hookRun(t, string(data), "pre-tool"); got != code || code == 2 && !strings.Contains(out, "the owner's to change") {
+			t.Errorf("an edit of %s: exit %d, want %d\n%s", file, got, code, out)
+		}
+	}
+}
+
 // WHY: an edit is judged where it writes, not where its path points: from
 // a subdirectory, through a symlink, into git's own directory, whose hooks
 // and settings could silence the checks, or as NotebookEdit names it.
@@ -136,6 +161,7 @@ func TestThePreToolHookReadsTheHostsPathsAsTheHostDoes(t *testing.T) {
 		{"/home/u/repo//", "/home/u/repo", "Write", ".github/x", true},
 		{"/home/u/repo", "", "Write", ".github/x", true},
 		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/internal/x.go", false},
+		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/repo/.rumblestrip/gates.json", false},
 		{"/home/u/repo", "/home/u/repo/sub", "Write", "x.go", false},
 		{"/home/u/repo", "/home/u/repo", "Write", "/home/u/other/.github/x", false},
 		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `.github\x`, true},
@@ -148,6 +174,7 @@ func TestThePreToolHookReadsTheHostsPathsAsTheHostDoes(t *testing.T) {
 		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `c:\users\U\REPO\.GitHub\x`, true},
 		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `/c/Users/u/repo/.github/x`, true},
 		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\repo\internal\x.go`, false},
+		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `C:\Users\u\repo\.rumblestrip\gates.json`, false},
 		{`C:\Users\u\repo`, `C:\Users\u\repo\sub`, "Write", `x.go`, false},
 		{`C:\Users\u\repo`, `C:\Users\u\repo`, "Write", `D:\elsewhere\.github\x`, false},
 	} {
