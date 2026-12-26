@@ -1,6 +1,20 @@
 # M10: package state set by init, and a domain that reads the clock and the environment (allowed at the edges, not here).
-golangci/depguard internal/notes/internal/domain/clock.go:4 import 'os' is not allowed from list 'pure\-domain': M10/E1: the domain
-golangci/forbidigo internal/notes/internal/domain/clock.go:9 use of `os\.Getenv` forbidden because "M10: the domain takes configurat
-golangci/forbidigo internal/notes/internal/domain/clock.go:9 use of `time\.Now` forbidden because "M10: the domain takes the time as
+# The domain waits, reads paths, speaks HTTP and calls the system, and pkg/ reads the clock and the environment.
+# net/url does no I/O and passes. A test may read the clock and the environment, and wait: wait_test.go passes.
+golangci/depguard internal/notes/internal/domain/clock.go:4 import 'os' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/forbidigo internal/notes/internal/domain/clock.go:9 use of `os\.Getenv` forbidden because "M10: the domain and pkg/ take configurat
+golangci/forbidigo internal/notes/internal/domain/clock.go:9 use of `time\.Now` forbidden because "M10: the domain and pkg/ take the time as
+golangci/depguard internal/notes/internal/domain/home.go:3 import 'syscall' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/wait.go:4 import 'net/http' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/depguard internal/notes/internal/domain/wait.go:6 import 'path/filepath' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O, and filepath
+golangci/forbidigo internal/notes/internal/domain/wait.go:11 use of `time\.Sleep` forbidden because "M10: the domain and pkg/ never wait
+golangci/forbidigo internal/notes/internal/domain/wait.go:12 use of `time\.After` forbidden because "M10: the domain and pkg/ never wait
+golangci/forbidigo internal/notes/internal/domain/wait.go:13 use of `time\.Tick` forbidden because "M10: the domain and pkg/ never wait
+golangci/forbidigo internal/notes/internal/domain/wait.go:14 use of `time\.NewTimer` forbidden because "M10: the domain and pkg/ never wait
+golangci/forbidigo internal/notes/internal/domain/wait.go:15 use of `time\.NewTicker` forbidden because "M10: the domain and pkg/ never wait
+golangci/forbidigo internal/notes/internal/domain/wait.go:16 use of `time\.AfterFunc` forbidden because "M10: the domain and pkg/ never wait
+golangci/depguard pkg/stamp/stamp.go:5 import 'os' is not allowed from list 'pure': M10/E1: the domain and pkg/ do no I/O
+golangci/forbidigo pkg/stamp/stamp.go:11 use of `os\.Getenv` forbidden because "M10: the domain and pkg/ take configurat
+golangci/forbidigo pkg/stamp/stamp.go:11 use of `time\.Now` forbidden because "M10: the domain and pkg/ take the time as
 golangci/gochecknoglobals internal/notes/internal/m10case/m10.go:3 Counter is a global variable
 golangci/gochecknoinits internal/notes/internal/m10case/m10.go:5 don't use `init` function
