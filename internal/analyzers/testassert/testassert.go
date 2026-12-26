@@ -19,7 +19,6 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/layout"
 	"golang.org/x/tools/go/analysis"
-	"golang.org/x/tools/go/types/typeutil"
 )
 
 // New returns the analyzer.
@@ -133,29 +132,41 @@ func (c *checker) handsT(call *ast.CallExpr) bool {
 // T itself: a method of the T, like Run or Log, asserts nothing, unless it
 // runs a function of the package that does.
 func (c *checker) helperChecks(call *ast.CallExpr) bool {
-	fn := typeutil.StaticCallee(c.pass.TypesInfo, call)
-	if fn == nil || c.decls[fn.Origin()] == nil {
-		return passesT(c.pass, call) || slices.ContainsFunc(call.Args, c.namesAChecker)
+	if decl, ok := c.decls[funcNamed(c.pass.TypesInfo, call.Fun)]; ok {
+		return c.bodyChecks(decl)
 	}
-	return c.bodyChecks(c.decls[fn.Origin()])
+	return passesT(c.pass, call) || c.runsAChecker(call)
 }
 
 // WHY: t.Run("v", testValue) runs a function of the package as a subtest,
 // so its body checks for the test.
-func (c *checker) namesAChecker(arg ast.Expr) bool {
+func (c *checker) runsAChecker(call *ast.CallExpr) bool {
+	for _, a := range call.Args {
+		if decl, ok := c.decls[funcNamed(c.pass.TypesInfo, a)]; ok && c.bodyChecks(decl) {
+			return true
+		}
+	}
+	return false
+}
+
+// WHY: a function is named by an identifier, or by a selector for a method
+// or another package's function; a generic one is known by its origin.
+func funcNamed(info *types.Info, e ast.Expr) *types.Func {
 	var id *ast.Ident
-	switch a := ast.Unparen(arg).(type) {
+	switch x := ast.Unparen(e).(type) {
 	case *ast.Ident:
-		id = a
+		id = x
 	case *ast.SelectorExpr:
-		id = a.Sel
+		id = x.Sel
+	case *ast.IndexExpr:
+		return funcNamed(info, x.X)
+	case *ast.IndexListExpr:
+		return funcNamed(info, x.X)
 	}
-	fn, ok := c.pass.TypesInfo.Uses[id].(*types.Func)
-	if !ok {
-		return false
+	if fn, ok := info.Uses[id].(*types.Func); ok {
+		return fn.Origin()
 	}
-	decl, ok := c.decls[fn.Origin()]
-	return ok && c.bodyChecks(decl)
+	return nil
 }
 
 func (c *checker) bodyChecks(decl *ast.FuncDecl) bool {

@@ -216,3 +216,22 @@ func testNothing(t *testing.T) {}
 func TestRunsANamedSubtestThatChecksNothing(t *testing.T) { // want `M6: TestRunsANamedSubtestThatChecksNothing only fails`
 	t.Run("nothing", testNothing)
 }
+
+func equalOf[V comparable](t *testing.T, got, want V) {
+	if got != want {
+		t.Errorf("got %v, want %v", got, want)
+	}
+}
+
+func TestDelegatesToAGenericHelper(t *testing.T) {
+	n, _ := Do()
+	equalOf[int](t, n, 1)
+	equalOf(t, n, 1)
+}
+
+func noop[V any](t *testing.T, v V) {}
+
+func TestDelegatesToAnEmptyGenericHelper(t *testing.T) { // want `M6: TestDelegatesToAnEmptyGenericHelper only fails`
+	noop(t, 1)
+	noop[int](t, 1)
+}
