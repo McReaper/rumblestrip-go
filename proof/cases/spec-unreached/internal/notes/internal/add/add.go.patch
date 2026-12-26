@@ -1,0 +1,19 @@
+@@
+ 	"context"
++	"errors"
+ 	"fmt"
++	"strings"
+ 	"time"
+@@
+ 	}
++	if strings.HasPrefix(args.Body, "#") {
++		return Out{}, errors.New("add a note: a text can't start with #")
++	}
++	if strings.HasSuffix(args.Body, "?") {
++		return Out{}, errors.New("add a note: a text can't end with ?")
++	}
+ 	n := domain.New(title, args.Body, a.now())
++	if _, err := domain.ParseNoteID(string(n.ID)); err != nil {
++		return Out{}, err
++	}
+ 	if err := a.store.Save(ctx, n); err != nil {

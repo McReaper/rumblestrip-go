@@ -1,0 +1,14 @@
+@@
++
++  @wip
++  Scenario: A deleted note leaves the list
++    Given the note "Groceries"
++    When I delete the note "Groceries"
++    Then the list shows 0 notes
++
++  Scenario: An empty notebook lists nothing
++    When I run "list-notes"
++    Then the list is empty
++
++  Scenario: The last note added is remembered
++    Then the last title added is "Groceries"

@@ -159,13 +159,13 @@ func TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow(t *testing.T) {
 	pull := `{"number": 9, "state": "open", "base": {"ref": "spec/x"}, "head": {"ref": "feat/x"}`
 	stacked := pull + `, "stack": {"base": {"ref": "main", "sha": "4a4b22ea4340440f66df2c0b1a70eb0049833240"}, "id": 4228955, "number": 20, "position": 2, "size": 3}}`
 	in := fakeGitHub(t, route{"GET repos/o/r/pulls/9 2026-03-10", []string{stacked}})
-	out, code, _ := runStep(t, script.with(fake, in), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t, "rumblestrip"))
+	out, code, _ := runStep(t, script.with(fake, in), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t))
 	if code != 0 || !strings.Contains(out, "in stack 20") {
 		t.Errorf("in a stack: exit %d\n%s", code, out)
 	}
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	alone := fakeGitHub(t, route{"GET repos/o/r/pulls/9 2026-03-10", []string{pull + "}"}})
-	out, code, _ = runStep(t, script.with(fake, alone), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t, "rumblestrip"), "GITHUB_STEP_SUMMARY="+summary)
+	out, code, _ = runStep(t, script.with(fake, alone), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t), "GITHUB_STEP_SUMMARY="+summary)
 	if code != 1 || !strings.Contains(out, "::error title=Not in a stack::pull request #9 is on spec/x but in no stack: run gh stack link spec/x feat/x, naming first every pull request of the stack spec/x is in") {
 		t.Errorf("in no stack: exit %d\n%s", code, out)
 	}
@@ -378,7 +378,7 @@ func checkStep(t *testing.T, jobLines string, env ...string) (string, int, githu
 	gh := runJobs(t, jobLines)
 	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	tmp := t.TempDir()
-	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t, "rumblestrip")}, env...)
+	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t)}, env...)
 	out, code, _ := runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
 	return out, code, gh
 }
