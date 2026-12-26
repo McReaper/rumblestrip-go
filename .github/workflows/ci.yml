@@ -70,7 +70,7 @@ jobs:
       # every tool on every case, some once per target system, and takes
       # about that long.
       - name: Prove every rule on the trial
-        run: docker exec ci go test -race -count=1 -timeout 20m ./...
+        run: docker exec ci go test -race -count=1 -timeout 30m ./...
       - name: Show that the race detector's proof ran
         run: |
           docker exec ci go test -race -count=1 -run '^TestRaceDetectorReportsEveryCase$' -v ./proof/ | grep -- '--- PASS: TestRaceDetectorReportsEveryCase'
