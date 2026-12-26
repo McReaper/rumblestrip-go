@@ -18,8 +18,9 @@ func by(login, state, commit string) approved.Review {
 
 // WHY: the owner's approval status is theirs alone to give: another
 // member's approval counts for nothing, and the owner's "changes
-// requested" withdraws every approval before it. Each approval since
-// counts, so what an earlier commit approved holds through later ones.
+// requested" withdraws every approval before it, dismissed or not. Each
+// approval since counts, so what an earlier commit approved holds through
+// later ones.
 func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
 	for _, c := range []struct {
 		name    string
@@ -33,7 +34,9 @@ func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) 
 		{"changes requested between two approvals", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "CHANGES_REQUESTED", "c1"), by("octo", "APPROVED", "c2")}, []string{"c2"}},
 		{"two approvals, the first one twice", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c1"), by("octo", "APPROVED", "c2")}, []string{"c1", "c2"}},
 		{"the owner's approval, then their comment", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "COMMENTED", "c2")}, []string{"c1"}},
-		{"a dismissed approval", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c2")}, []string{"c1"}},
+		{"an approval, then a dismissed one", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c2")}, nil},
+		{"an approval, then changes requested, dismissed", []approved.Review{by("octo", "APPROVED", "c1"), by("octo", "DISMISSED", "c1")}, nil},
+		{"a dismissed review, then an approval", []approved.Review{by("octo", "DISMISSED", "c1"), by("octo", "APPROVED", "c2")}, []string{"c2"}},
 		{"another member's changes requested", []approved.Review{by("octo", "APPROVED", "c1"), by("teammate", "CHANGES_REQUESTED", "c2")}, []string{"c1"}},
 		{"a deleted account's approval", []approved.Review{{State: "APPROVED", Commit: "c1"}}, nil},
 		{"no review", nil, nil},

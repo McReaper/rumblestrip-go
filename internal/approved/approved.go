@@ -65,8 +65,9 @@ func Commits(ctx context.Context, api ghapi.API, pr PullRequest) ([]string, erro
 // changes, each once, oldest first, among reviews listed oldest first, as
 // GitHub lists them. Logins are compared as GitHub does, whatever their
 // case. As on GitHub, a comment changes nothing. GitHub rewrites a
-// dismissed review's state in place, so a dismissed approval approves
-// nothing and withdraws nothing.
+// dismissed review's state in place, and the agent's App may dismiss the
+// owner's "changes requested": any dismissed review of theirs withdraws
+// every approval before it, so they approve again.
 func Approvals(owner string, reviews []Review) []string {
 	var commits []string
 	for _, r := range reviews {
@@ -74,7 +75,7 @@ func Approvals(owner string, reviews []Review) []string {
 			continue
 		}
 		switch {
-		case r.State == "CHANGES_REQUESTED":
+		case r.State == "CHANGES_REQUESTED" || r.State == "DISMISSED":
 			commits = nil
 		case r.State == "APPROVED" && !slices.Contains(commits, r.Commit):
 			commits = append(commits, r.Commit)
