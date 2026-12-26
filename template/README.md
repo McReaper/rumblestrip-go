@@ -9,7 +9,7 @@ go run golang.org/x/tools/cmd/gonew@latest github.com/McReaper/rumblestrip-go/te
 cd yourapp && git init
 ```
 
-Then follow Rumblestrip's [setup](https://github.com/McReaper/rumblestrip-go#set-it-up), and:
+Then follow Rumblestrip's [setup](https://github.com/McReaper/rumblestrip-go#-set-it-up), and:
 
 - replace `LICENSE`, which gonew copied from Rumblestrip;
 - keep the notes module as the reference while you build your first one, then delete it.
