@@ -12,7 +12,7 @@ name: rumblestrip-check
 # owner, and Check, the job the ruleset requires, passes once every one did. The review sheet's
 # job posts Rumblestrip's comment and the owner's approval status, which the
 # ruleset requires too: it runs none of the change's code, so the change
-# can't post that status itself. Merge lands the pull request once both
+# can't post that status itself. The MCP tools job runs the programs for it. Merge lands the pull request once both
 # hold. Check and Merge rewrite the comment's status line as it moves on.
 #
 # Rumblestrip is the commit this workflow runs at, read from the job's OIDC
@@ -225,12 +225,45 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
+  tools:
+    # The MCP tools the change's programs serve, at its base and its head,
+    # for the review sheet. The programs run here, as in a gate, with a
+    # token that reads the code and nothing else: the sheet's job, which
+    # posts the owner's approval, reads their lists and runs none of them.
+    name: MCP tools
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    container:
+      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
+      options: --user root
+    permissions:
+      contents: read
+    outputs:
+      tools: ${{ steps.tools.outputs.tools }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: List the tools at the base and the head
+        id: tools
+        env:
+          BASE: ${{ github.event.pull_request.base.ref }}
+        run: |
+          toolchain=$(go mod edit -json | jq -r '.Toolchain // empty')
+          if [ -n "$toolchain" ]; then
+            export GOTOOLCHAIN="$toolchain"
+          fi
+          rumblestrip guard --base "origin/$BASE" --list-tools > "$RUNNER_TEMP/tools.json"
+          echo "tools=$(base64 -w0 < "$RUNNER_TEMP/tools.json")" >> "$GITHUB_OUTPUT"
+
   review:
     # The review sheet, one comment on the pull request updated on each
     # run; Rumblestrip's label; and the owner's approval status, which the
     # ruleset requires: pending while something is theirs to approve.
     name: Review sheet
-    needs: version
+    needs: [version, tools]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -301,9 +334,13 @@ jobs:
           OWNER: ${{ inputs.owner }}
           APPROVED: ${{ steps.approval.outputs.approved || 'false' }}
           UPDATE: ${{ needs.version.outputs.update }}
+          TOOLS: ${{ needs.tools.outputs.tools }}
         run: |
           set -eu
-          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" "$@"; }
+          # The tools' lists, as the MCP tools job read them: none reads as
+          # tools no one could read, for the owner.
+          printf '%s' "$TOOLS" | base64 -d > "$RUNNER_TEMP/tools.json" || : > "$RUNNER_TEMP/tools.json"
+          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" --tools "$RUNNER_TEMP/tools.json" "$@"; }
           state=$(review --approval)
           # A bot's dependency update gets a comment and labels only when
           # something of the owner's waits, or waited: the sheet says what.

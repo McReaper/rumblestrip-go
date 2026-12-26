@@ -11,15 +11,20 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 )
 
-// Server is a program of the app that serves MCP tools: its directory
-// from the module's root, like cmd/notes, and the tools it lists, or why
-// they can't be read. Built is false when the program doesn't build: it
-// lists nothing then.
+// Server is a program serving MCP tools, from the module's root, like
+// cmd/notes: the tools it lists, or why they can't be read, or not Built.
 type Server struct {
-	Dir    string
-	Built  bool
-	Tools  []mcp.Tool
-	Unread error
+	Dir    string     `json:"dir"`
+	Built  bool       `json:"built"`
+	Tools  []mcp.Tool `json:"tools"`
+	Unread string     `json:"unread,omitempty"`
+}
+
+// Lists are the servers at a change's base and head, or why none is read.
+type Lists struct {
+	Base   []Server `json:"base"`
+	Head   []Server `json:"head"`
+	Unread string   `json:"unread,omitempty"`
 }
 
 // Servers builds each program of the module at dir that serves MCP tools,
@@ -57,6 +62,9 @@ func serve(ctx context.Context, p gobuild.Program, scratch string) (Server, erro
 	if err != nil {
 		return Server{}, fmt.Errorf("make %s's home: %w", p.Dir, err)
 	}
-	tools, err := mcp.Tools(ctx, gobuild.Fresh(home, bin, "mcp"))
-	return Server{Dir: p.Dir, Built: true, Tools: tools, Unread: err}, nil
+	s := Server{Dir: p.Dir, Built: true}
+	if s.Tools, err = mcp.Tools(ctx, gobuild.Fresh(home, bin, "mcp")); err != nil {
+		s.Unread = err.Error()
+	}
+	return s, nil
 }

@@ -53,7 +53,7 @@ func sweepGate(_ context.Context, o Options) Result {
 // pull request's rules need its own base, so they wait for CI (see
 // guard.Blocking).
 func guardGate(ctx context.Context, o Options) Result {
-	_, all, err := guard.Run(ctx, o.Dir, o.Base)
+	_, all, err := guard.Run(ctx, guard.Change{Dir: o.Dir, Base: o.Base})
 	if err != nil {
 		return failed(err)
 	}
