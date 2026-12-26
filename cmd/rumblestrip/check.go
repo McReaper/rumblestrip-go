@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/spf13/cobra"
 )
 
@@ -37,7 +38,7 @@ func checkCommand(out io.Writer) *cobra.Command {
 // WHY: the hook before a push judges as rumblestrip check does with no
 // flag, so a push the agent's own check passed goes through.
 func checkDefaults() check.Options {
-	return check.Options{Base: "origin/main", GOOS: []string{"linux", "windows"}, Race: runtime.GOOS == "linux"}
+	return check.Options{Base: "origin/main", GOOS: guard.Systems(), Race: runtime.GOOS == "linux"}
 }
 
 // WHY: --github changes how the results are written, not what is checked.

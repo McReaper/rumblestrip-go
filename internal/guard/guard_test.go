@@ -151,10 +151,33 @@ func TestProtectedChangesBlockOnlyAtMergeUntilApprovedAndBypassesAlways(t *testi
 }
 
 func TestBuildTagsOfRealTargetsPass(t *testing.T) {
-	for _, tag := range []string{"//go:build windows", "//go:build !windows && (amd64 || arm64)", "//go:build go1.25 && unix", "// +build linux"} {
+	for _, tag := range []string{"//go:build windows", "//go:build !windows && gc", "//go:build go1.25 && linux", "// +build linux", "//go:build !go1.21"} {
 		d := guard.Diff{Files: []guard.File{{Path: "a.go", Status: 'A', Added: []guard.Line{{N: 1, Text: tag}}}}}
 		if fs := guard.Check(d); len(fs) != 0 {
 			t.Errorf("%s: %v", tag, rules(fs))
+		}
+	}
+}
+
+// WHY: the checks build for Linux and Windows, on one architecture, so a
+// file its name or a build tag gives another system or an architecture
+// escapes them. A file built for neither, the tree shows: see
+// TestGuardRefusesAFileNoCheckBuilds.
+func TestAFileNamedOrTaggedForAnotherSystemIsABypass(t *testing.T) {
+	cases := []struct{ path, line, want string }{
+		{"a_darwin.go", "package a", "bypass-system"},
+		{"a_linux_arm64_test.go", "package a", "bypass-system"},
+		{"a.go", "//go:build unix", "bypass-system"},
+		{"a.go", "// +build arm64", "bypass-system"},
+		{"a.go", "//go:build kitskip || linux", "bypass-buildtag"},
+		{"linux.go", "package a", ""},
+		{"a_windows_test.go", "//go:build !linux", ""},
+		{"a.go", "//go:build go1.21 && !windows", ""},
+	}
+	for _, c := range cases {
+		d := guard.Diff{Files: []guard.File{{Path: c.path, Status: 'A', Added: []guard.Line{{N: 1, Text: c.line}}}}}
+		if got := strings.Join(rules(guard.Check(d)), ","); got != c.want {
+			t.Errorf("%s with %q: %q, want %q", c.path, c.line, got, c.want)
 		}
 	}
 }

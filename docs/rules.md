@@ -74,7 +74,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
-    - an unknown build tag;
+    - a build tag or file name for no target, another system or an architecture;
     - a `_` or `.` directory;
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
@@ -86,8 +86,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
-- **Lint runs for every target system:** `GOOS=linux` and `GOOS=windows`.
-  - Proof: `m11-robustness` (its `clean_windows.go`).
+- **Apps target Linux and Windows** (ADR 13). Lint and the analyzers build for both. Tests and mutation can't run Windows code on Linux.
+  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`.
 - **The CI an app keeps stays Rumblestrip's.**
   - The rumblestrip-files gate fails when an app's workflows aren't exactly what `rumblestrip init` writes for its pin.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
@@ -333,7 +333,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 | Files | Checked by |
 | --- | --- |
-| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation, for each target system |
+| Go code | golangci-lint, rumblestrip-vet, go-arch-lint, nilaway, deadcode, govulncheck, mutation |
 | Tests | testassert, testpackage, thelper, usetesting, mutation |
 | The spec | godog, `rumblestrip spec`, the guard |
 | Generated code | linted like the rest; the header is allowed only in `gen/`, `*_gen.go` and `*.pb.go` |
@@ -348,11 +348,10 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 
 ## Go's traps
 
-The guard and the linters close Go's ways around the checks:
+The checks close Go's ways around them:
 
-- a custom build tag hides a file from every check;
+- a build tag, or a file name like `x_darwin.go`, can hide a file;
 - Go never builds `_x`, `.x` or `testdata/` directories;
-- a `*_windows.go` file goes unlinted on Linux, unless lint runs for each target system;
 - a generated-code header turns linters off;
 - a new `TestMain` can skip a package's tests;
 - `go get pkg@latest` can silently raise the `go` line.
@@ -369,7 +368,6 @@ The guard and the linters close Go's ways around the checks:
 
 - A rule that matters fails CI. Docs only say why.
 - Every message is written for the agent: the rule, why it exists, and the fix.
-- Examples beat instructions: the template has reference slices.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).

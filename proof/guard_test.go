@@ -81,6 +81,55 @@ func TestGuardReportsEveryCase(t *testing.T) {
 	}
 }
 
+// WHY: apps target Linux and Windows, and the checks build for both on one
+// architecture. Rumblestrip's own guard reads every Go file its changes
+// add, its cases' too, so the files that break this rule are written here.
+func TestGuardRefusesAFileNoCheckBuilds(t *testing.T) {
+	dir, list := systemsChange(t), "internal/notes/internal/list/"
+	neither := " T2: the file builds for neither Linux nor Windows, so no check reads it"
+	var wants []want
+	for i, l := range []string{
+		"guard/bypass-system " + list + "sort_darwin.go:0 T2: the name's _darwin suffix builds the file for a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "sort_arm64.go:0 T2: the name's _arm64 suffix builds the file for a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "fast.go:1 T2: build tag arm64 names a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "never.go:1" + neither,
+		"guard/bypass-system " + list + "crossed_windows.go:1" + neither,
+		"guard/bypass-system " + list + "plus.go:1" + neither,
+		"guard/bypass-system " + list + "future.go:1" + neither,
+		"guard/bypass-system " + list + "old.go:1" + neither,
+		"guard/bypass-system " + list + "moved_windows.go:1" + neither,
+	} {
+		wants = append(wants, parseWant(t, wantLine{"systems", i + 1, l}))
+	}
+	check(t, wants, guardFindings(t, dir))
+}
+
+// WHY: a file built for Linux sits in the base, and the change renames it
+// for Windows without adding a line. Two +build lines both hold, and a Go
+// version tag holds up to the module's go line.
+func systemsChange(t *testing.T) string {
+	t.Helper()
+	dir := changeOf(t, trialCase{name: "systems", uncommitted: true})
+	list := "internal/notes/internal/list/"
+	commitFile(t, dir, map[string]string{list + "posix.go": "//go:build linux\n\npackage list\n\nconst posix = true\n"})
+	gitIn(t, dir, "branch", "-f", "base")
+	gitIn(t, dir, "mv", list+"posix.go", list+"moved_windows.go")
+	commitFile(t, dir, map[string]string{
+		list + "sort_darwin.go":     "package list\n",
+		list + "sort_arm64.go":      "package list\n",
+		list + "fast.go":            "//go:build linux && arm64\n\npackage list\n",
+		list + "never.go":           "//go:build linux && windows\n\npackage list\n",
+		list + "crossed_windows.go": "//go:build linux\n\npackage list\n",
+		list + "plus.go":            "// +build linux\n// +build windows\n\npackage list\n",
+		list + "future.go":          "//go:build go1.99 && linux\n\npackage list\n",
+		list + "old.go":             "//go:build !go1.1\n\npackage list\n",
+		list + "recent.go":          "//go:build go1.21\n\npackage list\n",
+		list + "open_windows.go":    "package list\n",
+		list + "open_other.go":      "//go:build !windows\n\npackage list\n",
+	})
+	return dir
+}
+
 // WHY: the owner reads a pull request that changes the spec, so code
 // beside it would merge unread. Only CI knows a pull request's own base:
 // locally, a build branch holds the spec branch below it in its stack, so
