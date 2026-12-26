@@ -1,0 +1,3 @@
+@@
+-go 1.26.0
++go 1.99.0 // proof: the go line moved, on purpose

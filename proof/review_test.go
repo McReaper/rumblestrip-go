@@ -56,6 +56,10 @@ func TestReviewListsWhatTheOwnerMustRead(t *testing.T) {
 // none where Go reads no version control, in a git worktree.
 var footerVersion = regexp.MustCompile(`\)(?: [^ <]+)?</sub>`)
 
+// WHY: a line on the sheet moves with the template. The case's wants
+// prove each one, so the sheet's are read as N.
+var sheetLine = regexp.MustCompile(`(\.(?:go|feature|mod)):\d+(?::\d+)?`)
+
 func TestReviewWritesTheSheetForThePullRequest(t *testing.T) {
 	dir := changeOf(t, caseNamed(t, "t2-review-sheet"))
 	out, code := runRumblestrip(t, dir, "review", "--base", "base")
@@ -63,7 +67,8 @@ func TestReviewWritesTheSheetForThePullRequest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diff := cmp.Diff(string(want), footerVersion.ReplaceAllString(out, ") VERSION</sub>")); code != 0 || diff != "" {
+	got := sheetLine.ReplaceAllString(footerVersion.ReplaceAllString(out, ") VERSION</sub>"), "$1:N")
+	if diff := cmp.Diff(string(want), got); code != 0 || diff != "" {
 		t.Errorf("exit %d, sheet (-want +got):\n%s", code, diff)
 	}
 	labels, _ := runRumblestrip(t, dir, "review", "--base", "base", "--labels")

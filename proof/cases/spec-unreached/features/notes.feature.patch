@@ -1,0 +1,11 @@
+@@
++
++  Scenario: A text ending with a question mark is refused
++    When I add the note "Why" with the text "really?"
++    Then it is refused with "a text can't end with ?"
++
++  @wip
++  Scenario: A deleted note leaves the list
++    Given the note "Groceries"
++    When I delete the note "Groceries"
++    Then the list shows 0 notes
