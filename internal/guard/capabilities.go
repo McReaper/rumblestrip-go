@@ -34,10 +34,10 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 	if err := (trees{head: dir, base: old, module: module}).extractBase(ctx, d.Base); err != nil {
 		return nil, err
 	}
-	before, err := capslock.Own(ctx, old, module)
+	before, err := capslock.Own(ctx, capslock.Program{Dir: old, Module: module, Systems: Systems()})
 	if err == nil {
 		var after []capslock.Capability
-		after, err = capslock.Own(ctx, dir, module)
+		after, err = capslock.Own(ctx, capslock.Program{Dir: dir, Module: module, Systems: Systems()})
 		out = Gained(before, after, !codeChanged(d))
 	}
 	if u, ok := errors.AsType[*capslock.Unreadable](err); ok {

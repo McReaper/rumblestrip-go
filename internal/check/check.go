@@ -1,7 +1,7 @@
 // Package check runs every gate of Rumblestrip on a module, the same way on an
-// agent's machine and in CI: lint and Rumblestrip's analyzers per target
-// system, the layout, sweep, dead code, nil flows, the dependencies, the
-// tests, the spec's proof, the guard, the docs to reread, and the
+// agent's machine and in CI: lint, Rumblestrip's analyzers, dead code and
+// nil flows for each target system, the layout, sweep, the dependencies,
+// the tests, the spec's proof, the guard, the docs to reread, and the
 // workflows, scripts and secrets.
 package check
 
@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
@@ -23,7 +24,6 @@ import (
 type Options struct {
 	Dir  string
 	Base string
-	GOOS []string
 	Race bool
 	// Title is the pull request's title, which only CI has: its gate runs
 	// when it is set.
@@ -109,10 +109,10 @@ func gateIDs(gs []gate) []string {
 }
 
 // Package runs the gates that judge one package on its own, the linters
-// and Rumblestrip's analyzers per GOOS: what an agent hears after each edit.
+// and Rumblestrip's analyzers per system: what an agent hears after each edit.
 // pattern is a package path relative to o.Dir, like ./internal/notes.
 func Package(ctx context.Context, o Options, pattern string) []Result {
-	return runGates(ctx, o, perSystem(o, pattern))
+	return runGates(ctx, o, perSystem(pattern))
 }
 
 // Compiles reports whether the packages pattern names in the module at dir
@@ -148,9 +148,9 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 	})
 }
 
-func perSystem(o Options, pattern string) []gate {
+func perSystem(pattern string) []gate {
 	var gs []gate
-	for _, goos := range o.GOOS {
+	for _, goos := range guard.Systems() {
 		system := systemName(goos)
 		gs = append(gs,
 			gate{Gate{"golangci-lint-" + goos, "golangci-lint (" + goos + ")", "Lint (" + system + ")", "The code follows Rumblestrip's lint rules, built for " + system + "."}, lintFor(goos, pattern)},
@@ -170,7 +170,7 @@ func systemName(goos string) string {
 }
 
 func gates(o Options) []gate {
-	gs := perSystem(o, "./...")
+	gs := perSystem("./...")
 	gs = append(gs,
 		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only."}, archGate},
 		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain."}, sweepGate},

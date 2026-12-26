@@ -86,8 +86,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
-- **Apps target Linux and Windows** (ADR 13). Lint and the analyzers build for both. Tests and mutation can't run Windows code on Linux.
-  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`.
+- **Apps target Linux and Windows** (ADR 13). Lint, the analyzers, capslock, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
+  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`.
 - **The CI an app keeps stays Rumblestrip's.**
   - The rumblestrip-files gate fails when an app's workflows aren't exactly what `rumblestrip init` writes for its pin.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.

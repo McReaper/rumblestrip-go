@@ -1,2 +1,4 @@
 # M11: a nil returned on an empty list, then dereferenced by the caller: no compiler or linter sees it.
+# last_windows.go is built for Windows only: nilaway sees it once it runs for each target system.
 nilaway/nil-panic internal/notes/internal/nilcase/first.go:15 Potential nil panic detected
+nilaway/nil-panic internal/notes/internal/nilcase/last_windows.go:11 Potential nil panic detected
