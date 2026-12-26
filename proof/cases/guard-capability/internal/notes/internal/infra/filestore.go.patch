@@ -1,0 +1,5 @@
+@@
+ 	err = atomicfile.Create(s.root, string(n.ID)+ext, data)
++	if err == nil {
++		err = s.root.Chmod(string(n.ID)+ext, 0o640)
++	}

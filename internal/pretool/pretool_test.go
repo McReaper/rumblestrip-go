@@ -1,6 +1,7 @@
 package pretool_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -86,12 +87,21 @@ func TestOnlyRumblestripSetupRunsBeforeSetup(t *testing.T) {
 	}
 }
 
-func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *testing.T) {
-	dir := t.TempDir()
+// WHY: the owner asks the agent to turn a gate off or back on, and the
+// guard holds the change to the gates file for them: that file alone, of
+// the harness, the agent writes.
+func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeItsInstructionsOrTheGates(t *testing.T) {
+	dir := repository(t)
 	for file, refused := range map[string]bool{
 		".github/workflows/rumblestrip.yml": true,
+		".github/gates.json":                true,
 		".claude/settings.json":             true,
 		".rumblestrip/sync":                 true,
+		".rumblestrip/app.json":             true,
+		".rumblestrip/reread.jsonl":         true,
+		".rumblestrip/gates.json.bak":       true,
+		".rumblestrip/gates.json":           false,
+		".Rumblestrip/Gates.json":           false,
 		"AGENTS.md":                         false,
 		"internal/notes/notes.go":           false,
 		"features/notes.feature":            false,
@@ -100,5 +110,121 @@ func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *t
 		if got != refused {
 			t.Errorf("an edit of %s refused = %v, want %v", file, got, refused)
 		}
+	}
+}
+
+// WHY: a repository with a subdirectory, sub, and links into the harness:
+// gh to .github, wf to .github/workflows, notes.md to a workflow, and two
+// that lead nowhere, one to a missing file, one to itself.
+func repository(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, d := range []string{".git", "sub", ".github/workflows"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"gh": ".github", "wf": filepath.Join(".github", "workflows"), "notes.md": filepath.Join(".github", "workflows", "ci.yml"), "gone": "missing.yml", "loop": "loop"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// WHY: the system takes an edit's path from the agent's directory, through
+// ".." and symlinks, in any case on Windows and macOS: the hook reads it as
+// the system will, from the repository's root, wherever the agent works, and
+// refuses a path it can't resolve.
+func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
+	dir := repository(t)
+	sub := filepath.Join(dir, "sub")
+	for _, c := range []struct {
+		dir, file string
+		refused   bool
+	}{
+		{dir, "./.github/x", true},
+		{dir, "sub/../.github/x", true},
+		{dir, "./.claude/settings.json", true},
+		{dir, "./.rumblestrip/new", true},
+		{dir, "gh/x", true},
+		{dir, "wf/../x", true},
+		{dir, "notes.md", true},
+		{dir, ".GitHub/x", true},
+		{dir, "gone", true},
+		{dir, "loop", true},
+		{dir, ".git/hooks/pre-commit", true},
+		{sub, "../.GIT/config", true},
+		{sub, filepath.Join(dir, ".github", "x"), true},
+		{sub, "../.github/x", true},
+		{sub, "../.rumblestrip/app.json", true},
+		{dir, ".gıthub/x", true},
+		{sub, "../notes.go", false},
+		{dir, "new/../notes.go", false},
+		{dir, "./.rumblestrip/gates.json", false},
+		{sub, "../.rumblestrip/gates.json", false},
+		{dir, "new/../.rumblestrip/gates.json", false},
+		{sub, filepath.Join(sub, ".github", "x"), false},
+		{sub, ".github/x", false},
+		{dir, "sub/.github/x", false},
+		{dir, filepath.Join(t.TempDir(), ".github", "x"), false},
+	} {
+		got := pretool.Check(pretool.Tool{Name: "Write", FilePath: c.file, Dir: c.dir})
+		if (got != "") != c.refused {
+			t.Errorf("an edit of %s from %s: refused %q, want refused %v", c.file, c.dir, got, c.refused)
+		}
+	}
+}
+
+// WHY: NotebookEdit names the notebook it writes in notebook_path.
+func TestANotebookEditIsJudgedByItsNotebook(t *testing.T) {
+	dir := repository(t)
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: ".github/x.ipynb", Dir: dir}); r == "" {
+		t.Error("a notebook in .github/ passes")
+	}
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: "notes.ipynb", Dir: dir}); r != "" {
+		t.Errorf("a notebook in the code is refused: %s", r)
+	}
+}
+
+// WHY: the image reads the host's paths as the host does: from its cwd,
+// "." and ".." taken, the root in any case, a Windows name's trailing dots
+// and spaces dropped, a Linux one's kept. What the image can't follow
+// fails.
+func TestTheHostsPathsAreReadAsTheHostReadsThem(t *testing.T) {
+	linux := pretool.Host{Root: "/home/u/repo", Image: "/work"}
+	windows := pretool.Host{Root: `C:\Users\u\repo`, Image: "/work"}
+	for _, c := range []struct {
+		host      pretool.Host
+		cwd, path string
+		want      string
+	}{
+		{linux, "/home/u/repo/sub", "../.github/x", "/work/.github/x"},
+		{linux, "/home/u/repo", "/home/u//repo/./a/../.github/x", "/work/.github/x"},
+		{linux, "/home/u/repo", "/home/u/other/x", "/home/u/other/x"},
+		{linux, "/home/u/repo", "/home/u/repository/x", "/home/u/repository/x"},
+		{linux, "/home/u/repo", "/home/u/repo/d./e /x", "/work/d./e /x"},
+		{linux, "/home/u/repo", "/home/u/REPO/x", "/work/x"},
+		{pretool.Host{Root: "/home/u/repo//", Image: "/work"}, "/home/u/repo", "x", "/work/x"},
+		{pretool.Host{Root: `C:\Users\u\Iris`, Image: "/work"}, `C:\`, `C:\Users\u\ırıs\x`, "/work/x"},
+		{windows, `C:\Users\u\repo\sub`, `..\.github \x`, "/work/.github/x"},
+		{windows, `C:\Users\u\repo`, `\Users\U\Repo\x.go`, "/work/x.go"},
+		{windows, `C:\Users\u\repo`, `/c/users/u/repo/x.go`, "/work/x.go"},
+		{windows, `C:\Users\u\repo`, `D:\x\y`, "D:/x/y"},
+	} {
+		if got, err := c.host.Path(c.cwd, c.path); err != nil || got != c.want {
+			t.Errorf("%s from %s on %s: %q, %v; want %q", c.path, c.cwd, c.host.Root, got, err, c.want)
+		}
+	}
+	for _, p := range []string{`\\?\C:\Users\u\repo\x`, `\\server\share\x`, `GITHUB~1\x`, `x.go:stream`, `...\x`, `.. \x`, `C:\Users\U~1\repo\x`} {
+		if got, err := windows.Path(`C:\Users\u\repo`, p); err == nil {
+			t.Errorf("%s: %q, want an error", p, got)
+		}
+	}
+	if got, err := linux.Path("", ".github/x"); err == nil {
+		t.Errorf("a relative path with no cwd: %q, want an error", got)
 	}
 }

@@ -18,7 +18,7 @@ The friction it showed is the product's too: a major is taken for a new dependen
 
 ## How
 
-- `ci.yml` reads the change's own `.rumblestrip/gates.json`, not the base's, so a change could turn off a gate that would fail it. The owner, who merges every change of the agent's, reads that file's diff.
+- `ci.yml` reads the base's `.rumblestrip/gates.json`, as an app's CI does, so a change can't turn off a gate that would fail it. A change to that file takes effect once merged.
 - No App merges a change of the agent's. The agent merges one only when the owner asks.
 
 ## Later

@@ -8,38 +8,29 @@ import (
 
 // WHY: a tool cases name proves a rule only where an app runs it: in a
 // gate of rumblestrip check or a job of its CI. And only on a system where
-// the proof can run it.
+// the proof can run it. A tool's jobs are the gates its proof runs, so
+// they can't name one the proof doesn't.
 type caseTool struct {
-	gate string
+	jobs []string
 	here bool
 }
 
-func caseTools() map[string]caseTool {
-	tools := map[string]caseTool{
-		golangciTool: {"golangci-lint-linux", true},
-		vetTool:      {"rumblestrip-vet-linux", true},
-		guardTool:    {"guard", true},
-		reviewTool:   {"review", true},
-		psTool:       {"psscriptanalyzer", true},
-		archTool:     {"go-arch-lint", true},
-		sweepTool:    {"sweep", true},
-		docsTool:     {"docs", true},
-		"mutesting/": {"mutate", true},
-		"apidiff/":   {"guard", true},
-		testTool:     {"go-test", true},
-		specTool:     {"spec", true},
-		"race/":      {"go-test", raceRunner},
+func caseTools(t *testing.T) map[string]caseTool {
+	t.Helper()
+	jobs := map[string]caseTool{
+		reviewTool:   {[]string{"review"}, true},
+		"mutesting/": {[]string{"mutate"}, true},
 	}
-	for _, tl := range standalone {
-		tools[tl.prefix] = tl.where
+	for _, tl := range tools {
+		jobs[tl.prefix] = caseTool{gatesNamed(t, tl.gate), tl.here}
 	}
-	return tools
+	return jobs
 }
 
 // WHY: a case whose tool has no runner would have its findings silently
 // unchecked; every tool a want.txt names must have one on this system.
 func TestEveryCaseToolHasARunner(t *testing.T) {
-	tools := caseTools()
+	tools := caseTools(t)
 	for _, c := range loadCases(t) {
 		for _, w := range c.wants {
 			prefix, _, _ := strings.Cut(w.tool, "/")
@@ -64,9 +55,11 @@ func TestEveryCaseToolRunsInAnAppsCI(t *testing.T) {
 	for _, g := range plannedGateJobs(t, "false", "internal/notes/notes.go") {
 		jobs[g.ID] = true
 	}
-	for prefix, tl := range caseTools() {
-		if !jobs[tl.gate] {
-			t.Errorf("%s: no job of rumblestrip-check.yml runs %s", prefix, tl.gate)
+	for prefix, tl := range caseTools(t) {
+		for _, job := range tl.jobs {
+			if !jobs[job] {
+				t.Errorf("%s: no job of rumblestrip-check.yml runs %s", prefix, job)
+			}
 		}
 	}
 }

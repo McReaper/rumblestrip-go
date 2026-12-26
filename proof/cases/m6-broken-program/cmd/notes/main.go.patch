@@ -1,0 +1,6 @@
+@@
+ 			s := mcp.NewServer(&mcp.Implementation{Name: "notes", Version: version}, nil)
+-			if err := m.Register(s, j); err != nil {
+-				return err
+-			}
+ 			return s.Run(cmd.Context(), &mcp.StdioTransport{})
