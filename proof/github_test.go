@@ -173,7 +173,7 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 		`{"Go":"1.26.0","Toolchain":"go1.26.11"}`: "GOTOOLCHAIN=go1.26.11",
 		`{"Go":"1.26.0"}`:                         "GOTOOLCHAIN=unset",
 	} {
-		out, code, log := runStep(t, fake+step, "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t", "GOTOOLCHAIN=")
+		out, code, log := runStep(t, step.with(fake, fakeGitHub(t)), "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t")
 		if code != 0 || strings.TrimSpace(log) != want {
 			t.Errorf("go.mod %s: exit %d, ran %q, want %q\n%s", json, code, strings.TrimSpace(log), want, out)
 		}
@@ -187,7 +187,7 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 // is then the commit it was built from, short, and the log says why.
 func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
 	bin, commit := builtAtACommit(t)
-	step := "set -e\nrumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n" + stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
+	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?").with("rumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n", fakeGitHub(t))
 	result := filepath.Join(t.TempDir(), "output")
 	out, code, _ := runStep(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GITHUB_OUTPUT="+result)
 	if got, want := strings.TrimSpace(readFile(t, result)), "release="+commit; code != 0 || len(commit) != 7 || got != want {
