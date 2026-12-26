@@ -6,7 +6,6 @@ import (
 	"os"
 	"strings"
 
-	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/lint"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
@@ -14,8 +13,6 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
-	"golang.org/x/tools/go/analysis/checker"
-	"golang.org/x/tools/go/packages"
 )
 
 // WHY: the config is Rumblestrip's, embedded, written for each run: an app's
@@ -38,37 +35,6 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 		}})
 		return ran{out, err}.result(1, out.Stdout)
 	}
-}
-
-func vetFor(goos, pattern string) func(context.Context, Options) Result {
-	return func(_ context.Context, o Options) Result {
-		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace, "GOOS="+goos)}
-		pkgs, err := packages.Load(cfg, pattern)
-		if err != nil {
-			return failed(fmt.Errorf("load packages: %w", err))
-		}
-		graph, err := checker.Analyze(all.Analyzers(), pkgs, nil)
-		if err != nil {
-			return failed(fmt.Errorf("analyze: %w", err))
-		}
-		var lines []string
-		for act := range graph.All() {
-			lines = append(lines, diagnostics(o.Dir, act)...)
-		}
-		return found(lines)
-	}
-}
-
-func diagnostics(dir string, act *checker.Action) []string {
-	if !act.IsRoot {
-		return nil
-	}
-	var lines []string
-	for _, d := range act.Diagnostics {
-		p := act.Package.Fset.Position(d.Pos)
-		lines = append(lines, position(dir, at{p.Filename, p.Line}, act.Analyzer.Name+": "+d.Message))
-	}
-	return lines
 }
 
 func sweepGate(_ context.Context, o Options) Result {
