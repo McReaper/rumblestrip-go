@@ -1,6 +1,7 @@
 package guard_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
@@ -62,7 +63,7 @@ func added(p string, n int) guard.File {
 // WHY: Rumblestrip itself is laid out by command, not by module, and its
 // cases and template are apps it judges: a change adding a case to a
 // command was held as two modules, and the case's code counted as its own.
-func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
+func TestRumblestripsSizeLeavesOutItsCasesTemplateAndModules(t *testing.T) {
 	d := guard.Diff{Module: "github.com/McReaper/rumblestrip-go", Files: []guard.File{
 		added("internal/guard/size.go", 200),
 		added("internal/check/check.go", 200),
@@ -96,5 +97,21 @@ func TestTheSizeBlocksAPullRequestApprovedOrNotAndWaitsForCI(t *testing.T) {
 	}
 	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Blocking(all, true, covered))); diff != "" {
 		t.Errorf("in CI, approved (-want +got):\n%s", diff)
+	}
+}
+
+// WHY: the module's path tells Rumblestrip from an app, so renaming the
+// module is the owner's call. A nested module's go.mod names another
+// program.
+func TestRenamingTheModuleIsTheOwnersCall(t *testing.T) {
+	rename := guard.File{Path: "go.mod", Status: 'M', Added: []guard.Line{{N: 1, Text: "module \"github.com/McReaper/rumblestrip-go\" // x"}}}
+	nested := rename
+	nested.Path = "template/go.mod"
+	fs := guard.Check(guard.Diff{Files: []guard.File{rename, nested}})
+	if diff := cmp.Diff([]string{"protected-gomod"}, rules(fs)); diff != "" {
+		t.Fatalf("Check (-want +got):\n%s", diff)
+	}
+	if want := "T2: the module line moves to github.com/McReaper/rumblestrip-go: "; !strings.HasPrefix(fs[0].Message, want) {
+		t.Errorf("Message = %q, want it to start with %q", fs[0].Message, want)
 	}
 }

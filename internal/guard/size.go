@@ -25,10 +25,9 @@ const rumblestrip = "github.com/McReaper/rumblestrip-go"
 
 // WHY: the owner reads the spec, not the code (ADR 9), so approving a big
 // change read nothing: the agent splits it, and a stack keeps each part on
-// the one below. A change that can't be split is the owner's call: only
-// they turn a gate off.
+// the one below. A change that can't be split is the owner's to decide.
 const split = "split it into pull requests within the limit, each on the branch of the one below, stacked with gh stack link; " +
-	"if it can't be split, stop and ask the owner, who alone can turn the guard off in .rumblestrip/gates.json"
+	"if it can't be split, stop and ask the owner"
 
 func size(d Diff) []Finding {
 	lines, modules := measure(d)

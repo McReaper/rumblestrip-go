@@ -28,7 +28,7 @@ Branch from the spec branch: `feat/<feature>`.
 
 - Remove the `@wip` tag of each scenario you build: that is free. Change nothing else in `features/`, scenario or step: that is the spec's, on the spec branch (see "When something is wrong").
 - Write the slice, its unit tests first (section 3). Each test fails on something it checks, not only on an error.
-- A pull request changes at most 400 lines of production Go, tests and generated files aside, in one module. CI fails a bigger one, approved or not: the owner reads no code. Plan a bigger build in parts before you write it, each on a branch of its own on the one below (`feat/<feature>-2` on `feat/<feature>`), each within the limit. Each part passes every gate alone: its code is wired and reached, never waiting for the next part. `rumblestrip guard --base <the branch below>` counts a part's lines.
+- A pull request changes at most 400 lines of production Go, tests and generated files aside, in one module. CI fails a bigger one, approved or not: the owner reads no code. Plan a bigger build in parts before you write it, each on a branch of its own on the one below (`feat/<feature>-2` on `feat/<feature>`), each within the limit. Each part passes every gate alone: its code is wired and reached, never waiting for the next part. `rumblestrip guard --base <the branch below>` lists a part over the limit under Blocking, with its count, and says nothing of one within it.
 
 ## 3. The slice
 

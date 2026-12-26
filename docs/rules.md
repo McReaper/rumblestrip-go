@@ -63,7 +63,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the spec and its steps;
     - the harness;
     - a new dependency;
-    - the `go` line;
+    - the `go` and `module` lines;
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads.
   - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
@@ -121,7 +121,7 @@ Drift (C1): the owner can't read what the agent writes.
 - **Changes stay small.**
   - A pull request changes at most 400 production lines, in one module. Its title is a conventional commit of 72 characters at most.
   - The agent splits a bigger change into a stack. No approval passes it: the owner reads no code.
-  - Rumblestrip counts no module, nor its cases and template.
+  - Rumblestrip, as its base's go.mod names it, counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`, `TestAnAppRenamedRumblestripIsStillJudgedAsAnApp`.
   - Proof: `guard-size`, `TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack`, `TestTheTitleGateWantsAShortConventionalCommit`.
 
 ## T1: no drift (blocking)

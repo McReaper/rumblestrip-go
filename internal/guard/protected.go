@@ -14,6 +14,7 @@ var (
 	// WHY: go.mod allows a comment at the end of a line. Without room for
 	// it, "go 1.27.0 // needed" would move the compiler unseen.
 	goLine      = regexp.MustCompile(`^(go|toolchain)\s+([^\s/]+)\s*(?://.*)?$`)
+	moduleLine  = regexp.MustCompile(`^module\s+"?([^\s"]+)"?\s*(?://.*)?$`)
 	requirement = regexp.MustCompile(`^(?:require\s+)?([\w.~/-]+\.[\w.~/-]+)\s+v\S+`)
 	// WHY: past v1, a module's major version is part of its path: /v43, or
 	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
@@ -169,7 +170,24 @@ func isTestFile(p string) bool {
 }
 
 func goModChanges(f File) []Finding {
-	return append(goLineChanges(f), newDependencies(f)...)
+	return append(append(goLineChanges(f), moduleLineChanges(f)...), newDependencies(f)...)
+}
+
+// WHY: the guard tells Rumblestrip from an app by the module's path, as
+// the base has it: renamed Rumblestrip, an app would count its size in no
+// module and leave out its template/. A rename is the owner's to approve.
+func moduleLineChanges(f File) []Finding {
+	if f.Path != "go.mod" {
+		return nil
+	}
+	var out []Finding
+	for _, l := range f.Added {
+		if m := moduleLine.FindStringSubmatch(strings.TrimSpace(l.Text)); m != nil {
+			out = append(out, Finding{"protected-gomod", f.Path, l.N, "T2: the module line moves to " + m[1] +
+				": the module's path tells the guard which rules apply, so the owner approves a rename before merge"})
+		}
+	}
+	return out
 }
 
 const goLineWhy = ": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"
