@@ -6,6 +6,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 
 - `cmd/rumblestrip`: the CLI.
 - `cmd/rumblestrip-vet`: the analyzers' multichecker.
+- `cmd/rumblestrip-sandbox`: before a tag, judges the pull request that moves the sandbox, a real app on Rumblestrip, to a candidate. Its logic is `internal/sandbox`. CI never runs it.
 - `internal/<command>/`: each command's logic, in the package named after it. The exceptions are `pretool` (`hook pre-tool`), `staledocs` (`docs`), `initrepo` (`init`) and `launch` (`plugin`). `app` and `secrets` only call `internal/platform/`.
 - `internal/analyzers/`: Rumblestrip's analyzers. `layout` says which part of an app a package is.
 - `internal/lint/`: the golangci-lint, go-arch-lint and gitleaks configs apps run. An app never uses its own.
@@ -43,3 +44,4 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - Everything, as CI runs it: `docker build -t rumblestrip .`, then `docker run --rm -v "$PWD:/work" rumblestrip go test ./...`.
 - Outside the image, `go test ./...` needs the tools in `tools.txt` on the PATH. Set `ZIZMOR=<path>` if pip put zizmor elsewhere. The race proof runs on Linux only.
 - One proof: `go test ./proof/ -run TestGuardReportsEveryCase`.
+- Before a tag, try the commit on the sandbox, once it is on main and its image is published. In the sandbox's clone, on a new branch, run `go run github.com/McReaper/rumblestrip-go/cmd/rumblestrip@<commit> init`. It moves every caller to that commit. Push them in a pull request titled `ci: Rumblestrip at <commit>`. Then run `go run ./cmd/rumblestrip-sandbox <pull request number>` here. It judges that pull request's run as your `gh`, and says what is left for the owner.

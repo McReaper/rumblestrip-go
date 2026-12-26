@@ -1,0 +1,149 @@
+{
+  "jobs": [
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160402976499",
+      "name": "Pull request / Rumblestrip version",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023501",
+      "name": "Pull request / Review sheet",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023793",
+      "name": "Pull request / Rumblestrip analyzers (Linux)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023802",
+      "name": "Pull request / Tests",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023815",
+      "name": "Pull request / Rumblestrip analyzers (Windows)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023826",
+      "name": "Pull request / Secrets",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023827",
+      "name": "Pull request / Lint (Linux)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023836",
+      "name": "Pull request / Lint (Windows)",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023838",
+      "name": "Pull request / Dead code",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023840",
+      "name": "Pull request / Spec",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023855",
+      "name": "Pull request / Sweep",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023857",
+      "name": "Pull request / Nil safety",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023860",
+      "name": "Pull request / Docs",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023870",
+      "name": "Pull request / Dependencies",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023871",
+      "name": "Pull request / Workflow security",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023873",
+      "name": "Pull request / Workflows",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023903",
+      "name": "Pull request / Mutation",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023905",
+      "name": "Pull request / Guard",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023907",
+      "name": "Pull request / Rumblestrip files",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023914",
+      "name": "Pull request / Title",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023950",
+      "name": "Pull request / Architecture",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023990",
+      "name": "Pull request / Shell scripts",
+      "status": "completed"
+    },
+    {
+      "conclusion": "success",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403511891",
+      "name": "Pull request / Check",
+      "status": "completed"
+    },
+    {
+      "conclusion": "skipped",
+      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403682107",
+      "name": "Pull request / Merge",
+      "status": "completed"
+    }
+  ],
+  "total_count": 24
+}
