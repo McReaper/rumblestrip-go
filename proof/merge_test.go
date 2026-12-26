@@ -284,9 +284,9 @@ func (c approvalRerun) github(t *testing.T) github {
 // WHY: Check is the owner's line in the checks list and the comment's
 // status: it names the gates that failed, with their jobs, and says what
 // happens next; with every gate green, it passes. Its summary is the run's
-// one: the table of every check, then each failing gate's section.
+// one: the table of every check, then each failing gate's section. The
+// step runs the rumblestrip built here.
 func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
-	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	green := "success\tRumblestrip version\thttps://x/0\nsuccess\tTests\thttps://x/1\nsuccess\tSpec\thttps://x/2\n"
 	for _, c := range []struct {
 		name, jobs, needs, approval, base string
@@ -294,12 +294,7 @@ func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
 		status                            string
 	}{
 		{"green", green, "success success success", "none", "main", 0, "✅ Every check passes. Rumblestrip merges it now."},
-		{"waiting for the owner", green, "success success success", "waiting", "main", 0, "✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."},
 		{"stacked", green, "success success success", "none", "spec/x", 0, "✅ Every check passes. It merges once the pull request below it in the stack has."},
-		{
-			"a gate fails", "success\tRumblestrip version\thttps://x/0\nfailure\tTests\thttps://x/1\nsuccess\tSpec\thttps://x/2\n", "success failure success", "none", "main", 1,
-			"❌ 1 check fails: [Tests](https://x/1). The agent fixes it; the checks run again on its next push.",
-		},
 		{
 			"two fail", "success\tRumblestrip version\thttps://x/0\nfailure\tTests\thttps://x/1\ncancelled\tSpec\thttps://x/2\n", "success failure success", "waiting", "main", 1,
 			"❌ 2 checks fail: [Tests](https://x/1), [Spec](https://x/2). The agent fixes them; the checks run again on its next push. Meanwhile, what is yours to approve is below.",
@@ -324,14 +319,13 @@ func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			out, code, _ := runStep(t, script.with(statusFake, runJobs(t, c.jobs)),
-				"PR=7", "RUN=5", "NEEDS="+c.needs, "APPROVAL="+c.approval, "BASE="+c.base, "DEFAULT=main",
+			out, code, gh := checkStep(t, c.jobs, "NEEDS="+c.needs, "APPROVAL="+c.approval, "BASE="+c.base,
 				`OFF=[{"title":"Architecture","why":"laid out by command"}]`, "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
 			if code != c.code {
 				t.Errorf("exit %d, want %d\n%s", code, c.code, out)
 			}
-			if got := readFile(t, filepath.Join(tmp, "status")); got != c.status {
-				t.Errorf("the comment's status = %q, want %q", got, c.status)
+			if got := gh.field(t, "body"); !strings.Contains(got, "<!-- rumblestrip status -->\n"+c.status+"\n<!-- /rumblestrip status -->") {
+				t.Errorf("the comment = %q, want its status %q", got, c.status)
 			}
 			summary := readFile(t, filepath.Join(tmp, "summary.md"))
 			if !strings.HasPrefix(summary, c.status+"\n") || strings.Contains(summary, section) != (c.code == 1) {
@@ -351,9 +345,24 @@ func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
 	}
 }
 
+// WHY: Check's step, with the rumblestrip built here, on run 5 of pull
+// request #7, whose jobs are "conclusion\tname\turl" lines, and whose
+// Rumblestrip comment, there already, takes the status line. It returns
+// what the step printed, its exit code, and GitHub as it saw the step.
+func checkStep(t *testing.T, jobLines string, env ...string) (string, int, github) {
+	t.Helper()
+	gh := runJobs(t, jobLines)
+	script := stepRun(t, checkWorkflow, "Did every gate pass?")
+	tmp := t.TempDir()
+	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t, "rumblestrip")}, env...)
+	out, code, _ := runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+	return out, code, gh
+}
+
 // WHY: the run's jobs as GitHub lists them, from "conclusion\tname\turl"
 // lines: each under the caller's job, beside Check, the job that reads
-// them, still running.
+// them, still running; and the pull request's comments, Rumblestrip's
+// among them.
 func runJobs(t *testing.T, lines string) github {
 	t.Helper()
 	jobs := []map[string]any{{"id": 1, "name": "Pull request / Check", "status": "in_progress", "conclusion": nil, "html_url": "https://x/check"}}
@@ -361,7 +370,12 @@ func runJobs(t *testing.T, lines string) github {
 		f := strings.Split(strings.TrimSuffix(line, "\n"), "\t")
 		jobs = append(jobs, map[string]any{"id": len(jobs) + 1, "name": "Pull request / " + f[1], "status": "completed", "conclusion": f[0], "html_url": f[2]})
 	}
-	return fakeGitHub(t, route{"GET repos/o/r/actions/runs/5/jobs?filter=latest&per_page=100", []string{jsonOf(t, map[string]any{"total_count": len(jobs), "jobs": jobs})}})
+	sheet := "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n⏳ The checks are running.\n<!-- /rumblestrip status -->\n\n## For you\n"
+	return fakeGitHub(t,
+		route{"GET repos/o/r/actions/runs/5/jobs?filter=latest&per_page=100&page=1", []string{jsonOf(t, map[string]any{"total_count": len(jobs), "jobs": jobs})}},
+		route{"GET repos/o/r/issues/7/comments?*", []string{jsonOf(t, []map[string]any{{"id": 42, "body": sheet}})}},
+		route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
+	)
 }
 
 func gestures(log string) []string {
@@ -379,16 +393,13 @@ func gestures(log string) []string {
 // merge, as Rumblestrip's App may not change the CI: Check tells them so,
 // before and after their approval, and Merge doesn't try.
 func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
-	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	for approval, want := range map[string]string{
 		"waiting":  "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.",
 		"approved": "✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not.",
 	} {
-		tmp := t.TempDir()
-		out, code, _ := runStep(t, script.with(statusFake, runJobs(t, "")), "PR=7", "RUN=5", "NEEDS=success success success", "APPROVAL="+approval, "CHANGES_CI=true",
-			"BASE=main", "DEFAULT=main", "OFF=[]", "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
-		if got := readFile(t, filepath.Join(tmp, "status")); code != 0 || got != want {
-			t.Errorf("%s: exit %d, status %q, want %q\n%s", approval, code, got, want, out)
+		out, code, gh := checkStep(t, "", "NEEDS=success success success", "APPROVAL="+approval, "CHANGES_CI=true", "BASE=main", "OFF=[]")
+		if got := gh.field(t, "body"); code != 0 || !strings.Contains(got, "\n"+want+"\n") {
+			t.Errorf("%s: exit %d, comment %q, want its status %q\n%s", approval, code, got, want, out)
 		}
 	}
 	if merge := jobs(t, "../.github/workflows/rumblestrip-check.yml")["merge"]; !strings.Contains(merge, "needs.version.outputs.ci != 'true'") {
@@ -398,19 +409,20 @@ func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
 
 // WHY: with no App's secrets, Merge stops on "No App to merge as" and can't
 // rewrite the comment, so Check says it, as the guide reads it, rather than
-// "Rumblestrip merges it now" (#129).
+// "Rumblestrip merges it now" (#129). A job before Check that failed gives
+// no outputs: Check says so, and reads them as none.
 func TestCheckSaysWhenTheRepositoryGivesNoAppToMergeAs(t *testing.T) {
-	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	for hasApp, want := range map[string]string{
 		"false": "✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.",
 		"true":  "✅ Every check passes. Rumblestrip merges it now.",
 	} {
-		tmp := t.TempDir()
-		out, code, _ := runStep(t, script.with(statusFake, runJobs(t, "")), "PR=7", "RUN=5", "NEEDS=success success success", "APPROVAL=none", "HAS_APP="+hasApp,
-			"BASE=main", "DEFAULT=main", "OFF=[]", "RUNNER_TEMP="+tmp, "GITHUB_STEP_SUMMARY="+filepath.Join(tmp, "summary.md"))
-		if got := readFile(t, filepath.Join(tmp, "status")); code != 0 || got != want {
-			t.Errorf("an App %s: exit %d, status %q, want %q\n%s", hasApp, code, got, want, out)
+		out, code, gh := checkStep(t, "", "NEEDS=success success success", "APPROVAL=none", "HAS_APP="+hasApp, "BASE=main", "OFF=[]")
+		if got := gh.field(t, "body"); code != 0 || !strings.Contains(got, "\n"+want+"\n") {
+			t.Errorf("an App %s: exit %d, comment %q, want its status %q\n%s", hasApp, code, got, want, out)
 		}
+	}
+	if out, code, gh := checkStep(t, "", "NEEDS=failure success success", "BASE=main"); code != 1 || !strings.Contains(gh.field(t, "body"), "A job of Rumblestrip did not finish") {
+		t.Errorf("with no outputs from the version job: exit %d\n%s", code, out)
 	}
 	if !strings.Contains(readFile(t, "../docs/guide.md"), `**"No App to merge as"**`) {
 		t.Error("the guide no longer explains the comment's \"No App to merge as\"")

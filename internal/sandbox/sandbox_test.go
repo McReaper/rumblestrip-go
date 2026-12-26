@@ -7,13 +7,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
 	"github.com/google/go-cmp/cmp"
 
+	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/sandbox"
 )
 
@@ -260,21 +261,20 @@ func TestWithoutGatesJSONTheJudgeWantsEveryGate(t *testing.T) {
 	}
 }
 
-// WHY: the judge wants Check's status as rumblestrip-check.yml writes it:
-// a reword fails here, not before a tag.
+// WHY: the judge wants Check's status as rumblestrip ci verdict writes it
+// on a green change to the CI the owner hasn't approved: a reword fails
+// here, not before a tag.
 func TestTheJudgeReadsTheCheckThisRumblestripShips(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "rumblestrip-check.yml"))
+	jobs := `{"total_count": 1, "jobs": [{"name": "Pull request / Tests", "conclusion": "success", "html_url": "https://x/1"}]}`
+	run := ci.Run{Repo: "o/r", Number: 7, ID: 5, Base: "main", Default: "main", Needs: []string{"success", "success", "success"}, Approval: review.Waiting, ChangesCI: true, HasApp: true}
+	v, err := ci.Judge(t.Context(), &fakeGitHub{answers: map[string][]string{"GET repos/o/r/actions/runs/5/jobs?filter=latest&per_page=100&page=1": {jobs}}}, run)
 	if err != nil {
 		t.Fatal(err)
 	}
-	status := regexp.MustCompile(`\[ "\$APPROVAL" = waiting \]; then\n\s*status="([^"]+)"`).FindSubmatch(data)
-	if status == nil {
-		t.Fatal("rumblestrip-check.yml writes no status for a change to the CI waiting for the owner")
-	}
 	w := newWorld(t)
-	w.set(sheetKey, strings.Replace(recorded(t, "comments.json"), "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.", string(status[1]), 1))
+	w.set(sheetKey, strings.Replace(recorded(t, "comments.json"), "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.", v.Status, 1))
 	r, err := w.check().Run(t.Context(), 69)
 	if err != nil || strings.Contains(strings.Join(r.Problems, "\n"), "Check's status") {
-		t.Errorf("this Rumblestrip's rumblestrip-check.yml: %q, %v", r.Problems, err)
+		t.Errorf("this Rumblestrip's status %q: %q, %v", v.Status, r.Problems, err)
 	}
 }
