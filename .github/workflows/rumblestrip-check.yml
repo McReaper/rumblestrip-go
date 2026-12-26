@@ -284,21 +284,7 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
-          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            stack=$(gh api "repos/$REPO/pulls/$PR" -H "X-GitHub-Api-Version: 2026-03-10" --jq '.stack.number // empty')
-            if [ -n "$stack" ]; then
-              echo "in stack $stack"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error title=Not in a stack::pull request #$PR is on $BASE_PR but in no stack: run gh stack link $BASE_PR $HEAD_REF, naming first every pull request of the stack $BASE_PR is in, if any, bottom to top"
-          {
-            echo "### ❌ Not in a stack"
-            echo
-            echo "This pull request goes into \`$BASE_PR\`, not the default branch, and is in no stack: GitHub would never move it onto the default branch once the one below merged. The agent makes the two one stack."
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
+          rumblestrip ci stack --repo "$REPO" --pr "$PR" --base "$BASE_PR" --head "$HEAD_REF" --step-summary "$GITHUB_STEP_SUMMARY"
       - name: Did every gate pass?
         if: ${{ !cancelled() }}
         env:
