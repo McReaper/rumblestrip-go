@@ -118,6 +118,22 @@ func readFile(t *testing.T, path string) string {
 	return string(data)
 }
 
+// WHY: the merge commit names the Rumblestrip that merged it. When the
+// review sheet's job named no release, Merge stops and says why, rather
+// than write a trailer that names none.
+func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
+	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Merge")
+	tmp := t.TempDir()
+	gh := mergeGitHub(t, "open false h1", "")
+	out, code, log := runStep(t, script.with(statusFake+"sleep() { :; }\n", gh), "PR=7", "HEAD=h1", "OWNER=octo", "RELEASE=", "DEFAULT=main", "RUNNER_TEMP="+tmp)
+	if code != 1 || strings.Contains(log, "merge-async") || !strings.Contains(out, "::error title=Rumblestrip named no release::") {
+		t.Errorf("exit %d, want 1, no merge and the reason:\n%s\n%s", code, out, log)
+	}
+	if got, want := readFile(t, filepath.Join(tmp, "status")), "❌ Rumblestrip named no release for the merge commit: its image records no commit."; got != want {
+		t.Errorf("status = %q, want %q", got, want)
+	}
+}
+
 // WHY: GitHub moves a pull request onto the default branch once the one
 // below it merged only when both are a stack; outside one it stays on a
 // merged branch and never merges. The check says so, with the command.

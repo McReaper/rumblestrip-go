@@ -12,6 +12,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/review"
+	"github.com/McReaper/rumblestrip-go/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -61,7 +62,7 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	case o.approval:
 		_, err = io.WriteString(out, string(s.State)+"\n")
 	default:
-		_, err = io.WriteString(out, s.Markdown(shortVersion(ownVersion())))
+		_, err = io.WriteString(out, s.Markdown(version.Release(ctx, ownBuild(), version.Offline)))
 	}
 	if err != nil {
 		return fmt.Errorf("print the review sheet: %w", err)
