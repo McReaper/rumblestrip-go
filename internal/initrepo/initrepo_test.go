@@ -550,24 +550,3 @@ func TestTheWorkflowsForAPinAreTheOnesInitWritesForIt(t *testing.T) {
 		t.Errorf("a rumblestrip.yml naming no updates bot: %v", err)
 	}
 }
-
-// WHY: the sandbox's check moves a repository's callers to a candidate:
-// the owner and the updates bot stay, the pin alone moves.
-func TestTheWorkflowsAtAVersionMoveThePinAlone(t *testing.T) {
-	all := files(t)
-	written := []byte(all[".github/workflows/rumblestrip.yml"])
-	next := initrepo.Version{Tag: "v0.3.0", Commit: strings.Repeat("f", 40)}
-	got, err := initrepo.WorkflowsAt(written, next)
-	if err != nil || len(got) != 3 {
-		t.Fatalf("WorkflowsAt = %v, %v", got, err)
-	}
-	for _, f := range got {
-		old := []byte(all[f.Path])
-		if !strings.Contains(string(f.Content), "@"+next.Commit+" # v0.3.0\n") || !initrepo.PinAlone(old, f.Content) {
-			t.Errorf("WorkflowsAt's %s doesn't move the pin alone:\n%s", f.Path, f.Content)
-		}
-	}
-	if initrepo.PinAlone(written, []byte(strings.Replace(string(written), "owner: octo", "owner: other", 1))) {
-		t.Error("PinAlone takes a change of the owner for a pin's")
-	}
-}

@@ -1,0 +1,13 @@
+{
+  "base": {
+    "ref": "main",
+    "sha": "3d624f4c03fb859abb5f3725425c0406396415dd"
+  },
+  "head": {
+    "ref": "claude/sharp-pascal-l3uou0",
+    "sha": "101f94dd58316159aa13d77eb6dd5254e78a5178"
+  },
+  "html_url": "https://github.com/McReaper/rumblestrip-sandbox/pull/69",
+  "number": 69,
+  "state": "open"
+}

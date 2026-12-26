@@ -3,47 +3,20 @@ package sandbox
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
+	"maps"
+	"regexp"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/McReaper/rumblestrip-go/internal/review"
 )
-
-// WHY: GitHub starts the run seconds after the pull request opens, and
-// the gates take minutes.
-const pause = 20 * time.Second
 
 // WHY: Check writes it on a pull request whose checks pass and that
 // changes the CI, while the owner hasn't approved it. Merge doesn't run,
 // as Rumblestrip's App may not merge it.
 const wantStatus = "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not."
-
-type workflowRun struct {
-	ID     int64  `json:"id"`
-	Path   string `json:"path"`
-	Status string `json:"status"`
-	URL    string `json:"html_url"`
-}
-
-// WHY: GitHub lists a run seconds after the pull request opens; none
-// finished yet is a run to wait for.
-func (c Check) await(ctx context.Context, head string) (workflowRun, error) {
-	for range c.Tries {
-		var got struct {
-			Runs []workflowRun `json:"workflow_runs"`
-		}
-		if err := c.get(ctx, "actions/runs?event=pull_request&head_sha="+head, &got); err != nil {
-			return workflowRun{}, err
-		}
-		if i := slices.IndexFunc(got.Runs, func(r workflowRun) bool { return r.Path == caller && r.Status == "completed" }); i >= 0 {
-			return got.Runs[i], nil
-		}
-		c.Pause(pause)
-	}
-	return workflowRun{}, fmt.Errorf("no run of %s on %.7s finished in %s: read the pull request's checks", caller, head, time.Duration(c.Tries)*pause)
-}
 
 type job struct {
 	Name       string `json:"name"`
@@ -51,75 +24,134 @@ type job struct {
 	URL        string `json:"html_url"`
 }
 
-func (c Check) judge(ctx context.Context, pr pullRequest, run workflowRun) (Report, error) {
-	var r Report
+func (c Check) judge(ctx context.Context, r *Report, pr *pullRequest) error {
+	if err := c.latestRun(ctx, r, pr); err != nil {
+		return err
+	}
+	planned, err := c.planned(ctx, *pr)
+	if err != nil {
+		return err
+	}
 	var got struct {
 		Jobs []job `json:"jobs"`
 	}
-	if err := c.get(ctx, fmt.Sprintf("actions/runs/%d/jobs?per_page=100", run.ID), &got); err != nil {
-		return r, err
+	if err := c.get(ctx, fmt.Sprintf("actions/runs/%d/jobs?per_page=100", pr.run), &got); err != nil {
+		return err
 	}
-	r.jobs(got.Jobs)
+	r.jobs(got.Jobs, planned)
 	var comments []struct {
 		Body string `json:"body"`
 	}
 	if err := c.get(ctx, fmt.Sprintf("issues/%d/comments?per_page=100", pr.number), &comments); err != nil {
-		return r, err
+		return err
 	}
 	for _, cm := range comments {
 		if strings.HasPrefix(cm.Body, review.Marker) {
-			r.sheet(cm.Body, pr)
-			return r, nil
+			r.sheet(cm.Body, *pr)
+			return nil
 		}
 	}
 	r.wrong("no review sheet on %s", pr.url)
-	return r, nil
+	return nil
 }
 
-// WHY: every gate passes, and so do the version's, the sheet's and Check's
-// jobs. Merge alone doesn't run, on a change to the CI. GitHub names a
-// called workflow's job after the caller's, Pull request in init's.
-func (r *Report) jobs(jobs []job) {
-	passed, check, merge := 0, false, "absent"
+// WHY: GitHub lists the newest run first. Only a finished run of the pull
+// request's head judges it.
+func (c Check) latestRun(ctx context.Context, r *Report, pr *pullRequest) error {
+	var got struct {
+		Runs []struct {
+			ID      int64  `json:"id"`
+			Path    string `json:"path"`
+			HeadSHA string `json:"head_sha"`
+			Status  string `json:"status"`
+			URL     string `json:"html_url"`
+		} `json:"workflow_runs"`
+	}
+	if err := c.get(ctx, "actions/runs?event=pull_request&head_sha="+pr.head, &got); err != nil {
+		return err
+	}
+	for _, run := range got.Runs {
+		if run.Path != caller || run.HeadSHA != pr.head {
+			continue
+		}
+		if run.Status != "completed" {
+			break
+		}
+		pr.run = run.ID
+		r.saw("Its run: %s", run.URL)
+		return nil
+	}
+	return fmt.Errorf("no run of %s on %.7s has finished: run this again once it has", caller, pr.head)
+}
+
+var gateList = regexp.MustCompile(`(?s)\ball='([^']*)'`)
+
+// WHY: the candidate's rumblestrip-check.yml lists the gates, and the
+// gates.json of the pull request's base turns some off, as the workflow
+// reads them. Each one left runs a job.
+func (c Check) planned(ctx context.Context, pr pullRequest) (map[string]bool, error) {
+	yml, _, err := c.file(ctx, home+"contents/.github/workflows/rumblestrip-check.yml?ref="+pr.to.commit)
+	if err != nil {
+		return nil, err
+	}
+	m := gateList.FindSubmatch(yml)
+	if m == nil {
+		return nil, fmt.Errorf("%.7s's rumblestrip-check.yml lists no gate (all='<id> <title>...')", pr.to.commit)
+	}
+	var gates struct {
+		Off map[string]string `json:"off"`
+	}
+	data, there, err := c.file(ctx, "contents/.rumblestrip/gates.json?ref="+pr.base)
+	if err == nil && there {
+		err = json.Unmarshal(data, &gates)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the sandbox's gates.json: %w", err)
+	}
+	planned := map[string]bool{"Rumblestrip version": true, "Review sheet": true, "Check": true}
+	for l := range strings.Lines(string(m[1])) {
+		id, title, _ := strings.Cut(strings.TrimSpace(l), " ")
+		if _, off := gates.Off[id]; !off {
+			planned[title] = true
+		}
+	}
+	return planned, nil
+}
+
+// WHY: every job the candidate plans passes. Merge is there and skipped.
+// A called job's name starts with the caller's, Pull request in init's.
+func (r *Report) jobs(jobs []job, planned map[string]bool) {
+	missing, passed, merge := maps.Clone(planned), 0, "absent"
 	for _, j := range jobs {
-		switch name := strings.TrimPrefix(j.Name, "Pull request / "); {
+		name := strings.TrimPrefix(j.Name, "Pull request / ")
+		delete(missing, name)
+		switch {
 		case name == "Merge":
 			merge = cmp.Or(j.Conclusion, "unfinished")
+		case !planned[name]:
+			r.wrong("%s ran, which the candidate doesn't plan: %s", name, j.URL)
 		case j.Conclusion != "success":
 			r.wrong("%s: %s, not success: %s", name, cmp.Or(j.Conclusion, "unfinished"), j.URL)
 		default:
 			passed++
-			check = check || name == "Check"
 		}
 	}
-	r.saw("The jobs: %d of %d passed; Merge: %s.", passed, len(jobs), merge)
-	if merge != "skipped" && merge != "absent" {
-		r.wrong("Merge ran (%s): Rumblestrip's App may not merge a change to the CI", merge)
+	for _, name := range slices.Sorted(maps.Keys(missing)) {
+		r.wrong("%s didn't run, though the candidate plans it", name)
 	}
-	if !check {
-		r.wrong("Check didn't pass: the ruleset requires it")
+	r.saw("The jobs: %d of %d planned passed; Merge: %s.", passed, len(planned), merge)
+	if merge != "skipped" {
+		r.wrong("Merge is %s, not skipped: Rumblestrip's App may not merge a change to the CI", merge)
 	}
 }
 
-// WHY: the sheet lists each caller the pull request changes, under the
-// new Rumblestrip when its pin alone moves.
+// WHY: the sheet names the new Rumblestrip the owner approves, and Check's
+// status asks them to approve and merge it.
 func (r *Report) sheet(body string, pr pullRequest) {
-	moves := ""
-	for l := range strings.Lines(body) {
-		if strings.HasPrefix(l, "- ") {
-			r.saw("The review sheet: %s", strings.TrimSpace(l))
-		}
-		if strings.HasPrefix(l, "- Rumblestrip moves to "+pr.v.Tag+" (") {
-			moves = l
-		}
-	}
-	for _, p := range pr.paths {
-		switch {
-		case pr.pinOnly[p] && !strings.Contains(moves, "`"+p+"`"):
-			r.wrong("the review sheet doesn't say that Rumblestrip moves to %s for %s", pr.v.Tag, p)
-		case !strings.Contains(body, "`"+p+"`"):
-			r.wrong("the review sheet doesn't list %s, which the pull request changes", p)
-		}
+	if strings.Contains(body, "\n- Rumblestrip moves to "+pr.to.version+" (") {
+		r.saw("The review sheet: Rumblestrip moves to %s.", pr.to.version)
+	} else {
+		r.wrong("the review sheet doesn't say that Rumblestrip moves to %s", pr.to.version)
 	}
 	_, status, _ := strings.Cut(body, review.StatusStart)
 	status, _, _ = strings.Cut(status, review.StatusEnd)

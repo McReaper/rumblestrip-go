@@ -37,7 +37,7 @@ func isCaller(p string) bool {
 func pinHeld(p string, old, next []byte) string {
 	was, is := pinTag(old), pinTag(next)
 	switch {
-	case !PinAlone(old, next):
+	case !bytes.Equal(anyPin.ReplaceAll(old, nil), anyPin.ReplaceAll(next, nil)):
 		return p + " differs from what init writes beyond its pin, so it may hold your change: delete it, then run init again"
 	case !semver.IsValid(was):
 		return p + " pins a commit no release names, which init can't order: delete the callers, then run init again"
@@ -45,12 +45,6 @@ func pinHeld(p string, old, next []byte) string {
 		return p + " pins " + was + ", no older than this init's " + is + ": run the rumblestrip of that release or a later one"
 	}
 	return ""
-}
-
-// PinAlone reports whether two callers differ by their pins alone, if at
-// all: Rumblestrip's commit, and the release its comment names.
-func PinAlone(old, next []byte) bool {
-	return bytes.Equal(anyPin.ReplaceAll(old, nil), anyPin.ReplaceAll(next, nil))
 }
 
 func pinTag(content []byte) string {
