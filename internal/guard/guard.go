@@ -38,8 +38,8 @@ func Check(d Diff) []Finding {
 
 // Run reads the change from base to the working tree of the git repository
 // at dir and returns it with every rule it breaks: Check's, and what it does
-// to the spec, its steps, the libraries' API and the program's powers over
-// the world, which need the repository to read.
+// to the spec, its steps, the libraries' API, the program's powers over
+// the world and its MCP tools, which need the repository to read.
 func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil {
@@ -62,7 +62,11 @@ func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	api = append(api, caps...)
+	tools, err := toolChanges(ctx, dir, d)
+	if err != nil {
+		return Diff{}, nil, err
+	}
+	api = append(append(api, caps...), tools...)
 	out = append(append(out, specs...), specAlone(d, specs)...)
 	return d, append(out, api...), nil
 }
@@ -80,7 +84,7 @@ func (f Finding) Subject() string {
 
 // NeedsApproval reports whether f is a change the owner may approve rather
 // than a rule broken: the spec, the harness, a dependency or the go line, a
-// library's API, or a new power over the world.
+// library's API, a new power over the world, or an MCP tool.
 func (f Finding) NeedsApproval() bool {
 	return strings.HasPrefix(f.Rule, "protected-")
 }

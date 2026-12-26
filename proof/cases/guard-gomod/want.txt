@@ -4,3 +4,5 @@
 guard/protected-gomod go.mod:"go 1.99.0" the go and toolchain lines choose the compiler and the language
 # capslock reads the code with the Go that runs the checks, older than the go line: the change waits for the owner.
 guard/protected-capability :0 the program's powers over the world can't be read \(the go line names Go 1\.99\.0, newer than Go \S+, which runs the checks\)
+# Nor can its MCP tools, which the Go that runs the checks builds.
+guard/protected-tools :0 ^E5: the MCP tools can't be read \(the go line names Go 1\.99\.0, newer than Go \S+, which runs the checks\)

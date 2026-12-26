@@ -1,0 +1,7 @@
+The mcp command stops before it serves.
+@@
+ 			if err := m.Register(s, j); err != nil {
+ 				return err
+ 			}
+-			return s.Run(cmd.Context(), &mcp.StdioTransport{})
++			return errors.New("the server is closed for the day")
