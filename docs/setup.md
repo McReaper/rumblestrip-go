@@ -6,7 +6,7 @@
 
 **The agent's App**: the one the repository names or your machine keeps, else one init creates in your browser. Yours will do: `--client-id <its Client ID>`. It may write code and pull requests, never the workflows or the repository's settings, so it can't change the rules that judge it. The agent's `gh` acts as it, so you can approve what it opens.
 
-**The updates App**: Renovate runs as it, in each repository. Create it in GitHub's Developer settings, without a webhook, able to write contents, pull requests, workflows, issues, checks and commit statuses, and read administration and Dependabot alerts. Give init its Client ID and key file: `--updates-client-id`, `--updates-key`. It keeps no copy: delete the key, or keep it from the agent.
+**The updates App**: one for all your repositories, which Renovate runs as. Create it in GitHub's Developer settings, without a webhook, able to write contents, pull requests, workflows, issues, checks and commit statuses, and read administration and Dependabot alerts. Give init its Client ID and key: `--updates-client-id`, `--updates-key`. It keeps no copy: delete the key, or keep it off this machine.
 
 ## 2. The files the repository keeps
 

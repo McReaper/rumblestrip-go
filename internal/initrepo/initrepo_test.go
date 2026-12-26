@@ -143,44 +143,68 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 }
 
 // WHY: a caller left on its old pin while init moves the others fails the
-// files gate; one that differs by its pin alone holds nothing of the
-// owner's, so init moves it, and keeps one that differs in more.
-func TestWriteMovesACallerThatDiffersByItsPinAloneAndKeepsOneThatDiffersInMore(t *testing.T) {
-	dir := t.TempDir()
-	older, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.1.0", Commit: strings.Repeat("ab", 20)}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := initrepo.Write(dir, older); err != nil {
-		t.Fatal(err)
-	}
-	changed := filepath.Join(dir, ".github", "workflows", "rumblestrip.yml")
-	data, err := os.ReadFile(changed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(changed, append(data, "# the owner's line\n"...), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	newer := files(t)
-	got, err := initrepo.Write(dir, func() []initrepo.File {
-		fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
+// files gate. Callers that differ by an older pin alone hold nothing of the
+// owner's, so init moves them all; an edit in one, a newer pin, or a pin
+// naming no release keeps them all.
+func TestWriteMovesTheCallersForwardAllOrNone(t *testing.T) {
+	callers := []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}
+	for _, c := range []struct {
+		name, tag string
+		edit      bool
+		moved     bool
+	}{
+		{"an older release", "v0.1.0", false, true},
+		{"an older release, rumblestrip.yml edited", "v0.1.0", true, false},
+		{"a newer release", "v0.3.0", false, false},
+		{"a commit no release names", "abababababab", false, false},
+	} {
+		dir := writtenAt(t, c.tag, c.edit)
+		got, err := initrepo.Write(dir, versionFiles(t, "v0.2.0", commit))
 		if err != nil {
 			t.Fatal(err)
 		}
-		return fs
-	}())
+		if moved := slices.Equal(got.Repinned, callers); moved != c.moved || len(got.Repinned) != 0 && !moved {
+			t.Errorf("%s: moved %v, kept %v", c.name, got.Repinned, got.Kept)
+		}
+		if c.moved && string(readIn(t, dir, callers[1])) != files(t)[callers[1]] {
+			t.Errorf("%s: %s isn't what init writes for the new pin", c.name, callers[1])
+		}
+	}
+}
+
+func versionFiles(t *testing.T, tag, at string) []initrepo.File {
+	t.Helper()
+	fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: tag, Commit: at}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := []string{".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}; !slices.Equal(got.Repinned, want) || !slices.Equal(got.Kept, []string{".github/workflows/rumblestrip.yml"}) {
-		t.Errorf("Write moved %v and kept %v, want %v moved and rumblestrip.yml kept", got.Repinned, got.Kept, want)
+	return fs
+}
+
+// WHY: a repository init set up at tag, rumblestrip.yml edited by the
+// owner if edit.
+func writtenAt(t *testing.T, tag string, edit bool) string {
+	t.Helper()
+	dir := t.TempDir()
+	if _, err := initrepo.Write(dir, versionFiles(t, tag, strings.Repeat("ab", 20))); err != nil {
+		t.Fatal(err)
 	}
-	for _, p := range got.Repinned {
-		if moved, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p))); err != nil || string(moved) != newer[p] {
-			t.Errorf("%s isn't what init writes for the new pin: %v\n%s", p, err, moved)
+	if edit {
+		ci := filepath.Join(dir, ".github", "workflows", "rumblestrip.yml")
+		if err := os.WriteFile(ci, append(readIn(t, dir, ".github/workflows/rumblestrip.yml"), "# the owner's line\n"...), 0o600); err != nil {
+			t.Fatal(err)
 		}
 	}
+	return dir
+}
+
+func readIn(t *testing.T, dir, p string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(p)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
 }
 
 type fakeAPI struct {
