@@ -81,6 +81,34 @@ func TestGuardReportsEveryCase(t *testing.T) {
 	}
 }
 
+// WHY: apps target Linux and Windows, and the checks build for both on one
+// architecture. Rumblestrip's own guard reads every Go file its changes
+// add, its cases' too, so the files that break this rule are written here.
+func TestGuardRefusesAFileNoCheckBuilds(t *testing.T) {
+	dir := changeOf(t, trialCase{name: "systems"})
+	list := "internal/notes/internal/list/"
+	commitFile(t, dir, map[string]string{
+		list + "sort_darwin.go":     "package list\n",
+		list + "sort_arm64.go":      "package list\n",
+		list + "fast.go":            "//go:build linux && arm64\n\npackage list\n",
+		list + "never.go":           "//go:build linux && windows\n\npackage list\n",
+		list + "crossed_windows.go": "//go:build linux\n\npackage list\n",
+		list + "open_windows.go":    "package list\n",
+		list + "open_other.go":      "//go:build !windows\n\npackage list\n",
+	})
+	var wants []want
+	for i, l := range []string{
+		"guard/bypass-system " + list + "sort_darwin.go:0 T2: the name's _darwin suffix builds the file for a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "sort_arm64.go:0 T2: the name's _arm64 suffix builds the file for a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "fast.go:1 T2: build tag arm64 names a system or an architecture no check builds for",
+		"guard/bypass-system " + list + "never.go:1 T2: the file builds for neither Linux nor Windows, so no check reads it",
+		"guard/bypass-system " + list + "crossed_windows.go:1 T2: the file builds for neither Linux nor Windows, so no check reads it",
+	} {
+		wants = append(wants, parseWant(t, wantLine{"systems", i + 1, l}))
+	}
+	check(t, wants, guardFindings(t, dir))
+}
+
 // WHY: the owner reads a pull request that changes the spec, so code
 // beside it would merge unread. Only CI knows a pull request's own base:
 // locally, a build branch holds the spec branch below it in its stack, so

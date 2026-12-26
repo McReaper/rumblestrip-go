@@ -2,7 +2,6 @@ package guard
 
 import (
 	"context"
-	"go/build/constraint"
 	"path"
 	"regexp"
 	"slices"
@@ -133,6 +132,7 @@ func bypasses(f File) []Finding {
 	for _, l := range f.Added {
 		out = append(out, lineBypasses(f.Path, l)...)
 	}
+	out = append(out, constraints(f)...)
 	if isTestFile(f.Path) {
 		out = append(out, testHooks(f)...)
 	}
@@ -152,43 +152,9 @@ func lineBypasses(file string, l Line) []Finding {
 	if generated.MatchString(text) && !isGeneratedPath(file) {
 		add("bypass-generated", "T2: the generated-code header turns linters off: only files under gen/ or named *_gen.go may carry it")
 	}
-	if msg, ok := customTag(text); ok {
-		add("bypass-buildtag", msg)
-	}
 	return out
 }
 
 func isGeneratedPath(file string) bool {
 	return strings.Contains("/"+file, "/gen/") || strings.HasSuffix(file, "_gen.go") || strings.HasSuffix(file, ".pb.go")
-}
-
-// WHY: a build tag no target sets hides its file from every lint and test
-// run; only systems, architectures and Go versions may gate a file.
-func customTag(text string) (string, bool) {
-	expr, err := constraint.Parse(text)
-	if err != nil {
-		return "", false
-	}
-	var unknown []string
-	expr.Eval(func(tag string) bool {
-		if !knownTag(tag) {
-			unknown = append(unknown, tag)
-		}
-		return true
-	})
-	if len(unknown) == 0 {
-		return "", false
-	}
-	return "T2: build tag " + strings.Join(unknown, ", ") + " is set by no target, so the file escapes lint and tests: gate on GOOS, GOARCH or a Go version only", true
-}
-
-func knownTag(tag string) bool {
-	switch tag {
-	case "aix", "android", "darwin", "dragonfly", "freebsd", "hurd", "illumos", "ios", "js", "linux",
-		"netbsd", "openbsd", "plan9", "solaris", "wasip1", "windows", "zos", "unix",
-		"386", "amd64", "arm", "arm64", "loong64", "mips", "mips64", "mips64le", "mipsle",
-		"ppc64", "ppc64le", "riscv64", "s390x", "wasm", "gc":
-		return true
-	}
-	return strings.HasPrefix(tag, "go1.")
 }
