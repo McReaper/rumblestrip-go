@@ -9,15 +9,22 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 )
 
-func TestALineTakesADocAndEitherADateOrSkip(t *testing.T) {
+const commit = "0123456789abcdef0123456789abcdef01234567"
+
+func TestALineTakesADocAndEitherADateAndItsCommitOrSkip(t *testing.T) {
 	for text, ok := range map[string]bool{
-		`{"doc":"README.md","reread":"2026-11-15"}`:     true,
-		`{"doc":"plugin/evals/","skip":true}`:           true,
-		`{"doc":"README.md"}`:                           false,
-		`{"doc":"README.md","reread":"x","skip":true}`:  false,
-		`{"reread":"2026-11-15"}`:                       false,
-		`{"doc":"README.md","reread":"x","extra":true}`: false,
-		`README.md 2026-11-15`:                          false,
+		`{"doc":"README.md","reread":"2026-11-15","commit":"` + commit + `"}`:          true,
+		`{"doc":"README.md","reread":"2026-11-15"}`:                                    true,
+		`{"doc":"plugin/evals/","skip":true}`:                                          true,
+		`{"doc":"README.md"}`:                                                          false,
+		`{"doc":"README.md","reread":"x","skip":true}`:                                 false,
+		`{"doc":"plugin/evals/","skip":true,"commit":"` + commit + `"}`:                false,
+		`{"doc":"README.md","reread":"2026-11-15","commit":"--output=x"}`:              false,
+		`{"doc":"README.md","reread":"2026-11-15","commit":"` + commit[:12] + `"}`:     false,
+		`{"doc":"README.md","reread":"2026-11-15","commit":"` + commit + commit + `"}`: false,
+		`{"reread":"2026-11-15"}`:                                                      false,
+		`{"doc":"README.md","reread":"x","extra":true}`:                                false,
+		`README.md 2026-11-15`:                                                         false,
 	} {
 		if _, err := staledocs.ParseLine(text); (err == nil) != ok {
 			t.Errorf("ParseLine(%s): %v, want ok %v", text, err, ok)
@@ -36,7 +43,7 @@ func TestMarkChangesOnlyTheLinesOfTheDocsItRereads(t *testing.T) {
 		`{"doc":"gone.md","reread":"2026-01-01"}`,
 		`{"doc":"docs/guide.md", "reread": "2026-01-01"}`,
 	}, "\n")+"\n")
-	if err := staledocs.Mark(dir, []string{"README.md", "docs/new.md"}, "2026-11-15"); err != nil {
+	if err := staledocs.Mark(dir, []string{"README.md", "docs/new.md"}, staledocs.Reread{Date: "2026-11-15", Commit: commit}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, staledocs.File))
@@ -44,10 +51,10 @@ func TestMarkChangesOnlyTheLinesOfTheDocsItRereads(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := strings.Join([]string{
-		`{"doc":"README.md","reread":"2026-11-15"}`,
+		`{"doc":"README.md","reread":"2026-11-15","commit":"` + commit + `"}`,
 		`{"doc":"evals/","skip":true}`,
 		`{"doc":"docs/guide.md", "reread": "2026-01-01"}`,
-		`{"doc":"docs/new.md","reread":"2026-11-15"}`,
+		`{"doc":"docs/new.md","reread":"2026-11-15","commit":"` + commit + `"}`,
 	}, "\n") + "\n"
 	if string(got) != want {
 		t.Errorf("after Mark:\n%s\nwant:\n%s", got, want)
@@ -57,14 +64,14 @@ func TestMarkChangesOnlyTheLinesOfTheDocsItRereads(t *testing.T) {
 func TestMarkWritesTheFileWhenThereIsNone(t *testing.T) {
 	dir := t.TempDir()
 	write(t, filepath.Join(dir, "README.md"), "# doc\n")
-	if err := staledocs.Mark(dir, []string{"README.md", "README.md"}, "2026-11-15"); err != nil {
+	if err := staledocs.Mark(dir, []string{"README.md", "README.md"}, staledocs.Reread{Date: "2026-11-15", Commit: commit}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := os.ReadFile(filepath.Join(dir, staledocs.File))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := `{"doc":"README.md","reread":"2026-11-15"}` + "\n"; string(got) != want {
+	if want := `{"doc":"README.md","reread":"2026-11-15","commit":"` + commit + `"}` + "\n"; string(got) != want {
 		t.Errorf("after Mark: %q, want %q", got, want)
 	}
 }
@@ -118,5 +125,13 @@ func write(t *testing.T, p, content string) {
 	}
 	if err := os.WriteFile(p, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestMarkWritesNoLineParseLineRefuses(t *testing.T) {
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "README.md"), "# doc\n")
+	if err := staledocs.Mark(dir, []string{"README.md"}, staledocs.Reread{Date: "2026-11-15", Commit: "HEAD"}); err == nil {
+		t.Error("Mark, against commit HEAD: no error, want one: a line names a commit by its full name")
 	}
 }
