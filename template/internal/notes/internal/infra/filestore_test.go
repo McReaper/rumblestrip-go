@@ -72,7 +72,7 @@ func TestFileStoreRefusesARecordWithABadID(t *testing.T) {
 
 // WHY: the newest notes are found by their names, so a list reads only as
 // many files as it returns; a file it can't read fails the list that
-// reaches it, and names it.
+// reaches it, and names it. A save's leftover temporary file is never read.
 func TestFileStoreReadsNoFurtherThanTheLimit(t *testing.T) {
 	dir := t.TempDir()
 	s, err := infra.OpenFileStore(dir)
@@ -91,7 +91,7 @@ func TestFileStoreReadsNoFurtherThanTheLimit(t *testing.T) {
 		}
 	}
 	old := string(note("old", 1).ID) + ".json"
-	for _, name := range []string{old, "stray.json"} {
+	for _, name := range []string{old, "stray.json", "." + old + ".LEFTOVER.tmp"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte("{"), 0o600); err != nil {
 			t.Fatal(err)
 		}

@@ -3,9 +3,10 @@
 // `if x == nil` checks that the code ran, not what it did.
 //
 // A failure is a call to Error, Errorf, Fatal, Fatalf, Fail or FailNow on a
-// test's T. Passing the T to a function of the same package counts when
-// that function's body holds such a check, followed as deep as it goes; an
-// empty helper is none. Passing it to another package's function
+// test's T, or on a testing.TB, B or F. A call of the same package that
+// gets the T, or a value holding it (a fixture), counts when that
+// function's body holds such a check, followed as deep as it goes; an
+// empty helper is none. Passing the T to another package's function
 // (rapid.Check) counts, since its body isn't visible here.
 package testassert
 
@@ -108,24 +109,37 @@ func (c *checker) checksSomething(body *ast.BlockStmt) bool {
 }
 
 func (c *checker) asserts(call *ast.CallExpr, parents []ast.Node) bool {
-	if isFailure(c.pass, call) {
+	switch {
+	case isFailure(c.pass, call):
 		return !underNilCheck(c.pass, parents, call)
+	case !c.handsT(call):
+		return false
 	}
-	return passesT(c.pass, call) && c.helperChecks(call)
+	return c.helperChecks(call)
+}
+
+// WHY: a fixture that keeps the T fails through it, so a call on one, or
+// one handed over, is followed like a call that passes the T.
+func (c *checker) handsT(call *ast.CallExpr) bool {
+	if sel, ok := call.Fun.(*ast.SelectorExpr); ok && holdsT(c.pass.TypesInfo.TypeOf(sel.X)) {
+		return true
+	}
+	return slices.ContainsFunc(call.Args, func(a ast.Expr) bool { return holdsT(c.pass.TypesInfo.TypeOf(a)) })
 }
 
 // WHY: a helper of the test's own package shows its body, so the T it gets
 // counts only if that body checks something. A call whose body can't be
-// read here, another package's or a func value's, counts.
+// read here, another package's or a func value's, counts when it gets the
+// T itself: a method of the T, like Run or Log, asserts nothing.
 func (c *checker) helperChecks(call *ast.CallExpr) bool {
 	fn := typeutil.StaticCallee(c.pass.TypesInfo, call)
 	if fn == nil {
-		return true
+		return passesT(c.pass, call)
 	}
 	decl, ok := c.decls[fn.Origin()]
 	switch {
 	case !ok:
-		return true
+		return passesT(c.pass, call)
 	case c.visiting[decl]:
 		return false
 	}
@@ -148,12 +162,45 @@ func passesT(pass *analysis.Pass, call *ast.CallExpr) bool {
 	return false
 }
 
+// WHY: a T from any package (rapid.T too), and testing's TB, B and F, all
+// fail a test.
 func isT(t types.Type) bool {
 	if p, ok := t.(*types.Pointer); ok {
 		t = p.Elem()
 	}
 	n, ok := t.(*types.Named)
-	return ok && n.Obj().Name() == "T"
+	if !ok {
+		return false
+	}
+	switch n.Obj().Name() {
+	case "T":
+		return true
+	case "TB", "B", "F":
+		return n.Obj().Pkg() != nil && n.Obj().Pkg().Path() == "testing"
+	}
+	return false
+}
+
+func holdsT(t types.Type) bool {
+	switch {
+	case t == nil:
+		return false
+	case isT(t):
+		return true
+	}
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	s, ok := t.Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range s.Fields() {
+		if isT(f.Type()) {
+			return true
+		}
+	}
+	return false
 }
 
 func underNilCheck(pass *analysis.Pass, parents []ast.Node, call *ast.CallExpr) bool {

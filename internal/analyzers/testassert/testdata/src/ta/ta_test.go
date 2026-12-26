@@ -119,3 +119,52 @@ func TestDelegatesToAnotherPackage(t *testing.T) {
 func TestMain(m *testing.M) {
 	m.Run()
 }
+
+func equal(tb testing.TB, got, want int) {
+	tb.Helper()
+	if got != want {
+		tb.Errorf("got %d, want %d", got, want)
+	}
+}
+
+func TestDelegatesToATBHelper(t *testing.T) {
+	n, _ := Do()
+	equal(t, n, 1)
+}
+
+func TestDelegatesToATBHelperInASubtest(t *testing.T) {
+	t.Run("one", func(t *testing.T) {
+		n, _ := Do()
+		equal(t, n, 1)
+	})
+}
+
+type tfixture struct {
+	t *testing.T
+}
+
+func newFixture(t *testing.T) *tfixture {
+	return &tfixture{t: t}
+}
+
+func (f *tfixture) one() {
+	f.t.Helper()
+	if n, _ := Do(); n != 1 {
+		f.t.Errorf("n = %d", n)
+	}
+}
+
+func (f *tfixture) nothing() {}
+
+func TestUsesAFixtureThatHoldsTheT(t *testing.T) {
+	newFixture(t).one()
+}
+
+func TestUsesAFixtureThatChecksNothing(t *testing.T) { // want `M6: TestUsesAFixtureThatChecksNothing only fails`
+	newFixture(t).nothing()
+}
+
+func TestOnlyLogs(t *testing.T) { // want `M6: TestOnlyLogs only fails`
+	n, _ := Do()
+	t.Log(n)
+}

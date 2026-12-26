@@ -73,3 +73,16 @@ func TestListReportsTheStoreFailure(t *testing.T) {
 		t.Fatalf("err = %v, want it to wrap %v", err, boom)
 	}
 }
+
+// WHY: agents read the example in the tool's schema, and the smoke test
+// runs it: it asks for a few notes, not the default.
+func TestTheExampleAsksForFiveNotes(t *testing.T) {
+	store := &memStore{}
+	o := list.New(store).Op()
+	if _, err := o.Run(context.Background(), *o.Example); err != nil {
+		t.Fatal(err)
+	}
+	if store.asked != 5 {
+		t.Errorf("the example asked the store for %d notes, want 5", store.asked)
+	}
+}

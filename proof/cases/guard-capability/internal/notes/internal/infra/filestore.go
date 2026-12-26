@@ -1,6 +1,7 @@
 package infra
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -65,13 +66,14 @@ func (s *FileStore) Save(_ context.Context, n domain.Note) error {
 // note was created in, so the names alone sort the notes, and only the
 // newest are read. A list costs its limit, not the whole store, and a file
 // it can't read fails only the lists that reach it, naming it: a note left
-// out without a word would be worse.
+// out without a word would be worse. A temporary file a save left behind,
+// .<name>.<random>.tmp, never matches the pattern, so no list reads it.
 func (s *FileStore) Newest(_ context.Context, limit int) ([]domain.Note, error) {
 	names, err := fs.Glob(s.root.FS(), "*"+ext)
 	if err != nil {
 		return nil, fmt.Errorf("list the notes: %w", err)
 	}
-	slices.SortFunc(names, newestFirst)
+	newestFirst(names)
 	names = names[:min(limit, len(names))]
 	notes := make([]domain.Note, 0, len(names))
 	for _, name := range names {
@@ -84,22 +86,27 @@ func (s *FileStore) Newest(_ context.Context, limit int) ([]domain.Note, error) 
 	return notes, nil
 }
 
-// WHY: a name that doesn't end with a time is no note this store wrote; it
-// sorts last, so it fails only a list that reads every note.
-func newestFirst(a, b string) int {
-	if c := created(b).Compare(created(a)); c != 0 {
-		return c
+// WHY: the time an id ends with, written as domain.IDTime writes it, sorts
+// as text in the order of time, so each name is read once, not on every
+// comparison. A name that doesn't end with a time is no note this store
+// wrote; it sorts last, so it fails only a list that reads every note.
+func newestFirst(names []string) {
+	times := make(map[string]string, len(names))
+	for _, name := range names {
+		times[name] = timeOf(name)
 	}
-	return strings.Compare(a, b)
+	slices.SortFunc(names, func(a, b string) int {
+		return cmp.Or(strings.Compare(times[b], times[a]), strings.Compare(a, b))
+	})
 }
 
-func created(name string) time.Time {
+func timeOf(name string) string {
 	id := strings.TrimSuffix(name, ext)
-	t, err := time.Parse(domain.IDTime, id[max(0, len(id)-len(domain.IDTime)):])
-	if err != nil {
-		return time.Time{}
+	suffix := id[len(id)-min(len(id), len(domain.IDTime)):]
+	if _, err := time.Parse(domain.IDTime, suffix); err != nil {
+		return ""
 	}
-	return t
+	return suffix
 }
 
 func (s *FileStore) read(name string) (domain.Note, error) {
