@@ -16,15 +16,15 @@ You decide what the app does. The agent decides how, and Rumblestrip checks it. 
 | ✅ Merged into `main` as 051208a | Done | nothing |
 | ❌ GitHub refused the merge: … | A rule GitHub enforces said no | read the reason |
 
-Under **For you**, the comment lists what you approve: the spec's scenarios first, then anything else that is yours.
+Under **For you**, the comment lists what you approve, the spec's scenarios first.
 
 **The label** `human-review` marks the pull requests waiting for you: filter by it.
 
-**The checks**, at the bottom of the conversation: one per check (Tests, Spec, Lint…); **Check**, which passes once they all do; and **Rumblestrip / Owner approval**, which waits for you. The run's summary lists every check with what it checks, then what each failing one found.
+**The checks**, at the bottom: one per check (Tests, Spec, Lint…); **Check**, which passes once they all do; and **Rumblestrip / Owner approval**, which waits for you. The run's summary lists every check with what it checks, then what each failing one found.
 
 ## Approving
 
-Read the scenarios the comment lists, in the **Files** tab. If they say what you want, approve the pull request (Review changes → Approve); Rumblestrip checks again and merges it. If not, tell the agent what to change: the changed scenarios need your approval again.
+Read the scenarios the comment lists, in the **Files** tab. If they say what you want, approve the pull request (Review changes → Approve); Rumblestrip checks again and merges it. If not, tell the agent what to change: the changed scenarios need your approval again. Rumblestrip may not merge a change to the CI, so you do.
 
 Your approval holds what you read. A file of yours changed afterwards needs it again; the rest doesn't.
 
@@ -46,6 +46,6 @@ To turn a check off, ask the agent. The change to `.rumblestrip/gates.json` wait
 
 - **A check stays red** after the agent's push: open Check's summary. It says which check, what it wants, and what it found: that's what to tell the agent.
 - **"A job of Rumblestrip did not finish"**: GitHub's runner failed, not the change. Re-run the failed jobs.
-- **"No App to merge as"**: the repository gives Rumblestrip no App to merge with. Run `rumblestrip init` again in its clone.
+- **"No App to merge as"**: the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.
 - **"The merge is still pending"**: re-run the Merge job.
 - **"Not in a stack"**: the agent didn't stack the pull request on the one below it. Tell it.
