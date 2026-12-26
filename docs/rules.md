@@ -228,7 +228,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 
 - govulncheck, on the vulnerabilities the code calls.
 - `go mod tidy -diff`, on each line tidy would change.
-- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
+- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. ADR 1 sets both.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - `rumblestrip init` has Renovate propose each update a week after release.
 - A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
