@@ -1,3 +1,5 @@
-# T2: a test that skips itself, in short mode or always: forbidigo, in golangci-lint, refuses both calls.
+# T2: a test that skips itself, in short mode or always, with Skip, Skipf or SkipNow: forbidigo, in golangci-lint, refuses each call.
 golangci/forbidigo internal/notes/internal/list/skip_test.go:6 use of `testing\.Short` forbidden because "T2: a test that skips itself in short mode proves nothing
 golangci/forbidigo internal/notes/internal/list/skip_test.go:9 use of `t\.Skip` forbidden because "T2: a skipped test proves nothing
+golangci/forbidigo internal/notes/internal/list/skipnow_test.go:6 use of `t\.Skipf` forbidden because "T2: a skipped test proves nothing
+golangci/forbidigo internal/notes/internal/list/skipnow_test.go:10 use of `t\.SkipNow` forbidden because "T2: a skipped test proves nothing

@@ -19,3 +19,5 @@ golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "time" key is fo
 golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "level" key is forbidden
 golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "msg" key is forbidden
 golangci/sloglint internal/notes/internal/m7case/logs.go:15 the "source" key is forbidden
+golangci/depguard internal/notes/internal/m7case/fatal.go:3 import 'log' is not allowed from list 'one\-library\-per\-need': M3/M7: l
+golangci/forbidigo internal/notes/internal/m7case/fatal.go:6 use of `log\.Fatal` forbidden because "M7: return the error; only main ex

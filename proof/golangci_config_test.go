@@ -3,6 +3,7 @@ package proof_test
 import (
 	"fmt"
 	"regexp"
+	"regexp/syntax"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,6 +19,7 @@ const golangciConfig = "../internal/lint/golangci.yml"
 type configRule struct {
 	linter string
 	name   string
+	says   string
 	proves func(w want) bool
 }
 
@@ -27,7 +29,7 @@ func TestEveryConfiguredRuleHasACase(t *testing.T) {
 	for _, w := range wantsOf(golangciTool, loadCases(t)...) {
 		hits := provenBy(rules, w)
 		if len(hits) > 1 {
-			t.Errorf("case %s: %s matches the findings of %d rules: write enough of the message to tell which", w.caseName, w, len(hits))
+			t.Error(ambiguous(w, rules, hits))
 			continue
 		}
 		for _, i := range hits {
@@ -51,8 +53,28 @@ func provenBy(rules []configRule, w want) []int {
 	return hits
 }
 
-// WHY: each depguard deny entry in every list, each forbidigo pattern, each
-// revive rule and each sloglint option that refuses something.
+// WHY: a want that matches the findings of two rules proves neither. If
+// they say the same, no want can tell them apart: each needs its own words.
+func ambiguous(w want, rules []configRule, hits []int) string {
+	var names, says []string
+	for i, r := range rules {
+		if slices.Contains(hits, i) {
+			names = append(names, r.linter+" "+r.name)
+			says = append(says, r.says)
+		}
+	}
+	slices.Sort(says)
+	if says = slices.Compact(says); len(says) == 1 {
+		return fmt.Sprintf("case %s: %s matches %s, which say the same %q: give each its own message in %s",
+			w.caseName, w, strings.Join(names, " and "), says[0], golangciConfig)
+	}
+	return fmt.Sprintf("case %s: %s matches the findings of %s: write enough of the message to tell which",
+		w.caseName, w, strings.Join(names, " and "))
+}
+
+// WHY: each depguard deny entry in every list, each call a forbidigo
+// pattern refuses, each revive rule and each sloglint option that refuses
+// something.
 func configuredRules(t *testing.T) []configRule {
 	t.Helper()
 	lines := slices.DeleteFunc(strings.Split(readFile(t, golangciConfig), "\n"), func(l string) bool {
@@ -67,7 +89,7 @@ func configuredRules(t *testing.T) []configRule {
 		}
 	}
 	for _, p := range yamlPairs(t, yamlBlock(t, yamlBlock(t, lines, "forbidigo"), "forbid")) {
-		rules = append(rules, forbidigoRule(p[0], p[1]))
+		rules = append(rules, forbidigoRules(t, p[0], p[1])...)
 	}
 	for _, l := range yamlBlock(t, yamlBlock(t, lines, "revive"), "rules") {
 		if name, ok := strings.CutPrefix(strings.TrimSpace(l), "- name: "); ok {
@@ -83,7 +105,7 @@ func configuredRules(t *testing.T) []configRule {
 var depguardSays = regexp.MustCompile(`^import '([^']+)' is not allowed from list '`)
 
 func depguardRule(list, pkg, desc string) configRule {
-	return configRule{"depguard", list + " " + pkg, func(w want) bool {
+	return configRule{"depguard", list + " " + pkg, desc, func(w want) bool {
 		path := named(w, depguardSays)
 		exact, isExact := strings.CutSuffix(pkg, "$")
 		denied := path != "" && (path == exact || !isExact && strings.HasPrefix(path, pkg))
@@ -92,15 +114,91 @@ func depguardRule(list, pkg, desc string) configRule {
 }
 
 // WHY: forbidigo says "use of `<code>` forbidden because "<msg>"". The code
-// is as written, t.Skip, while the pattern reads its type, testing.T.Skip:
-// the message is what tells the patterns apart.
+// is as written, t.Skipf, while the pattern reads its type,
+// testing.T.Skipf: the message tells the patterns apart, and the code's
+// last name the calls of one pattern. Each call needs a want, or a typo in
+// one alternative of a pattern refuses nothing and passes.
 var forbidigoSays = regexp.MustCompile("^use of `([^`]+)` forbidden because ")
 
-func forbidigoRule(pattern, msg string) configRule {
-	return configRule{"forbidigo", pattern, func(w want) bool {
-		code := named(w, forbidigoSays)
-		return code != "" && w.re.MatchString(fmt.Sprintf("use of `%s` forbidden because %q", code, msg))
-	}}
+func forbidigoRules(t *testing.T, pattern, msg string) []configRule {
+	t.Helper()
+	re, err := syntax.Parse(pattern, syntax.Perl)
+	if err != nil {
+		t.Fatalf("%s: forbidigo pattern %s: %v", golangciConfig, pattern, err)
+		return nil
+	}
+	var rules []configRule
+	for _, call := range lastNames(matches(re)) {
+		rules = append(rules, configRule{"forbidigo", fmt.Sprintf("%s (%s)", pattern, call), msg, func(w want) bool {
+			code := named(w, forbidigoSays)
+			return code != "" && lastName(code) == call &&
+				w.re.MatchString(fmt.Sprintf("use of `%s` forbidden because %q", code, msg))
+		}})
+	}
+	return rules
+}
+
+// WHY: the strings a pattern matches, each alternative spelled out. A part
+// that repeats, as in Fatal.*, and an anchor add nothing to a call's name.
+func matches(re *syntax.Regexp) []string {
+	switch {
+	case re.Op == syntax.OpLiteral:
+		return []string{string(re.Rune)}
+	case re.Op == syntax.OpCharClass:
+		return classMatches(re.Rune)
+	case re.Op == syntax.OpCapture:
+		return matches(re.Sub[0])
+	case re.Op == syntax.OpQuest:
+		return append([]string{""}, matches(re.Sub[0])...)
+	case re.Op == syntax.OpAlternate:
+		var out []string
+		for _, sub := range re.Sub {
+			out = append(out, matches(sub)...)
+		}
+		return out
+	case re.Op == syntax.OpConcat:
+		out := []string{""}
+		for _, sub := range re.Sub {
+			out = joined(out, matches(sub))
+		}
+		return out
+	}
+	return []string{""}
+}
+
+// WHY: a class holds its runes as ranges, lo then hi.
+func classMatches(ranges []rune) []string {
+	var out []string
+	for i := 0; i+1 < len(ranges); i += 2 {
+		for r := ranges[i]; r <= ranges[i+1]; r++ {
+			out = append(out, string(r))
+		}
+	}
+	return out
+}
+
+func joined(heads, tails []string) []string {
+	var out []string
+	for _, h := range heads {
+		for _, tail := range tails {
+			out = append(out, h+tail)
+		}
+	}
+	return out
+}
+
+func lastNames(calls []string) []string {
+	var names []string
+	for _, c := range calls {
+		if !slices.Contains(names, lastName(c)) {
+			names = append(names, lastName(c))
+		}
+	}
+	return names
+}
+
+func lastName(code string) string {
+	return code[strings.LastIndex(code, ".")+1:]
 }
 
 // WHY: a want's literal start is the finding as the want spells it,
@@ -114,7 +212,7 @@ func named(w want, says *regexp.Regexp) string {
 }
 
 func reviveRule(name string) configRule {
-	return configRule{"revive", name, func(w want) bool {
+	return configRule{"revive", name, name, func(w want) bool {
 		lit, _ := w.re.LiteralPrefix()
 		return strings.HasPrefix(lit, name+": ")
 	}}
@@ -138,7 +236,7 @@ func sloglintRules(t *testing.T, lines []string) []configRule {
 	for _, l := range lines {
 		option := strings.TrimSpace(l)
 		for _, msg := range sloglintFindings(t, option) {
-			rules = append(rules, configRule{"sloglint", fmt.Sprintf("%s (%q)", option, msg), func(w want) bool {
+			rules = append(rules, configRule{"sloglint", fmt.Sprintf("%s (%q)", option, msg), msg, func(w want) bool {
 				return w.re.MatchString(msg)
 			}})
 		}
