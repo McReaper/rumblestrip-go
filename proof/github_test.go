@@ -1,6 +1,7 @@
 package proof_test
 
 import (
+	"debug/buildinfo"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -180,18 +181,37 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 	}
 }
 
-// WHY: the sheet's footer names the Rumblestrip that wrote it: a release by
-// its tag, a commit no release tags by its short id.
-func TestTheSheetNamesRumblestripsReleaseOrItsShortCommit(t *testing.T) {
-	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
-	fake := `go() { printf '{"Version":"%s"}\n' "$MODULE_VERSION"; }
-`
-	for version, want := range map[string]string{
-		"v0.9.0":                               "release=v0.9.0",
-		"v0.8.3-0.20261218222451-416e8058be62": "release=416e805",
-	} {
-		if got, code := stepOutput(t, fake+step, "MODULE_VERSION="+version, "RUMBLESTRIP_VERSION=x"); code != 0 || got != want {
-			t.Errorf("%s: exit %d, %q, want %q", version, code, got, want)
-		}
+// WHY: the merge commit names the Rumblestrip that merged it, and the
+// review sheet's job, which names it, posts the owner's approval. The
+// image's rumblestrip names its own release, here with the module proxy
+// down, in a shell that stops at a failure, as GitHub's does: the release
+// is then the commit the binary was built from, short. A build from a
+// worktree records no commit, as Go reads only a clone's.
+func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
+	bin := built(t, "rumblestrip")
+	step := "set -e\nrumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n" + stepRun(t, checkWorkflow, "Which release is Rumblestrip?")
+	got, code := stepOutput(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GOFLAGS=")
+	if want := "release=" + builtCommit(t, bin); code != 0 || got != want {
+		t.Errorf("with the module proxy down: exit %d, %q, want %q", code, got, want)
 	}
+}
+
+func builtCommit(t *testing.T, bin string) string {
+	t.Helper()
+	info, err := buildinfo.ReadFile(bin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	vcs := map[string]string{}
+	for _, s := range info.Settings {
+		vcs[s.Key] = s.Value
+	}
+	commit := vcs["vcs.revision"]
+	if len(commit) > 7 {
+		commit = commit[:7]
+	}
+	if vcs["vcs.modified"] == "true" {
+		commit += "+dirty"
+	}
+	return commit
 }
