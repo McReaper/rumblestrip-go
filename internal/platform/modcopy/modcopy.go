@@ -55,11 +55,13 @@ func copyFiles(from, to string, files []string) (err error) {
 	return nil
 }
 
+// WHY: the copy keeps each file's mode: a test that runs a script of the
+// module needs its executable bit.
 func copyFile(src, dst *os.Root, p string) error {
 	if p == "" {
 		return nil
 	}
-	data, err := src.ReadFile(p)
+	info, err := src.Stat(p)
 	// WHY: a file deleted in the working tree is still in git's index.
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil
@@ -67,10 +69,14 @@ func copyFile(src, dst *os.Root, p string) error {
 	if err != nil {
 		return fmt.Errorf("read %s: %w", p, err)
 	}
+	data, err := src.ReadFile(p)
+	if err != nil {
+		return fmt.Errorf("read %s: %w", p, err)
+	}
 	if err := dst.MkdirAll(path.Dir(p), 0o750); err != nil {
 		return fmt.Errorf("copy %s: %w", p, err)
 	}
-	if err := dst.WriteFile(p, data, 0o600); err != nil {
+	if err := dst.WriteFile(p, data, info.Mode().Perm()); err != nil {
 		return fmt.Errorf("copy %s: %w", p, err)
 	}
 	return nil

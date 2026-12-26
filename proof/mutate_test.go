@@ -64,3 +64,21 @@ func TestMutateFailsAChangeItsTestsDontPin(t *testing.T) {
 		t.Errorf("a weak test under a lower bar: exit %d\n%s", code, out)
 	}
 }
+
+// WHY: go-mutesting counts a failing go test as a kill. A test that passes
+// in the tree and fails on the copy, here for a fixture git ignores, would
+// kill every mutant, and the weak test would pass with a perfect score.
+func TestMutateFailsWhenTheTestsFailOnTheCopy(t *testing.T) {
+	dir := changeOf(t, caseNamed(t, "m6-weak-test"))
+	pkg := "internal/notes/internal/m6case/"
+	commitFile(t, dir, map[string]string{
+		pkg + ".gitignore": "rates.txt\n",
+		pkg + "rates.txt":  "10\n",
+		pkg + "rates_test.go": "package m6case_test\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\n" +
+			"func TestTheRatesAreThere(t *testing.T) {\n\tif _, err := os.ReadFile(\"rates.txt\"); err != nil {\n\t\tt.Fatal(err)\n\t}\n}\n",
+	})
+	out, code := runRumblestrip(t, dir, "mutate", "--base", "base")
+	if code != 1 || !strings.Contains(out, "the tests fail on the copy before any mutant") || !strings.Contains(out, "rates.txt") {
+		t.Errorf("tests red on the copy: exit %d\n%s", code, out)
+	}
+}
