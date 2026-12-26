@@ -1,0 +1,3 @@
+# M8: the toolchain line removed. The app then builds with whatever Go runs, and no added line shows it.
+!isolated
+guard/protected-gomod go.mod:0 the toolchain line, go\S+, is removed: the go and toolchain lines choose the compiler
