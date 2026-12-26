@@ -14,7 +14,9 @@ jobs:
     # the tools the image carries, at the versions tools.txt pins: the
     # change's own Rumblestrip judges all of Rumblestrip, and its proofs
     # prove every rule. It's the one judge of Rumblestrip's changes: Rumblestrip
-    # isn't merged as an app (ADR 12).
+    # isn't merged as an app (ADR 12). A release tag runs none of it: main
+    # proved its commit.
+    if: github.ref_type != 'tag'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -215,7 +217,8 @@ jobs:
           ignore-unfixed: true
           skip-setup-trivy: true
           trivyignores: .trivyignore.yaml
-      # Publish pushes this very image: a second build could differ.
+      # Publish pushes this very image, unless a run of this commit already
+      # published one: a second build could differ.
       - name: Keep the image proven here, for publish
         if: github.event_name == 'push'
         run: docker save rumblestrip:ci | gzip -1 > "$RUNNER_TEMP/rumblestrip.tar.gz"
@@ -228,12 +231,13 @@ jobs:
           retention-days: 1
 
   publish:
-    # A push to main or a release tag publishes the image proven above, as
-    # sha-<commit>: a workflow pinned at that commit runs it. A push to main
-    # also tags it main; a release tag, its version and latest. Only merged
-    # code runs here, so only this job may write packages.
+    # A push to main publishes the image proven above, as sha-<commit>. A
+    # workflow pinned at that commit runs it, so it's published once: a run
+    # again keeps the first. The main tag names the same image, while the
+    # commit is main's head. Only merged code runs here, so only this job
+    # and release may write packages.
     needs: rumblestrip
-    if: github.event_name == 'push'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
       packages: write
@@ -249,15 +253,88 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
+      # The image is pushed only once the registry says it has none. Any
+      # other error fails the step: a push then could replace the image. A
+      # name is a copy of the manifest, which --prefer-index=false keeps as
+      # it is: without it, buildx wraps it in an index of its own. The step
+      # checks that each name serves the same manifest.
       - name: Publish the image proven above
         run: |
           set -eu
-          gunzip -c "$RUNNER_TEMP/rumblestrip.tar.gz" | docker load --quiet
-          tags="sha-$GITHUB_SHA main"
-          if [ "$GITHUB_REF_TYPE" = tag ]; then
-            tags="sha-$GITHUB_SHA $GITHUB_REF_NAME latest"
+          image="$IMAGE:sha-$GITHUB_SHA"
+          if ! docker buildx imagetools inspect "$image" > /dev/null 2> "$RUNNER_TEMP/look"; then
+            if ! grep -qxF "ERROR: $image: not found" "$RUNNER_TEMP/look"; then
+              echo "::error::The registry didn't say whether it has $image: $(cat "$RUNNER_TEMP/look")"
+              exit 1
+            fi
+            gunzip -c "$RUNNER_TEMP/rumblestrip.tar.gz" | docker load --quiet
+            docker tag rumblestrip:ci "$image"
+            docker push --quiet "$image"
           fi
+          head=$(git ls-remote --exit-code "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" refs/heads/main)
+          tags=
+          if [ "${head%%[[:space:]]*}" = "$GITHUB_SHA" ]; then
+            tags=main
+          fi
+          docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/published"
           for tag in $tags; do
-            docker tag rumblestrip:ci "$IMAGE:$tag"
-            docker push --quiet "$IMAGE:$tag"
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$image"
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" > "$RUNNER_TEMP/named"
+            if ! cmp -s "$RUNNER_TEMP/named" "$RUNNER_TEMP/published"; then
+              echo "::error::$IMAGE:$tag serves another manifest than $image."
+              exit 1
+            fi
+          done
+
+  release:
+    # A release tag gives the image main published for its commit its
+    # version, by the same digest, and latest if it's the newest release.
+    # Nothing is built again, so the image a pin runs never changes. A tag
+    # made before main's run ends waits for it. A tag on a commit main
+    # never published fails, and so does any error of the registry's.
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    permissions:
+      packages: write
+    env:
+      IMAGE: ghcr.io/mcreaper/rumblestrip
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Name the image main published
+        run: |
+          set -eu
+          image="$IMAGE:sha-$GITHUB_SHA"
+          tries=60
+          until docker buildx imagetools inspect "$image" > /dev/null 2> "$RUNNER_TEMP/look"; do
+            if ! grep -qxF "ERROR: $image: not found" "$RUNNER_TEMP/look"; then
+              echo "::error::The registry didn't say whether it has $image: $(cat "$RUNNER_TEMP/look")"
+              exit 1
+            fi
+            tries=$((tries - 1))
+            if [ "$tries" = 0 ]; then
+              echo "::error::Main never published $image, in 30 minutes: tag a commit whose run on main passed."
+              exit 1
+            fi
+            sleep 30
+          done
+          # latest goes to the newest release, vX.Y.Z: never to a
+          # pre-release, nor to another tag v* matches.
+          refs=$(git ls-remote --tags --refs --sort=-v:refname "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" 'v*')
+          newest=$(printf '%s\n' "$refs" | sed 's|.*refs/tags/||' | grep -xE 'v[0-9]+\.[0-9]+\.[0-9]+' | head -n 1)
+          tags=$GITHUB_REF_NAME
+          if [ "$newest" = "$GITHUB_REF_NAME" ]; then
+            tags="$tags latest"
+          fi
+          docker buildx imagetools inspect --raw "$image" > "$RUNNER_TEMP/published"
+          for tag in $tags; do
+            docker buildx imagetools create --prefer-index=false --tag "$IMAGE:$tag" "$image"
+            docker buildx imagetools inspect --raw "$IMAGE:$tag" > "$RUNNER_TEMP/named"
+            if ! cmp -s "$RUNNER_TEMP/named" "$RUNNER_TEMP/published"; then
+              echo "::error::$IMAGE:$tag serves another manifest than $image."
+              exit 1
+            fi
           done
