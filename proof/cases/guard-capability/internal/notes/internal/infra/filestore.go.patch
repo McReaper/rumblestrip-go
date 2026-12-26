@@ -1,5 +1,5 @@
 @@
- 	}
--	f, err := s.root.OpenFile(string(n.ID)+ext, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-+	f, err := s.root.OpenFile(string(n.ID)+ext, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
- 	if errors.Is(err, fs.ErrExist) {
+ 	err = atomicfile.Create(s.root, string(n.ID)+ext, data)
++	if err == nil {
++		err = s.root.Chmod(string(n.ID)+ext, 0o640)
++	}

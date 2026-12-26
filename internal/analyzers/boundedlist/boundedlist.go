@@ -4,9 +4,10 @@
 package boundedlist
 
 import (
+	"go/token"
 	"go/types"
 	"reflect"
-	"strings"
+	"regexp"
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/layout"
 	"golang.org/x/tools/go/analysis"
@@ -16,10 +17,12 @@ import (
 func New() *analysis.Analyzer {
 	return &analysis.Analyzer{
 		Name: "boundedlist",
-		Doc:  "reports a slice whose Out holds a list while its Args has no limit",
+		Doc:  "reports a slice whose Out holds a list while its Args has no op.Limit",
 		Run:  layout.Run(run),
 	}
 }
+
+var opPath = regexp.MustCompile(`(^|/)internal/platform/op$`)
 
 // WHY: a slice is one operation: its Args are what the caller asks, its Out
 // what it gets back (the template's convention, which the layout gate
@@ -28,55 +31,103 @@ func run(pass *analysis.Pass) error {
 	if !layout.IsSlice(pass.Pkg) {
 		return nil
 	}
-	out, ok := structNamed(pass.Pkg, "Out")
+	out, ok := pass.Pkg.Scope().Lookup("Out").(*types.TypeName)
 	if !ok {
 		return nil
 	}
-	list := listField(out)
-	if list == nil {
+	pos, path, found := listIn(out)
+	if !found || hasLimit(pass.Pkg) {
 		return nil
 	}
-	if args, ok := structNamed(pass.Pkg, "Args"); ok && hasLimit(args) {
-		return nil
-	}
-	pass.Reportf(list.Pos(), "S8: Out.%s is a list, and Args has no limit: add Limit *int `json:\"limit,omitempty\"` "+
-		"with a default and a maximum, so no call returns every row", list.Name())
+	pass.Reportf(pos, "S8: %s is a list, and Args has no op.Limit: add Limit *op.Limit `json:\"limit,omitempty\"` "+
+		"and read it with its Within, so no call returns every row. An app whose internal/platform/op has no "+
+		"limit.go copies the template's", path)
 	return nil
 }
 
-func structNamed(pkg *types.Package, name string) (*types.Struct, bool) {
-	tn, ok := pkg.Scope().Lookup(name).(*types.TypeName)
-	if !ok {
-		return nil, false
+// WHY: the caller gets all of Out's JSON, so a list counts wherever it
+// sits: Out itself, or a struct one of its fields holds. A finding names
+// Out's own field, where the slice declares it.
+func listIn(out *types.TypeName) (token.Pos, string, bool) {
+	seen := map[types.Type]bool{out.Type(): true}
+	if s, ok := out.Type().Underlying().(*types.Struct); ok {
+		f, path, found := fieldList(s, "Out", seen)
+		if !found {
+			return token.NoPos, "", false
+		}
+		return f.Pos(), path, true
 	}
-	s, ok := tn.Type().Underlying().(*types.Struct)
-	return s, ok
+	return out.Pos(), "Out", isList(out.Type())
 }
 
-func listField(s *types.Struct) *types.Var {
-	for f := range s.Fields() {
-		switch f.Type().Underlying().(type) {
-		case *types.Slice, *types.Map:
-			return f
+// WHY: JSON shows exported fields only, but for one tagged "-", and an
+// embedded struct's fields as its own; time.Time's unexported fields, say,
+// are no list.
+func fieldList(s *types.Struct, path string, seen map[types.Type]bool) (*types.Var, string, bool) {
+	for i := range s.NumFields() {
+		f := s.Field(i)
+		if !f.Exported() && !f.Embedded() || reflect.StructTag(s.Tag(i)).Get("json") == "-" {
+			continue
+		}
+		if p, found := list(f.Type(), path+"."+f.Name(), seen); found {
+			return f, p, true
 		}
 	}
-	return nil
+	return nil, "", false
 }
 
-func hasLimit(s *types.Struct) bool {
-	for i := range s.NumFields() {
-		name, _, _ := strings.Cut(reflect.StructTag(s.Tag(i)).Get("json"), ",")
-		if name == "limit" && isInteger(s.Field(i).Type()) {
+func list(t types.Type, path string, seen map[types.Type]bool) (string, bool) {
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
+	}
+	if seen[t] {
+		return "", false
+	}
+	seen[t] = true
+	if s, ok := t.Underlying().(*types.Struct); ok {
+		_, p, found := fieldList(s, path, seen)
+		return p, found
+	}
+	return path, isList(t)
+}
+
+// WHY: a []byte is one value in JSON, a base64 string, not a list.
+func isList(t types.Type) bool {
+	switch u := t.Underlying().(type) {
+	case *types.Map:
+		return true
+	case *types.Slice:
+		b, ok := u.Elem().Underlying().(*types.Basic)
+		return !ok || b.Kind() != types.Byte
+	}
+	return false
+}
+
+// WHY: the platform's op.Limit is read through its Within, which holds it
+// between 1 and a maximum; a bare integer named limit holds nothing. An app
+// keeps its own copy of the platform, so its op.Limit is known by where it
+// sits, not by the template's module.
+func hasLimit(pkg *types.Package) bool {
+	tn, ok := pkg.Scope().Lookup("Args").(*types.TypeName)
+	if !ok {
+		return false
+	}
+	s, ok := tn.Type().Underlying().(*types.Struct)
+	if !ok {
+		return false
+	}
+	for f := range s.Fields() {
+		if isLimit(f.Type()) {
 			return true
 		}
 	}
 	return false
 }
 
-func isInteger(t types.Type) bool {
-	if p, ok := t.Underlying().(*types.Pointer); ok {
+func isLimit(t types.Type) bool {
+	if p, ok := types.Unalias(t).(*types.Pointer); ok {
 		t = p.Elem()
 	}
-	b, ok := t.Underlying().(*types.Basic)
-	return ok && b.Info()&types.IsInteger != 0
+	n, ok := types.Unalias(t).(*types.Named)
+	return ok && n.Obj().Name() == "Limit" && n.Obj().Pkg() != nil && opPath.MatchString(n.Obj().Pkg().Path())
 }

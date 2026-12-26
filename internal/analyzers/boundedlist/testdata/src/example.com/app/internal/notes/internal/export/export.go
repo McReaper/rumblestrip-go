@@ -6,5 +6,5 @@ type Args struct {
 }
 
 type Out struct {
-	Rows map[string]string `json:"rows"` // want `S8: Out.Rows is a list, and Args has no limit`
+	Rows map[string]string `json:"rows"` // want `S8: Out.Rows is a list, and Args has no op\.Limit`
 }
