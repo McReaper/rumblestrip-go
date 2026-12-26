@@ -123,7 +123,7 @@ func TestAnErrorFromGitHubStopsBeforeAnyWrite(t *testing.T) {
 func TestA5xxFromGitHubIsTriedAgain(t *testing.T) {
 	gh := &fakeGitHub{fail: []int{503, 502}, pages: [][]map[string]any{{{"id": 55, "body": sheet}}}}
 	var pauses []time.Duration
-	api := ghapi.Retrying{API: gh, Pause: func(d time.Duration) { pauses = append(pauses, d) }}
+	api := ghapi.Retrying{API: gh, Pause: func(_ context.Context, d time.Duration) error { pauses = append(pauses, d); return nil }}
 	if _, err := on(api).Post(t.Context(), "the sheet"); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestA5xxFromGitHubIsTriedAgain(t *testing.T) {
 
 func TestA5xxThatLastsFailsAfterThreeTries(t *testing.T) {
 	gh := &fakeGitHub{fail: []int{503, 503, 503, 503}}
-	api := ghapi.Retrying{API: gh, Pause: func(time.Duration) {}}
+	api := ghapi.Retrying{API: gh, Pause: func(context.Context, time.Duration) error { return nil }}
 	err := on(api).Restatus(t.Context(), "✅")
 	if e, ok := errors.AsType[*ghapi.HTTPError](err); !ok || e.Status != 503 || gh.calls != 3 {
 		t.Errorf("Restatus = %v after %d calls, want GitHub's 503 after 3", err, gh.calls)
