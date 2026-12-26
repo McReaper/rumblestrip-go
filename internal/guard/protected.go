@@ -169,6 +169,32 @@ func isTestFile(p string) bool {
 }
 
 func goModChanges(f File) []Finding {
+	return append(goLineChanges(f), newDependencies(f)...)
+}
+
+const goLineWhy = ": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"
+
+// WHY: without its toolchain line, an app builds with whatever Go runs,
+// and without its go line, with Go 1.16's language. A line the change
+// removes, and doesn't add back, moves the compiler as an added one does.
+func goLineChanges(f File) []Finding {
+	var out []Finding
+	added := map[string]bool{}
+	for _, l := range f.Added {
+		if g := goLine.FindStringSubmatch(strings.TrimSpace(l.Text)); g != nil {
+			added[g[1]] = true
+			out = append(out, Finding{"protected-gomod", f.Path, l.N, "M8: the " + g[1] + " line moves to " + g[2] + goLineWhy})
+		}
+	}
+	for _, l := range f.Gone {
+		if g := goLine.FindStringSubmatch(strings.TrimSpace(l)); g != nil && !added[g[1]] {
+			out = append(out, Finding{"protected-gomod", f.Path, 0, "M8: the " + g[1] + " line, " + g[2] + ", is removed" + goLineWhy})
+		}
+	}
+	return out
+}
+
+func newDependencies(f File) []Finding {
 	had := map[string]bool{}
 	for _, l := range f.Gone {
 		if m := requirement.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
@@ -178,13 +204,6 @@ func goModChanges(f File) []Finding {
 	var out []Finding
 	for _, l := range f.Added {
 		t := strings.TrimSpace(l.Text)
-		if g := goLine.FindStringSubmatch(t); g != nil {
-			out = append(out, Finding{
-				"protected-gomod", f.Path, l.N,
-				"M8: the " + g[1] + " line moves to " + g[2] +
-					": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself",
-			})
-		}
 		m := requirement.FindStringSubmatch(t)
 		if m != nil && !had[majorSuffix.ReplaceAllString(m[1], "")] && !strings.Contains(t, "// indirect") {
 			out = append(out, Finding{

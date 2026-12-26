@@ -1,6 +1,6 @@
 # Rumblestrip's rules
 
-Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof, so a tool upgrade that drops a rule fails.
+Rumblestrip holds AI-written Go to the criteria below. Each lists what drifts, what checks it, and its proof. A proof is a test under `proof/`, or a case: a folder under `proof/cases/` with one violation and the exact findings it must produce. `go test ./...` runs every proof: a tool upgrade that drops a rule fails.
 
 There are three levels:
 
@@ -54,8 +54,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
-  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App.
-  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
+  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
+  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
 - **What's the owner's waits for them, and the rest merges by itself.**
@@ -228,12 +228,12 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`. Left to review: whether an 
 
 - govulncheck, on the vulnerabilities the code calls.
 - `go mod tidy -diff`, on each line tidy would change.
-- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. The `go` line follows ADR 1.
+- The guard holds a new `require` and the `go` and `toolchain` lines for the owner. ADR 1 sets both.
 - zizmor and actionlint check workflows: pinned actions, least permissions, no injection.
 - `rumblestrip init` has Renovate propose each update a week after release.
 - A bot's update, only its signed commits on go.mod, go.sum or pins, runs just the tests, the spec and Dependencies. Its comment comes only when something of the owner's waits, saying what.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolchain-removed`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks`, `TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
 
 ## M9: traced intent (partial)
 
@@ -345,7 +345,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Any file | gitleaks (`TestCheckFailsOnAWorkflowAScriptAndASecret`) |
 | Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
 | Rumblestrip's config in an app | never read; CODEOWNERS on the harness |
-| Dockerfiles, IaC | hadolint and Checkov, once an app has them |
+| Dockerfiles, IaC | out of target (S9) |
 
 ## Go's traps
 
