@@ -47,21 +47,18 @@ func TurnedOff(dir string) (map[string]string, error) {
 // Rumblestrip of its day. What this one can't read in it, a gate it
 // doesn't know or a reason missing, is skipped with a remark, and the gate
 // runs: a typo or a renamed gate would otherwise fail every pull request,
-// the one that fixes the file included.
+// the one that fixes the file included. A base it can't read at all turns
+// no gate off.
 func offAt(ctx context.Context, dir, base string) (map[string]string, []string, error) {
 	if err := git.CheckRef(base); err != nil {
 		return nil, nil, err
 	}
-	listed, err := git.Run(ctx, dir, "ls-tree", "--name-only", base, "--", OffFile)
-	if err != nil || strings.TrimSpace(listed) == "" {
-		return map[string]string{}, nil, err
-	}
-	data, err := git.Run(ctx, dir, "show", base+":./"+OffFile)
+	data, err := baseOff(ctx, dir, base)
 	if err != nil {
-		return nil, nil, err
+		return map[string]string{}, []string{fmt.Sprintf("the base's %s can't be read (%v), so every gate runs", OffFile, err)}, nil
 	}
 	var f offFile
-	if err := json.Unmarshal([]byte(data), &f); err != nil {
+	if err := json.Unmarshal(data, &f); len(data) > 0 && err != nil {
 		return map[string]string{}, []string{fmt.Sprintf("the base's %s isn't JSON (%v), so every gate runs", OffFile, err)}, nil
 	}
 	off, remarks := map[string]string{}, []string(nil)
@@ -73,6 +70,15 @@ func offAt(ctx context.Context, dir, base string) (map[string]string, []string, 
 		off[id] = f.Off[id]
 	}
 	return off, remarks, nil
+}
+
+func baseOff(ctx context.Context, dir, base string) ([]byte, error) {
+	listed, err := git.Run(ctx, dir, "ls-tree", "--name-only", base, "--", OffFile)
+	if err != nil || strings.TrimSpace(listed) == "" {
+		return nil, err
+	}
+	data, err := git.Run(ctx, dir, "show", base+":./"+OffFile)
+	return []byte(data), err
 }
 
 // WHY: every gate runs unless its owner says otherwise (ADR 11), so a gate
