@@ -48,7 +48,7 @@ func TestTheAgentsGitCommitsAndPushesAsTheApp(t *testing.T) {
 
 func runAsRepoApp(t *testing.T, repo, config string) string {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), "app", "installations")
+	cmd := exec.CommandContext(t.Context(), built(t), "app", "installations")
 	cmd.Dir = repo
 	cmd.Env = append(os.Environ(), "APPDATA="+config, "XDG_CONFIG_HOME="+config, "RUMBLESTRIP_APP_CLIENT_ID=", "RUMBLESTRIP_APP_KEY=")
 	out, err := cmd.CombinedOutput()

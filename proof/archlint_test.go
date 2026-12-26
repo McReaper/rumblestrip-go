@@ -3,7 +3,6 @@ package proof_test
 import (
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -11,21 +10,6 @@ import (
 )
 
 const archTool = "go-arch-lint/"
-
-var archLine = regexp.MustCompile(`^([^:]+):(\d+): ([a-z-]+): (.*)$`)
-
-func archFindings(t *testing.T, dir string) []finding {
-	t.Helper()
-	var findings []finding
-	for _, l := range archGate(t, dir).Findings {
-		m := archLine.FindStringSubmatch(l)
-		if m == nil {
-			t.Fatalf("go-arch-lint: a finding without a file, a line and a rule: %s", l)
-		}
-		findings = append(findings, finding{tool: archTool + m[3], file: m[1], line: atoi(t, m[2]), text: m[4]})
-	}
-	return findings
-}
 
 func archGate(t *testing.T, dir string) rscheck.Result {
 	t.Helper()
@@ -40,11 +24,11 @@ func archGate(t *testing.T, dir string) rscheck.Result {
 }
 
 func TestArchitectureFindsNothingInTheCleanTrial(t *testing.T) {
-	check(t, wantsOf(archTool), archFindings(t, cleanDir))
+	check(t, wantsOf(archTool), findingsOf(t, archTool, changeOf(t)))
 }
 
 func TestArchitectureReportsEveryCase(t *testing.T) {
-	proveCases(t, archTool, archFindings)
+	proveTool(t, archTool)
 }
 
 // WHY: an app need not have every part of the layout, and go-arch-lint
