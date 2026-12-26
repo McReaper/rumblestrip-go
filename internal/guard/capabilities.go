@@ -22,7 +22,7 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 	if !touchesCode(d) {
 		return nil, nil
 	}
-	module, err := output(ctx, dir, "go", "list", "-m")
+	module, err := modulePath(dir)
 	if err != nil {
 		return nil, err
 	}

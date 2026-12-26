@@ -1,0 +1,5 @@
+@@
+ 	}
+-	f, err := s.root.OpenFile(string(n.ID)+ext, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
++	f, err := s.root.OpenFile(string(n.ID)+ext, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o640)
+ 	if errors.Is(err, fs.ErrExist) {

@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 
+	"golang.org/x/mod/modfile"
+
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -24,7 +26,7 @@ func apiChanges(ctx context.Context, dir string, d Diff) (items []Finding, err e
 	if len(pkgs) == 0 {
 		return nil, nil
 	}
-	module, err := output(ctx, dir, "go", "list", "-m")
+	module, err := modulePath(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -125,6 +127,26 @@ func output(ctx context.Context, dir string, argv ...string) (string, error) {
 		return "", fmt.Errorf("%s: exit %d: %s", strings.Join(argv, " "), out.Code, strings.TrimSpace(string(out.Stderr)))
 	}
 	return strings.TrimSpace(string(out.Stdout)), nil
+}
+
+// WHY: the module's path is its go.mod's module line. The go command
+// would first fetch the Go the go line names, and one it can't fetch, far
+// off or offline, would stop the guard: capslock says instead that the
+// program's powers can't be read, and the owner approves.
+func modulePath(dir string) (_ string, err error) {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", dir, err)
+	}
+	defer func() { err = errors.Join(err, root.Close()) }()
+	data, err := root.ReadFile("go.mod")
+	if err != nil {
+		return "", fmt.Errorf("the module's path: %w", err)
+	}
+	if p := modfile.ModulePath(data); p != "" {
+		return p, nil
+	}
+	return "", errors.New("the module's path: go.mod has no module line")
 }
 
 // WHY: git archive writes the base's tree without touching the repository:

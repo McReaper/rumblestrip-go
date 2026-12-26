@@ -1,5 +1,5 @@
 # A go.mod that re-enables an insecure default (godebug) and points a module
 # at a local folder (replace): both change what is built without touching Go code.
 !isolated
-golangci/gomoddirectives go.mod:36 godebug directive is not allowed
-golangci/gomoddirectives go.mod:38 local replacement are not allowed: example\.com/nowhere
+golangci/gomoddirectives go.mod:"godebug" godebug directive is not allowed
+golangci/gomoddirectives go.mod:"replace example.com/nowhere" local replacement are not allowed: example\.com/nowhere

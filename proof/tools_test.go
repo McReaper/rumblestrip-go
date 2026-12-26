@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io/fs"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -319,7 +320,7 @@ type govulnMessage struct {
 // code calls it; the last frame of a called trace is where the code does.
 func govulnFindings(t *testing.T, dir string) []finding {
 	t.Helper()
-	out := runIn(t, place{dir: dir}, "govulncheck", "-format", "json", "./...")
+	out := runIn(t, place{dir: dir}, "govulncheck", "-db", vulnDB(t), "-format", "json", "./...")
 	dec := json.NewDecoder(bytes.NewReader(out))
 	var findings []finding
 	for dec.More() {
@@ -332,6 +333,23 @@ func govulnFindings(t *testing.T, dir string) []finding {
 		}
 	}
 	return findings
+}
+
+// WHY: the proof reads a snapshot of the vulnerability database, with the
+// advisories m8-vulnerable-dep calls: a new advisory in the live one would
+// change what the trial finds and redden every pull request. An app's gate
+// reads the live one.
+func vulnDB(t *testing.T) string {
+	t.Helper()
+	abs, err := filepath.Abs(filepath.Join("testdata", "vulndb"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := filepath.ToSlash(abs)
+	if !strings.HasPrefix(p, "/") {
+		p = "/" + p
+	}
+	return (&url.URL{Scheme: "file", Path: p}).String()
 }
 
 func calledVuln(m govulnMessage) (finding, bool) {

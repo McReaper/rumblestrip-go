@@ -1,0 +1,25 @@
+@@
+ 	sc.Step(`^the agent's list shows the note "([^"]*)"$`, w.agentListShows)
++	sc.Step(`^the list is empty$`, w.listEmpty)
+ }
+@@
+ func (w *world) refusedWith(message string) error {
+-	if w.last.code != 1 || !strings.Contains(w.last.stderr, message) {
++	if w.last.code != 1 && !strings.Contains(w.last.stderr, message) {
+ 		said, _, _ := strings.Cut(strings.TrimSpace(w.last.stderr), "\n")
+@@
+ 	cmd := exec.CommandContext(ctx, w.bin, args...)
+-	cmd.Env = append(os.Environ(), "NOTES_DATA_DIR="+w.dataDir)
++	cmd.Env = append(os.Environ(), "NOTES_DATA_DIR="+w.dataDir, "NOTES_STRICT=0")
+ 	return cmd
+@@
++
++func (w *world) listEmpty(ctx context.Context) error {
++	if err := w.run(ctx, "list-notes"); err != nil {
++		return err
++	}
++	if strings.TrimSpace(w.last.stdout) != "" {
++		return fmt.Errorf("the list shows %q", w.last.stdout)
++	}
++	return nil
++}

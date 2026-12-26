@@ -2,7 +2,7 @@
 # (tagged @wip again), one added. Building a scenario, removing its @wip tag, is free:
 # TestChangesNamesWhatTheOwnerApprovesAndLetsABuiltScenarioGo.
 !isolated
-guard/protected-spec features/notes.feature:8 scenario "A title over 80 characters is refused" changed
-guard/protected-spec features/notes.feature:13 scenario "An agent adds a note over MCP, then finds it in the list" disabled
-guard/protected-spec features/notes.feature:18 scenario "The notes export as Markdown" added
-guard/protected-spec features/notes.feature:12 scenario "An unknown option is a usage error, not a refusal" removed
+guard/protected-spec features/notes.feature:"Scenario: A title over 80" scenario "A title over 80 characters is refused" changed
+guard/protected-spec features/notes.feature:"Scenario: An agent adds" scenario "An agent adds a note over MCP, then finds it in the list" disabled
+guard/protected-spec features/notes.feature:"Scenario: The notes export" scenario "The notes export as Markdown" added
+guard/protected-spec features/notes.feature:"Scenario: An unknown option" scenario "An unknown option is a usage error, not a refusal" removed

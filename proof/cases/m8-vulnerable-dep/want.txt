@@ -3,4 +3,4 @@
 !isolated
 govulncheck/GO-2026-5970 internal/notes/internal/add/username.go:6 called; fixed in v0\.39\.0
 govulncheck/GO-2026-6629 internal/notes/internal/add/username.go:6 called; fixed in v0\.41\.0
-govulncheck/GO-2026-5970 pkg/slug/slug.go:15 called; fixed in v0\.39\.0
+govulncheck/GO-2026-5970 pkg/slug/slug.go:"norm.NFKD" called; fixed in v0\.39\.0

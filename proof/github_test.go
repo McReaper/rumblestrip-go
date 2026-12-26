@@ -1,6 +1,7 @@
 package proof_test
 
 import (
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -76,13 +77,18 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 // WHY: go test's own lines name a package and a test, not why it failed:
 // the finding is the failing check's message, at its line, so the owner
 // reads what broke and the annotation lands on it. A line outside the
-// module, godog's, stays in the message.
+// module, godog's, stays in the message. The line is the case's want's.
 func TestCheckSaysWhichTestFailedWhereAndWhy(t *testing.T) {
-	dir := changeOf(t, caseNamed(t, "m6-broken-program"))
-	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--only", "go-test", "--race=false", "--github")
+	c := caseNamed(t, "m6-broken-program")
+	wants := wantsOf("test/TestTheBuiltProgram", c)
+	if len(wants) == 0 {
+		t.Fatal("m6-broken-program wants no finding from the built program's test")
+	}
+	line := wants[0].line
+	out, code := runRumblestrip(t, changeOf(t, c), "check", "--base", "base", "--only", "go-test", "--race=false", "--github")
 	for _, want := range []*regexp.Regexp{
-		regexp.MustCompile(`(?m)^  cmd/notes/smoke_test\.go:33: TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample\S*: the program serves no tool`),
-		regexp.MustCompile(`(?m)^::error file=cmd/notes/smoke_test\.go,line=33,title=Tests::TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample`),
+		regexp.MustCompile(fmt.Sprintf(`(?m)^  cmd/notes/smoke_test\.go:%d: TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample\S*: the program serves no tool`, line)),
+		regexp.MustCompile(fmt.Sprintf(`(?m)^::error file=cmd/notes/smoke_test\.go,line=%d,title=Tests::TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample`, line)),
 	} {
 		if code != 1 || !want.MatchString(out) {
 			t.Errorf("exit %d; the output lacks %s:\n%s", code, want, out)
