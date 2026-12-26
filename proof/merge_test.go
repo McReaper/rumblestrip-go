@@ -66,7 +66,7 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 func mergeStep(t *testing.T, gh github, env ...string) (string, int, string) {
 	t.Helper()
 	script := stepRun(t, checkWorkflow, "Merge")
-	env = append([]string{"PR=7", "HEAD=h1", "OWNER=octo", "DEFAULT=main", "RUMBLESTRIP=" + built(t, "rumblestrip")}, env...)
+	env = append([]string{"PR=7", "HEAD=h1", "OWNER=octo", "DEFAULT=main", "RUMBLESTRIP=" + built(t)}, env...)
 	return runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
 }
 
