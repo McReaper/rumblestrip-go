@@ -22,7 +22,10 @@ type want struct {
 	tool     string
 	file     string
 	line     int
-	re       *regexp.Regexp
+	// WHY: set when the want names its line by a text it holds; the case
+	// resolves it: see trialCase.resolve.
+	marker string
+	re     *regexp.Regexp
 }
 
 func (w want) matches(f finding) bool {
@@ -99,6 +102,11 @@ func loadCase(t *testing.T, name string) trialCase {
 			c.wants = append(c.wants, parseWant(t, wantLine{name, i + 1, line}))
 		}
 	}
+	for i, w := range c.wants {
+		if w.marker != "" {
+			c.wants[i] = c.resolve(t, w)
+		}
+	}
 	return c
 }
 
@@ -109,7 +117,8 @@ type wantLine struct {
 }
 
 // WHY: a file's name may hold a space, so it ends at the first ":<line> ".
-var wantFields = regexp.MustCompile(`^(\S+) (.*?):(\d+) (.+)$`)
+// The line is a number, or a Go string the line holds.
+var wantFields = regexp.MustCompile(`^(\S+) (.*?):(\d+|"(?:[^"\\]|\\.)*") (.+)$`)
 
 func parseWant(t *testing.T, l wantLine) want {
 	t.Helper()
@@ -118,15 +127,20 @@ func parseWant(t *testing.T, l wantLine) want {
 	if fields == nil {
 		t.Fatalf("case %s want.txt:%d: want \"<tool> <file>:<line> <regexp>\", got %q", caseName, n, line)
 	}
-	lineNo, err := strconv.Atoi(fields[3])
+	w := want{caseName: caseName, tool: fields[1], file: fields[2]}
+	var err error
+	if strings.HasPrefix(fields[3], `"`) {
+		w.marker, err = strconv.Unquote(fields[3])
+	} else {
+		w.line, err = strconv.Atoi(fields[3])
+	}
+	if err == nil {
+		w.re, err = regexp.Compile(fields[4])
+	}
 	if err != nil {
 		t.Fatalf("case %s want.txt:%d: %v", caseName, n, err)
 	}
-	re, err := regexp.Compile(fields[4])
-	if err != nil {
-		t.Fatalf("case %s want.txt:%d: %v", caseName, n, err)
-	}
-	return want{caseName: caseName, tool: fields[1], file: fields[2], line: lineNo, re: re}
+	return w
 }
 
 func overlay(t *testing.T, cases ...trialCase) string {
@@ -144,7 +158,11 @@ func overlay(t *testing.T, cases ...trialCase) string {
 func apply(t *testing.T, c trialCase, dir string) {
 	t.Helper()
 	for _, d := range c.deletes {
-		if err := os.Remove(filepath.Join(dir, filepath.FromSlash(d))); err != nil {
+		p := filepath.Join(dir, filepath.FromSlash(d))
+		if _, err := os.Stat(p); err != nil {
+			t.Fatalf("case %s: %v", c.name, err)
+		}
+		if err := os.RemoveAll(p); err != nil {
 			t.Fatalf("case %s: %v", c.name, err)
 		}
 	}
@@ -168,10 +186,11 @@ func copyCase(t *testing.T, c trialCase, dst string) {
 			return err
 		}
 		target := filepath.Join(dst, rel)
-		switch filepath.ToSlash(rel) {
-		case "go.mod":
-			data = alignGoMod(t, data)
-		case "go.sum":
+		switch {
+		case strings.HasSuffix(rel, ".patch"):
+			target = strings.TrimSuffix(target, ".patch")
+			data = c.patched(t, filepath.ToSlash(strings.TrimSuffix(rel, ".patch")), []byte(readFile(t, target)))
+		case filepath.ToSlash(rel) == "go.sum":
 			data = addGoSum(t, target, data)
 		}
 		if err := os.MkdirAll(filepath.Dir(target), 0o750); err != nil {
@@ -229,7 +248,7 @@ func nextMatch(wants []want, i int, f finding) int {
 }
 
 // WHY: an isolated case replaces a file the others build on (go.mod), so
-// it runs alone; all others share one copy of the trial, for speed.
+// it runs alone; all others share one change to the trial, for speed.
 func proveCases(t *testing.T, tool string, run func(*testing.T, string) []finding) {
 	t.Helper()
 	var together []trialCase
@@ -238,33 +257,20 @@ func proveCases(t *testing.T, tool string, run func(*testing.T, string) []findin
 		case !c.uses(tool):
 		case c.isolated:
 			t.Run(c.name, func(t *testing.T) {
-				check(t, wantsOf(tool, c), run(t, overlay(t, c)))
+				check(t, wantsOf(tool, c), run(t, changeOf(t, c)))
 			})
 		default:
 			together = append(together, c)
 		}
 	}
-	check(t, wantsOf(tool, together...), run(t, overlay(t, together...)))
-}
-
-func relTo(t *testing.T, dir, path string) string {
-	t.Helper()
-	abs, err := filepath.Abs(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	rel, err := filepath.Rel(abs, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return filepath.ToSlash(rel)
+	check(t, wantsOf(tool, together...), run(t, changeOf(t, together...)))
 }
 
 // WHY: a case's go.mod is the template's with the case's one change in it,
 // and Renovate moves the template's versions and toolchain. A case takes
 // them, so its go.mod matches the template's go.sum and its Go; a line that
 // says "// proof:" pins its version on purpose and keeps it.
-func alignGoMod(t *testing.T, caseMod []byte) []byte {
+func goModAligner(t *testing.T) func(string) string {
 	t.Helper()
 	versions := map[string]string{}
 	for line := range strings.Lines(readFile(t, filepath.Join(cleanDir, "go.mod"))) {
@@ -272,14 +278,12 @@ func alignGoMod(t *testing.T, caseMod []byte) []byte {
 			versions[m[2]] = m[3]
 		}
 	}
-	var b strings.Builder
-	for line := range strings.Lines(string(caseMod)) {
+	return func(line string) string {
 		if m := versioned(line); m != nil && versions[m[2]] != "" && !strings.Contains(line, "// proof:") {
-			line = m[1] + m[2] + " " + versions[m[2]] + m[4]
+			return m[1] + m[2] + " " + versions[m[2]] + m[4]
 		}
-		b.WriteString(line)
+		return line
 	}
-	return []byte(b.String())
 }
 
 var (
@@ -299,18 +303,15 @@ func versioned(line string) []string {
 // WHY: every case's go and toolchain lines equal the template's until
 // Renovate moves them, so only a version no case has shows they follow it.
 func TestACaseTakesTheTemplatesToolchainUnlessItPinsIt(t *testing.T) {
-	var toolchain string
-	for line := range strings.Lines(readFile(t, filepath.Join(cleanDir, "go.mod"))) {
-		if strings.HasPrefix(line, "toolchain ") {
-			toolchain = line
-		}
+	c := trialCase{name: "toolchain", dir: t.TempDir()}
+	patch := "@@\n-toolchain go1.0.0\n+toolchain go1.0.0\n@@\n-go 1.0.0\n+go 1.0.0 // proof: x\n"
+	if err := os.WriteFile(filepath.Join(c.dir, "go.mod.patch"), []byte(patch), 0o600); err != nil {
+		t.Fatal(err)
 	}
-	if got := string(alignGoMod(t, []byte("toolchain go1.0.0\n"))); toolchain == "" || got != toolchain {
-		t.Errorf("alignGoMod(toolchain go1.0.0) = %q, want the template's %q", got, toolchain)
-	}
-	pinned := "go 1.0.0 // proof: x\n"
-	if got := string(alignGoMod(t, []byte(pinned))); got != pinned {
-		t.Errorf("alignGoMod(%q) = %q, want it kept", pinned, got)
+	mod := readFile(t, filepath.Join(cleanDir, "go.mod"))
+	want := regexp.MustCompile(`(?m)^go \S+$`).ReplaceAllString(mod, "go 1.0.0 // proof: x")
+	if got := string(c.patched(t, "go.mod", []byte(mod))); got != want {
+		t.Errorf("the template's go.mod, patched:\n%s\nwant:\n%s", got, want)
 	}
 }
 

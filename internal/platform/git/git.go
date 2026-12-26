@@ -64,6 +64,25 @@ func OriginRepo(ctx context.Context, dir string) (string, error) {
 	return m[1], nil
 }
 
+var headRef = regexp.MustCompile(`(?m)^ref: refs/heads/(\S+)\tHEAD$`)
+
+// DefaultBranch returns origin's default branch, as its remote-tracking
+// ref names it, origin/main say: from origin/HEAD, else from origin.
+func DefaultBranch(ctx context.Context, dir string) (string, error) {
+	if out, err := Run(ctx, dir, "symbolic-ref", "--quiet", "--short", "refs/remotes/origin/HEAD"); err == nil {
+		return strings.TrimSpace(out), nil
+	}
+	out, err := Run(ctx, dir, "ls-remote", "--symref", "origin", "HEAD")
+	if err != nil {
+		return "", err
+	}
+	m := headRef.FindStringSubmatch(out)
+	if m == nil {
+		return "", errors.New("origin names no default branch")
+	}
+	return "origin/" + m[1], nil
+}
+
 // Toplevel returns the root of the working tree dir is in.
 func Toplevel(ctx context.Context, dir string) (string, error) {
 	out, err := Run(ctx, dir, "rev-parse", "--show-toplevel")

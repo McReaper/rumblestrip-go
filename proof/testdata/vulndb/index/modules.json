@@ -1,0 +1,1 @@
+[{"path":"golang.org/x/text","vulns":[{"id":"GO-2026-5970","modified":"0001-01-01T00:00:00Z","fixed":"0.39.0"},{"id":"GO-2026-6629","modified":"0001-01-01T00:00:00Z","fixed":"0.41.0"}]}]

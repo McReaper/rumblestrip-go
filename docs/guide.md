@@ -11,14 +11,14 @@ You decide what the app does. The agent decides how, and Rumblestrip checks it. 
 | ⏳ The checks are running | Rumblestrip is checking the change | wait |
 | ✅ Every check passes. **Waiting for you** | Something below is yours to approve | read it, approve |
 | ✅ Every check passes. Rumblestrip merges it now | Nothing is yours | nothing |
-| ✅ Every check passes. It merges once the pull request below it in the stack has | A build waiting for its spec | nothing |
+| ✅ Every check passes. It merges once the pull request below it in the stack has | A build waiting for its spec, or the next part of a big change | nothing |
 | ❌ 2 checks fail: Tests, Spec | The agent's code is wrong | nothing: the agent fixes it |
 | ✅ Merged into `main` as 051208a | Done | nothing |
 | ❌ GitHub refused the merge: … | A rule GitHub enforces said no | read the reason |
 
 Under **For you**, the comment lists what you approve, the spec's scenarios first.
 
-**The label** `human-review` marks the pull requests waiting for you: filter by it.
+**The label** `human-review` marks the pull requests waiting for you.
 
 **The checks**, at the bottom: one per check (Tests, Spec, Lint…); **Check**, which passes once they all do; and **Rumblestrip / Owner approval**, which waits for you. The run's summary lists every check with what it checks, then what each failing one found.
 
@@ -35,12 +35,11 @@ Besides the spec, these are yours:
 - a change that gives the app a new power over the outside world, like reaching the network: the comment says which part gains it;
 - the agent's instructions and the CI: `AGENTS.md`, `CLAUDE.md`, `.github/`, `.claude/`, `.rumblestrip/`, `renovate.json`, any `.gitattributes` or `go.work`, a tool's settings file, the ADRs;
 - a doc the agent would stop rereading. The Docs check has each doc reread once a quarter of the code has changed;
-- an incompatible change to a library's API (`pkg/`);
-- a change of more than 400 lines of code.
+- an incompatible change to a library's API (`pkg/`).
 
 Everything else, the tests included, the checks judge.
 
-To turn a check off, ask the agent. The change to `.rumblestrip/gates.json` waits for your approval, and the summary shows the check as off.
+To turn a check off or on, ask the agent. It changes `.rumblestrip/gates.json` in a pull request that waits for you. The comment says which check and why.
 
 ## When something is stuck
 

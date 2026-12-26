@@ -1,0 +1,18 @@
+@@
+     When I add a note whose title is 81 characters long
+-    Then it is refused with "the limit is 80"
+-
+-  Scenario: An unknown option is a usage error, not a refusal
+-    When I run "add-note --no-such-flag"
+-    Then it exits with code 2
++    Then it is refused with "titles are short"
+
++  @wip
+   Scenario: An agent adds a note over MCP, then finds it in the list
+@@
++
++  @wip
++  Scenario: The notes export as Markdown
++    Given the note "Groceries"
++    When I export the notes
++    Then the export starts with "# Groceries"

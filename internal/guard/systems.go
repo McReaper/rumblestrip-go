@@ -2,6 +2,7 @@ package guard
 
 import (
 	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"go/build"
@@ -39,10 +40,17 @@ func constraints(f File) []Finding {
 	return out
 }
 
-// WHY: Check reads the change's lines; whether a file builds for a target
-// at all, only the tree shows.
-func checkTree(dir string, d Diff) ([]Finding, error) {
+// WHY: Check reads the change's lines; which gates the change turns off or
+// on, and whether a file builds for a target at all, only the tree shows.
+func checkTree(ctx context.Context, dir string, d Diff) ([]Finding, error) {
+	gates, err := gateChanges(ctx, dir, d)
+	if err != nil {
+		return nil, err
+	}
 	out := Check(d)
+	if len(gates) > 0 {
+		out = append(slices.DeleteFunc(out, isGatesLine), gates...)
+	}
 	skip := map[string]bool{}
 	for _, f := range out {
 		skip[f.File] = skip[f.File] || f.Rule == "bypass-system" || f.Rule == "bypass-buildtag"

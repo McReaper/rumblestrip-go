@@ -38,7 +38,7 @@ func (h head) reread(ctx context.Context, fs []Finding, a Approval) (out []Findi
 		}
 		return fs, nil
 	}
-	r, err := newRereader(ctx, fs, a)
+	r, err := newRereader(fs, a)
 	if err != nil {
 		return nil, err
 	}
@@ -56,8 +56,8 @@ func (h head) reread(ctx context.Context, fs []Finding, a Approval) (out []Findi
 	return r.reread(ctx, fs, r.newest(ctx, a.Trees))
 }
 
-func newRereader(ctx context.Context, fs []Finding, a Approval) (rereader, error) {
-	module, err := output(ctx, a.Dir, "go", "list", "-m")
+func newRereader(fs []Finding, a Approval) (rereader, error) {
+	module, err := modulePath(a.Dir)
 	if err != nil {
 		return rereader{}, err
 	}

@@ -8,7 +8,7 @@ import (
 
 func guardRun(t *testing.T, dir string) (string, int) {
 	t.Helper()
-	cmd := exec.CommandContext(t.Context(), built(t, "rumblestrip"), "guard", "--base", "base")
+	cmd := exec.CommandContext(t.Context(), built(t), "guard", "--base", "base")
 	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err == nil {
