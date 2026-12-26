@@ -80,9 +80,9 @@ jobs:
         # else: no agent wrote it, so the gates that judge an agent's work,
         # and the review sheet, stay out of it. Rumblestrip decides, in its
         # image, only on a bot's pull request: every commit must be the
-        # bot's, and every change a go.mod, a go.sum or a pin's ref, at the
-        # commit this run judges. A commit pushed onto the bot's branch runs
-        # every gate.
+        # bot's, and every change a go.mod, a go.sum or a pin's ref, in a
+        # workflow or the Claude Code settings, at the commit this run
+        # judges. A commit pushed onto the bot's branch runs every gate.
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -109,7 +109,8 @@ jobs:
       - name: Which gates judge this change?
         # A gate this change can't fail gets no job. A bot's dependency
         # update runs what shows the update works: the dependencies, the
-        # tests, which build the code, and the spec. A spec's pull request,
+        # tests, which build the code, the spec, and Rumblestrip's files,
+        # whose pins a move of Rumblestrip's keeps in step. A spec's pull request,
         # which changes features/ alone, runs what judges the spec and its
         # steps: their lint, the spec, the guard, the secrets and the title.
         # A gate the owner turned off in .rumblestrip/gates.json gets no job
@@ -154,7 +155,7 @@ jobs:
             exit 1
           fi
           if [ "$UPDATE" = true ]; then
-            only='dependencies go-test spec'
+            only='dependencies go-test spec rumblestrip-files'
           elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -v '^features/' > /dev/null; then
             only='golangci-lint-linux rumblestrip-vet-linux golangci-lint-windows rumblestrip-vet-windows spec guard gitleaks title'
           else

@@ -90,7 +90,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
 - **Apps target Linux and Windows** (ADR 13). Lint, the analyzers, capslock, sweep, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
   - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`.
 - **The CI an app keeps stays Rumblestrip's.**
-  - The rumblestrip-files gate fails when an app's workflows aren't exactly what `rumblestrip init` writes for its pin.
+  - The rumblestrip-files gate fails when an app's workflows or plugin pin aren't what its `rumblestrip init` writes.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
 - **The plugin guards the agent's machine.**
   - The `pre-tool` hook refuses:
