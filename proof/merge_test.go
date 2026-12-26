@@ -363,7 +363,7 @@ func checkStep(t *testing.T, jobLines string, env ...string) (string, int, githu
 	gh := runJobs(t, jobLines)
 	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	tmp := t.TempDir()
-	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t, "rumblestrip")}, env...)
+	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t)}, env...)
 	out, code, _ := runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
 	return out, code, gh
 }
