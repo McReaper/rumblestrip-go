@@ -76,8 +76,8 @@ func publishCalls(t *testing.T, step string, c publishCase) {
 	for _, tag := range []string{"v0.1.0", "v0.9.0", "v0.10.0", "v1.0.0-rc1", "vnext"} {
 		gitIn(t, repo, "tag", tag)
 	}
-	out, code, log := runStep(t, publishFake+stepRun(t, ciWorkflow, step), append([]string{
-		"IMAGE=" + ghcrImage, "GITHUB_SHA=abc", "GITHUB_REF_NAME=v0.10.0", "GITHUB_SERVER_URL=" + server, "GITHUB_REPOSITORY=o/r",
+	out, code, log := runStep(t, stepRun(t, ciWorkflow, step).with(publishFake, fakeGitHub(t)), append([]string{
+		"GITHUB_SHA=abc", "GITHUB_REF_NAME=v0.10.0", "GITHUB_SERVER_URL=" + server, "GITHUB_REPOSITORY=o/r",
 		"PUBLISHED_AFTER=1", "REGISTRY=up", "COPY=manifest", "MAIN_HEAD=abc", "RUNNER_TEMP=" + tmp,
 	}, c.env...)...)
 	var calls []string

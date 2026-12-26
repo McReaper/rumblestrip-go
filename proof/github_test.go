@@ -173,7 +173,7 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 		`{"Go":"1.26.0","Toolchain":"go1.26.11"}`: "GOTOOLCHAIN=go1.26.11",
 		`{"Go":"1.26.0"}`:                         "GOTOOLCHAIN=unset",
 	} {
-		out, code, log := runStep(t, fake+step, "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t", "GOTOOLCHAIN=")
+		out, code, log := runStep(t, step.with(fake, fakeGitHub(t)), "GOMOD_JSON="+json, "GATE=docs", "BASE=main", "TITLE=t")
 		if code != 0 || strings.TrimSpace(log) != want {
 			t.Errorf("go.mod %s: exit %d, ran %q, want %q\n%s", json, code, strings.TrimSpace(log), want, out)
 		}
@@ -190,7 +190,7 @@ func TestTheSheetNamesRumblestripsReleaseOrItsShortCommit(t *testing.T) {
 		"v0.9.0":                               "release=v0.9.0",
 		"v0.8.3-0.20261218222451-416e8058be62": "release=416e805",
 	} {
-		if got, code := stepOutput(t, fake+step, "MODULE_VERSION="+version, "RUMBLESTRIP_VERSION=x"); code != 0 || got != want {
+		if got, code := stepOutput(t, step.with(fake, fakeGitHub(t)), "MODULE_VERSION="+version, "RUMBLESTRIP_VERSION=x"); code != 0 || got != want {
 			t.Errorf("%s: exit %d, %q, want %q", version, code, got, want)
 		}
 	}
