@@ -29,8 +29,9 @@ type hookInput struct {
 	Cwd       string `json:"cwd"`
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
-		FilePath string `json:"file_path"`
-		Command  string `json:"command"`
+		FilePath     string `json:"file_path"`
+		NotebookPath string `json:"notebook_path"`
+		Command      string `json:"command"`
 	} `json:"tool_input"`
 }
 
@@ -46,6 +47,7 @@ func readHookInput(in io.Reader) (hookInput, error) {
 		m := hostPaths{host: host, root: root}
 		h.Cwd = m.inImage(h.Cwd)
 		h.ToolInput.FilePath = m.inImage(h.ToolInput.FilePath)
+		h.ToolInput.NotebookPath = m.inImage(h.ToolInput.NotebookPath)
 	}
 	return h, nil
 }
@@ -135,7 +137,7 @@ func preToolHook(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, Dir: h.Cwd}))
+	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}))
 	if r == "" && h.ToolName == "Bash" && pretool.Commits(h.ToolInput.Command) {
 		r = beforeCommit(cmd.Context(), h.Cwd)
 	}

@@ -1,6 +1,7 @@
 package pretool_test
 
 import (
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -87,11 +88,15 @@ func TestOnlyRumblestripSetupRunsBeforeSetup(t *testing.T) {
 }
 
 func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *testing.T) {
-	dir := t.TempDir()
+	dir := repository(t)
 	for file, refused := range map[string]bool{
 		".github/workflows/rumblestrip.yml": true,
+		".github/gates.json":                true,
 		".claude/settings.json":             true,
 		".rumblestrip/sync":                 true,
+		".rumblestrip/app.json":             true,
+		".rumblestrip/reread.jsonl":         true,
+		".rumblestrip/gates.json.bak":       true,
 		"AGENTS.md":                         false,
 		"internal/notes/notes.go":           false,
 		"features/notes.feature":            false,
@@ -100,5 +105,79 @@ func TestAnEditOfWhatRunsTheChecksIsRefusedButNotOfTheCodeOrItsInstructions(t *t
 		if got != refused {
 			t.Errorf("an edit of %s refused = %v, want %v", file, got, refused)
 		}
+	}
+}
+
+// WHY: a repository with a subdirectory, sub, and links into the harness:
+// gh to .github, wf to .github/workflows, notes.md to a workflow, and two
+// that lead nowhere, one to a missing file, one to itself.
+func repository(t *testing.T) string {
+	t.Helper()
+	dir := t.TempDir()
+	for _, d := range []string{".git", "sub", ".github/workflows"} {
+		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".github", "workflows", "ci.yml"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for link, target := range map[string]string{"gh": ".github", "wf": filepath.Join(".github", "workflows"), "notes.md": filepath.Join(".github", "workflows", "ci.yml"), "gone": "missing.yml", "loop": "loop"} {
+		if err := os.Symlink(target, filepath.Join(dir, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// WHY: the system takes an edit's path from the agent's directory, through
+// ".." and symlinks, in any case on Windows and macOS: the hook reads it as
+// the system will, from the repository's root, wherever the agent works, and
+// refuses a path it can't resolve.
+func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
+	dir := repository(t)
+	sub := filepath.Join(dir, "sub")
+	for _, c := range []struct {
+		dir, file string
+		refused   bool
+	}{
+		{dir, "./.github/x", true},
+		{dir, "sub/../.github/x", true},
+		{dir, "./.claude/settings.json", true},
+		{dir, "./.rumblestrip/new", true},
+		{dir, "gh/x", true},
+		{dir, "wf/../x", true},
+		{dir, "notes.md", true},
+		{dir, ".GitHub/x", true},
+		{dir, "gone", true},
+		{dir, "loop", true},
+		{dir, ".git/hooks/pre-commit", true},
+		{sub, "../.GIT/config", true},
+		{sub, filepath.Join(dir, ".github", "x"), true},
+		{sub, "../.github/x", true},
+		{sub, "../.rumblestrip/app.json", true},
+		{dir, ".gıthub/x", true},
+		{sub, "../notes.go", false},
+		{dir, "new/../notes.go", false},
+		{sub, filepath.Join(sub, ".github", "x"), false},
+		{sub, ".github/x", false},
+		{dir, "sub/.github/x", false},
+		{dir, filepath.Join(t.TempDir(), ".github", "x"), false},
+	} {
+		got := pretool.Check(pretool.Tool{Name: "Write", FilePath: c.file, Dir: c.dir})
+		if (got != "") != c.refused {
+			t.Errorf("an edit of %s from %s: refused %q, want refused %v", c.file, c.dir, got, c.refused)
+		}
+	}
+}
+
+// WHY: NotebookEdit names the notebook it writes in notebook_path.
+func TestANotebookEditIsJudgedByItsNotebook(t *testing.T) {
+	dir := repository(t)
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: ".github/x.ipynb", Dir: dir}); r == "" {
+		t.Error("a notebook in .github/ passes")
+	}
+	if r := pretool.Check(pretool.Tool{Name: "NotebookEdit", NotebookPath: "notes.ipynb", Dir: dir}); r != "" {
+		t.Errorf("a notebook in the code is refused: %s", r)
 	}
 }
