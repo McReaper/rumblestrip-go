@@ -30,12 +30,11 @@ type Approval struct {
 }
 
 // Covered returns the findings an approval is enough for. A finding is
-// covered while the files it is read from are, at HEAD, as in an approved
-// commit: the agent goes on without asking again, and touching them
-// reopens the approval. A power or a library's break is read from the
-// whole program: once it moves, they are read again at the approved
-// commits (see reread). A change over the size needs the head approved:
-// more code is more to read.
+// covered while its file is, at HEAD, as in an approved commit: the agent
+// goes on without asking again, and touching the file reopens the
+// approval. A power or a library's break is read from the whole program,
+// and covered by what an approved commit's sheet said (see head.reread). A
+// change over the size needs the head approved: more code is more to read.
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
 		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !f.NeedsApproval() }), nil
@@ -52,13 +51,13 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 		if !f.NeedsApproval() || f.File == "" || strings.HasPrefix(f.Rule, "size-") {
 			continue
 		}
-		if h.covers(f, a.Trees) {
-			out = append(out, f)
-		} else if readsTheProgram(f) {
+		if readsTheProgram(f) {
 			again = append(again, f)
+		} else if h.covers(f, a.Trees) {
+			out = append(out, f)
 		}
 	}
-	more, err := reread(ctx, again, a)
+	more, err := h.reread(ctx, again, a)
 	return append(out, more...), err
 }
 
@@ -91,25 +90,28 @@ func readHead(ctx context.Context, dir string) (head, error) {
 	return head{files, strings.TrimSuffix(prefix, "\n")}, nil
 }
 
+// WHY: an empty id stands for a file a tree doesn't have, so an approved
+// deletion stays approved while the file stays deleted.
 func (h head) covers(f Finding, trees map[string]Tree) bool {
-	from := readFrom(f, h.prefix)
-	now := h.files.only(from)
+	file := h.prefix + f.File
 	for _, t := range trees {
-		if maps.Equal(t.only(from), now) {
+		if t[file] == h.files[file] {
 			return true
 		}
 	}
 	return false
 }
 
-// WHY: the same files give the same finding. Most are read from their
-// file.
-func readFrom(f Finding, prefix string) func(string) bool {
-	if readsTheProgram(f) {
-		return isProgram
+// WHY: the approved commits whose program is HEAD's, file for file.
+func (h head) sameProgram(trees map[string]Tree) []string {
+	now := h.files.only(isProgram)
+	var ids []string
+	for id, t := range trees {
+		if maps.Equal(t.only(isProgram), now) {
+			ids = append(ids, id)
+		}
 	}
-	file := prefix + f.File
-	return func(p string) bool { return p == file }
+	return ids
 }
 
 // WHY: capslock follows calls, and the values they pass, across packages
@@ -128,8 +130,6 @@ func isProgram(p string) bool {
 	return path.Ext(p) == ".go" && !isTestFile(p)
 }
 
-// WHY: a path absent from both trees matches, so an approved deletion stays
-// approved while the file stays deleted.
 func (t Tree) only(in func(string) bool) Tree {
 	out := Tree{}
 	for p, id := range t {

@@ -122,3 +122,62 @@ func TestALibrarysRemovalIsCoveredOnlyByACommitThatRemovedIt(t *testing.T) {
 		t.Errorf("approved removed, then other code (-want +got):\n%s", diff)
 	}
 }
+
+const loadsAFile = "package infra\n\nimport \"os\"\n\n// Load reads a store.\nfunc Load(name string) ([]byte, error) { return os.ReadFile(name) }\n"
+
+// WHY: the change's own branch, off the branch it goes into.
+func (r repo) branch() (trunk string) {
+	r.t.Helper()
+	trunk = r.git("rev-parse", "--abbrev-ref", "HEAD")
+	r.git("checkout", "-q", "-b", "change")
+	return trunk
+}
+
+// WHY: the branch the change goes into moves on, and the change is
+// rebased onto it.
+func (r repo) baseMoves(trunk string, files map[string]string) {
+	r.t.Helper()
+	r.git("checkout", "-q", trunk)
+	r.commit(files)
+	r.git("checkout", "-q", "change")
+	r.git("rebase", "-q", trunk)
+}
+
+// WHY: an approved commit covers what its own sheet said, the powers its
+// packages gained against its own base. A power that base had, dropped
+// since and brought back by the change, is one the owner never read.
+func TestAPowerTheApprovedCommitsBaseHadIsAskedOnceTheBaseDropsIt(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"go.mod": "module x\n", "infra/store.go": loadsAFile})
+	trunk := r.branch()
+	r.commit(map[string]string{"infra/http.go": getsAPage})
+	approved := guard.Approval{Base: trunk, Trees: r.approved()}
+	r.baseMoves(trunk, map[string]string{"infra/store.go": store})
+	if diff := cmp.Diff([]string{"protected-capability"}, r.covered(power("reach the network"), approved)); diff != "" {
+		t.Errorf("rebased onto a base that no longer reads files (-want +got):\n%s", diff)
+	}
+	r.commit(map[string]string{"infra/load.go": loadsAFile})
+	if got := r.covered(power("reach the network and read and write files"), approved); len(got) != 0 {
+		t.Errorf("reading files brought back after the base dropped it: covered %v, want none", got)
+	}
+}
+
+// WHY: a break the approved commit's own base couldn't show, a function
+// the base gained since and the change removes, is one the owner never
+// read.
+func TestABreakOnlyTheMovedBaseShowsIsAskedAgain(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"go.mod": "module x\n", "pkg/slug/slug.go": makeAndTrim})
+	trunk := r.branch()
+	r.commit(map[string]string{"pkg/slug/slug.go": trimOnly})
+	approved := guard.Approval{Base: trunk, Trees: r.approved()}
+	r.baseMoves(trunk, map[string]string{"pkg/slug/new.go": "package slug\n\n// New makes an empty slug.\nfunc New() string { return \"\" }\n"})
+	makeGone, newGone := apiBreak("Make: removed"), apiBreak("New: removed")
+	if diff := cmp.Diff([]guard.Finding{makeGone}, r.coveredExactly([]guard.Finding{makeGone}, approved)); diff != "" {
+		t.Errorf("Make's removal approved, then rebased (-want +got):\n%s", diff)
+	}
+	r.commit(nil, "pkg/slug/new.go")
+	if diff := cmp.Diff([]guard.Finding{makeGone}, r.coveredExactly([]guard.Finding{makeGone, newGone}, approved)); diff != "" {
+		t.Errorf("New, which the base gained since, removed (-want +got):\n%s", diff)
+	}
+}

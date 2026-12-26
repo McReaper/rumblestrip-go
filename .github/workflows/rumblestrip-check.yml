@@ -247,6 +247,7 @@ jobs:
     name: Review sheet
     needs: version
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     container:
       image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
       options: --user root
@@ -296,7 +297,7 @@ jobs:
             gh api "repos/$REPO/git/trees/$sha?recursive=1" \
               --jq '.tree[] | select(.type == "blob") | "\(.sha) \(.path)"' > "$RUNNER_TEMP/approved-trees/$sha"
             git cat-file -e "$sha^{commit}" 2> /dev/null ||
-              git -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
+              git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
               echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done < "$RUNNER_TEMP/approved-commits"
           echo "approved=$head" >> "$GITHUB_OUTPUT"
