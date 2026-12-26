@@ -6,10 +6,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"go/parser"
+	"go/token"
 	"math"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -26,9 +27,9 @@ type Mutant struct {
 	Mutator string
 	Wrote   string
 	Killed  bool
-	// DropsErrorReturn: the mutant only removes the return of an
-	// `if err != nil` block, or of the nil check right after it on a value
-	// the same call returned.
+	// DropsErrorReturn: the mutant only removes the return that passes
+	// the error on in an `if err != nil` block (ErrCheck), or the return of
+	// the nil check right after it on a value the same call returned.
 	DropsErrorReturn bool
 }
 
@@ -152,7 +153,7 @@ func Read(dir string) (ms []Mutant, err error) {
 	if err := json.Unmarshal(data, &r); err != nil {
 		return nil, fmt.Errorf("decode go-mutesting's report: %w", err)
 	}
-	src := sources{root: root, files: map[string][]string{}}
+	src := sources{root: root, files: map[string]map[int]bool{}}
 	for _, e := range r.Escaped {
 		ms = append(ms, e.mutant(false, src))
 	}
@@ -164,93 +165,37 @@ func Read(dir string) (ms []Mutant, err error) {
 
 func (e entry) mutant(killed bool, src sources) Mutant {
 	m := e.Mutator
-	removed, guard, ok := removedReturn(m.Name, e.Diff)
-	drops := ok && returnsErr.MatchString(removed) && ifErr.MatchString(guard)
 	return Mutant{
 		File: filepath.ToSlash(m.File), Line: m.Line, Mutator: m.Name, Wrote: wrote(e.Diff), Killed: killed,
-		DropsErrorReturn: drops || ok && nilAfterError(src.lines(m.File), m.Line, guard),
+		DropsErrorReturn: m.Name == "branch/if" && src.droppable(m.File)[m.Line],
 	}
 }
 
-// WHY: the source tells what the diff's few lines of context may not: the
-// error's check above a nil check.
+// WHY: go-mutesting's diff shows a few lines around the change, not the
+// whole statement it removed nor the error's check above a nil check. The
+// source holds both. go-mutesting restores it after each mutant.
 type sources struct {
 	root  *os.Root
-	files map[string][]string
+	files map[string]map[int]bool
 }
 
-func (s sources) lines(file string) []string {
-	if l, ok := s.files[file]; ok {
-		return l
+// WHY: a file that can't be read or parsed leaves no return out.
+func (s sources) droppable(file string) map[int]bool {
+	if lines, ok := s.files[file]; ok {
+		return lines
 	}
+	s.files[file] = map[int]bool{}
 	data, err := s.root.ReadFile(filepath.FromSlash(file))
 	if err != nil {
-		data = nil
+		return s.files[file]
 	}
-	s.files[file] = strings.Split(string(data), "\n")
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, file, data, parser.SkipObjectResolution)
+	if err != nil {
+		return s.files[file]
+	}
+	s.files[file] = droppableReturns(fset, f)
 	return s.files[file]
-}
-
-var (
-	returnsErr = regexp.MustCompile(`^\s*return\b.*\berr\)?$`)
-	ifErr      = regexp.MustCompile(`\berr != nil \{\s*$`)
-	returnLine = regexp.MustCompile(`^\s*return\b`)
-	nilCheck   = regexp.MustCompile(`^\s*if (\w+) == nil \{\s*$`)
-	closing    = regexp.MustCompile(`^\s*\}\s*$`)
-)
-
-// WHY: go-mutesting's branch mutators replace a block's body and show the
-// removed lines in a diff; one removed return is that block whole, and the
-// line above it is the block's test.
-func removedReturn(mutator, diff string) (removed, guard string, ok bool) {
-	if !strings.HasPrefix(mutator, "branch/") {
-		return "", "", false
-	}
-	lines := strings.Split(diff, "\n")
-	at := -1
-	for i, l := range lines {
-		if !strings.HasPrefix(l, "-") || strings.HasPrefix(l, "---") {
-			continue
-		}
-		if at >= 0 {
-			return "", "", false
-		}
-		at = i
-	}
-	if at <= 0 || !returnLine.MatchString(lines[at][1:]) {
-		return "", "", false
-	}
-	return lines[at][1:], lines[at-1], true
-}
-
-// WHY: nilaway can't see that a call answers whenever its error is nil, so
-// it asks for a check of the answer right after the error's (#128). No test
-// can make the call answer nil without an error: like the error's return,
-// that check's return is left out (ADR 4). It counts only right after
-// `x, err := call` and its one-return `if err != nil` block.
-func nilAfterError(src []string, line int, guard string) bool {
-	m := nilCheck.FindStringSubmatch(guard)
-	if m == nil || line < 2 || line > len(src) || strings.TrimSpace(src[line-1]) != strings.TrimSpace(guard) {
-		return false
-	}
-	i := above(src, line-1)
-	for _, want := range []*regexp.Regexp{closing, returnsErr, ifErr} {
-		if i < 0 || !want.MatchString(src[i]) {
-			return false
-		}
-		i = above(src, i)
-	}
-	return i >= 0 && regexp.MustCompile(`\b`+m[1]+`, err :?= `).MatchString(src[i])
-}
-
-// WHY: a comment or a blank line may sit between the checks.
-func above(src []string, i int) int {
-	for i--; i >= 0; i-- {
-		if t := strings.TrimSpace(src[i]); t != "" && !strings.HasPrefix(t, "//") {
-			return i
-		}
-	}
-	return -1
 }
 
 func wrote(diff string) string {
