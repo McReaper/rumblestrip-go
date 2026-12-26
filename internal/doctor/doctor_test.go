@@ -24,9 +24,15 @@ func (f fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
 
 const commit = "0123456789abcdef0123456789abcdef01234567"
 
+// WHY: the Claude Code settings, pinning the plugin at commit and release.
+func settings(commit, release string) string {
+	return `{"extraKnownMarketplaces": {"rumblestrip-go": {"source": {"source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + commit +
+		`"}}}, "attribution": {"commit": "Built-with: Rumblestrip ` + release + ` <https://github.com/McReaper/rumblestrip-go>"}}`
+}
+
 // WHY: a repository init set up whole: the App named, Renovate's caller
-// and config, both Apps' secrets, the ruleset as init writes it, push
-// protection on, and a published pin.
+// and config, the plugin at the pin, both Apps' secrets, the ruleset as
+// init writes it, push protection on, and a published pin.
 func whole(t *testing.T) (fakeGitHub, string) {
 	t.Helper()
 	dir := t.TempDir()
@@ -35,6 +41,7 @@ func whole(t *testing.T) (fakeGitHub, string) {
 		".github/workflows/rumblestrip.yml":          "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v1.0.0\n      updates-bot: octo-updates[bot]\n",
 		".github/workflows/rumblestrip-renovate.yml": "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v1.0.0\n",
 		"renovate.json":                              "{}\n",
+		".claude/settings.json":                      settings(commit, "v1.0.0"),
 	} {
 		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o750); err != nil {
 			t.Fatal(err)
@@ -145,6 +152,14 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 		"no .github/workflows/rumblestrip.yml: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
 			t.Helper()
 			remove(t, filepath.Join(dir, ".github/workflows/rumblestrip.yml"))
+		},
+		"no .claude/settings.json, so Claude Code doesn't turn Rumblestrip's plugin on: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			remove(t, filepath.Join(dir, ".claude/settings.json"))
+		},
+		"it pins the plugin at v0.9.0 (abababa), and the workflows Rumblestrip at v1.0.0 (0123456): run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
+			t.Helper()
+			write(t, filepath.Join(dir, ".claude/settings.json"), settings(strings.Repeat("ab", 20), "v0.9.0"))
 		},
 	} {
 		api, dir := whole(t)

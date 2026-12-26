@@ -1,8 +1,9 @@
 // Package update says whether a pull request an updates bot opened is its
 // dependency update alone: every commit the bot's, and every change a
-// module's go.mod or go.sum, or the ref of a workflow's line pinning an
-// action or Rumblestrip. Only that takes CI's short path. Anything else, a
-// commit pushed onto the bot's branch say, runs every gate.
+// module's go.mod or go.sum, the ref of a workflow's line pinning an
+// action or Rumblestrip, or Rumblestrip's pin in the Claude Code settings.
+// Only that takes CI's short path. Anything else, a commit pushed onto the
+// bot's branch say, runs every gate.
 package update
 
 import (
@@ -147,23 +148,27 @@ func login(a *Account) string {
 }
 
 // WHY: an update lands in the go.mod and go.sum of a module there is, any
-// of the repository's, or in a workflow there is, on its pins alone.
+// of the repository's, in a workflow there is, on its pins alone, or in
+// the Claude Code settings there are, on Rumblestrip's pin alone.
 func (f File) why() string {
 	base := path.Base(f.Name)
-	if (base == "go.mod" || base == "go.sum") && f.Status == "modified" {
+	switch {
+	case f.Status != "modified":
+	case base == "go.mod" || base == "go.sum":
 		return ""
+	case path.Dir(f.Name) == ".github/workflows" && (path.Ext(f.Name) == ".yml" || path.Ext(f.Name) == ".yaml"):
+		return f.pinsOnly(samePin)
+	case f.Name == ".claude/settings.json":
+		return f.pinsOnly(samePluginPin)
 	}
-	if path.Dir(f.Name) == ".github/workflows" && (path.Ext(f.Name) == ".yml" || path.Ext(f.Name) == ".yaml") && f.Status == "modified" {
-		return f.pinsOnly()
-	}
-	return fmt.Sprintf("%s (%s) is neither a module's go.mod or go.sum nor a workflow", f.Name, f.Status)
+	return fmt.Sprintf("%s (%s) is neither a module's go.mod or go.sum, a workflow, nor the Claude Code settings", f.Name, f.Status)
 }
 
-func (f File) pinsOnly() string {
+func (f File) pinsOnly(same func(was, is string) bool) string {
 	if f.Patch == "" {
 		return f.Name + ": GitHub gives no diff of it"
 	}
-	var d diff
+	d := diff{same: same}
 	for line := range strings.Lines(f.Patch) {
 		// WHY: a workflow written on Windows ends its lines with \r\n.
 		if line = strings.TrimRight(line, "\r\n"); !d.read(line) {
@@ -180,11 +185,35 @@ func (f File) pinsOnly() string {
 // its ref, then the version the ref is, as a comment.
 var pin = regexp.MustCompile(`^(\s*(?:- +)?uses: +)([^@\s]+)@[^\s#]+(?: +#.*)?$`)
 
+func samePin(was, is string) bool {
+	w, i := pin.FindStringSubmatch(was), pin.FindStringSubmatch(is)
+	return w != nil && i != nil && w[1] == i[1] && w[2] == i[2]
+}
+
+// WHY: Rumblestrip's pin in the Claude Code settings, as rumblestrip init
+// writes it: the commit the plugin's marketplace is at, and the release
+// the agent's commits name, which Renovate moves it by.
+var (
+	pluginRef = regexp.MustCompile(`"repo": "McReaper/rumblestrip-go", "ref": "[0-9a-f]{40}"`)
+	builtWith = regexp.MustCompile(`Built-with: Rumblestrip v\S+ <`)
+)
+
+// WHY: each pin the line takes out must come back in its place, at
+// another ref: a NUL, which no line of a diff GitHub gives holds, marks it.
+func samePluginPin(was, is string) bool {
+	return strings.Contains(unpinned(was), "\x00") && unpinned(was) == unpinned(is)
+}
+
+func unpinned(line string) string {
+	return builtWith.ReplaceAllLiteralString(pluginRef.ReplaceAllLiteralString(line, "\x00ref"), "\x00release")
+}
+
 // WHY: in a diff, the lines a change takes out come before those it puts
 // in their place. A pin's update takes out a pin and puts back the same
-// action at another ref, right after: any other line is more than that.
+// one at another ref, right after: any other line is more than that.
 type diff struct {
-	out []string
+	out  []string
+	same func(was, is string) bool
 }
 
 func (d *diff) read(line string) bool {
@@ -205,7 +234,7 @@ func (d *diff) putBack(line string) bool {
 	if len(d.out) == 0 {
 		return false
 	}
-	was, is := pin.FindStringSubmatch(d.out[0]), pin.FindStringSubmatch(line)
+	was := d.out[0]
 	d.out = d.out[1:]
-	return was != nil && is != nil && was[1] == is[1] && was[2] == is[2]
+	return d.same(was, line)
 }

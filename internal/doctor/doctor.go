@@ -1,6 +1,6 @@
 // Package doctor says what stands between a repository and Rumblestrip
-// working on it, changing nothing: each piece init sets, and the image
-// the repository's pin runs.
+// working on it, changing nothing: each piece init sets, the image the
+// repository's pin runs, and the plugin at that pin.
 package doctor
 
 import (
@@ -38,7 +38,7 @@ func Run(ctx context.Context, r Repository) []Line {
 		app(r), updates(ctx, r),
 		have.check(appSecrets{"the App's secrets", "RUMBLESTRIP_APP", "Rumblestrip can't merge", "Rumblestrip merges as the App"}),
 		have.check(appSecrets{"the updates App's secrets", "RENOVATE_APP", "Renovate can't run", "Renovate runs as the updates App"}),
-		ruleset(ctx, r), pushProtection(ctx, r), image(ctx, r),
+		ruleset(ctx, r), pushProtection(ctx, r), image(ctx, r), plugin(r),
 	}
 }
 
@@ -126,6 +126,26 @@ func image(ctx context.Context, r Repository) Line {
 		return Line{false, "the pin: rumblestrip.yml pins " + commit[:7] + ", whose image Rumblestrip never published, so every gate fails to start: pin a release"}
 	}
 	return Line{true, "the pin: rumblestrip.yml pins " + commit[:7] + ", and its image is published"}
+}
+
+// WHY: the plugin's hooks, rules and skills are Rumblestrip's at the
+// commit the settings name: another than the workflows' tells the agent of
+// checks its version lacks, or misses some it has.
+func plugin(r Repository) Line {
+	settings, err := files.ReadIn(r.Dir, initrepo.SettingsFile)
+	if err != nil {
+		return Line{false, "the plugin: no " + initrepo.SettingsFile + ", so Claude Code doesn't turn Rumblestrip's plugin on: run rumblestrip init"}
+	}
+	data, err := files.ReadIn(r.Dir, ".github/workflows/rumblestrip.yml")
+	v, pinErr := initrepo.Pin(data)
+	if err != nil || pinErr != nil {
+		// WHY: without rumblestrip.yml, or a pin in it, the pin's line says so.
+		return Line{true, "the plugin: " + initrepo.SettingsFile + " turns it on"}
+	}
+	if why := initrepo.PluginWhy(settings, v); why != "" {
+		return Line{false, "the plugin: " + initrepo.SettingsFile + ": " + why}
+	}
+	return Line{true, "the plugin: " + initrepo.SettingsFile + " turns it on at " + v.Tag + ", the workflows' pin"}
 }
 
 func (r Repository) get(ctx context.Context, path string, out any) error {

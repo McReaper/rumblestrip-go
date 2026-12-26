@@ -96,9 +96,9 @@ jobs:
         # else: no agent wrote it, so the gates that judge an agent's work,
         # and the review sheet, stay out of it. Rumblestrip decides, in its
         # image, only on a bot's pull request: every commit must be the
-        # bot's, and every change a go.mod, a go.sum or a pin's ref, at the
-        # commit this run judges. A commit pushed onto the bot's branch runs
-        # every gate.
+        # bot's, and every change a go.mod, a go.sum or a pin's ref, in a
+        # workflow or the Claude Code settings, at the commit this run
+        # judges. A commit pushed onto the bot's branch runs every gate.
         id: update
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}

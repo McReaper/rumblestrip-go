@@ -2,10 +2,11 @@
 // the repository keeps: the CI that calls the merge check, the code owners
 // of the harness, the Renovate that moves Rumblestrip's pin and the
 // dependencies, and the Claude Code settings that turn Rumblestrip's plugin
-// on. Everything else (the checks, the rules, the skills, the hooks) stays
-// in Rumblestrip, at the version the CI pins. As the owner, it also applies
-// the GitHub settings that make the merge check the arbiter, gives the
-// repository its Apps' secrets, and creates the agent's GitHub App.
+// on, at the CI's pin. Everything else (the checks, the rules, the skills,
+// the hooks) stays in Rumblestrip, at the version the CI pins. As the
+// owner, it also applies the GitHub settings that make the merge check the
+// arbiter, gives the repository its Apps' secrets, and creates the agent's
+// GitHub App.
 package initrepo
 
 import (
@@ -65,7 +66,7 @@ func Files(o Options) ([]File, error) {
 	out, err := renderAll(o, append(workflowFiles(),
 		file{".github/CODEOWNERS", "CODEOWNERS"},
 		file{"renovate.json", "renovate.json"},
-		file{".claude/settings.json", "settings.json"},
+		file{SettingsFile, "settings.json"},
 	))
 	if err != nil || o.ClientID == "" {
 		return out, err
@@ -152,10 +153,10 @@ func render(name string, data any) ([]byte, error) {
 }
 
 // Report says what Write did with each file: written, already there as the
-// rumblestrip writes it, there with an older pin alone, which it moves to
-// its own, or there with other content, which it keeps; the callers it
-// leaves as they are, or doesn't write, and why; and the files it removed,
-// which Rumblestrip no longer has a repository keep.
+// rumblestrip writes it, there with an older pin, which it moves to its
+// own, or there with other content, which it keeps; the callers and the
+// settings it leaves as they are, or doesn't write, and why; and the files
+// it removed, which Rumblestrip no longer has a repository keep.
 type Report struct {
 	Written, Same, Repinned, Kept, Removed []string
 	Held                                   []string
@@ -168,17 +169,20 @@ type Report struct {
 // WHY: a file the repository already has may hold the owner's own changes
 // (a second code owner): rumblestrip init lists it rather than overwriting it, and
 // the owner decides. Callers that differ by an older pin alone hold none,
-// and one on another pin than the others fails the files gate: init moves
-// them all, missing ones written, or none, missing ones not written, and
-// never back to an older Rumblestrip. Dependabot's file goes: Renovate
-// replaces it, and both would propose every update twice.
+// and one on another pin than the others fails the files gate, as do
+// settings that pin the plugin elsewhere: init moves them all, the pin
+// alone in the settings, missing ones written, or none, missing ones not
+// written, and never back to an older Rumblestrip. Dependabot's file goes:
+// Renovate replaces it, and both would propose every update twice.
 func Write(dir string, fs []File) (r Report, err error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return Report{}, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
-	r.HeldBy = callersHeld(root, fs)
+	if r.HeldBy = callersHeld(root, fs); r.HeldBy == "" {
+		r.HeldBy = settingsHeld(root, fs)
+	}
 	for _, f := range fs {
 		if err := r.write(root, f); err != nil {
 			return r, err
@@ -214,11 +218,13 @@ func (r *Report) write(root *os.Root, f File) error {
 	case there && bytes.Equal(old, f.Content):
 		r.Same = append(r.Same, f.Path)
 		return nil
-	case r.HeldBy != "" && isCaller(f.Path):
+	case r.HeldBy != "" && (isCaller(f.Path) || f.Path == SettingsFile):
 		r.Held = append(r.Held, f.Path)
 		return nil
 	case there && isCaller(f.Path):
 		r.Repinned = append(r.Repinned, f.Path)
+	case there && f.Path == SettingsFile:
+		return r.repin(root, f, old)
 	case there:
 		r.Kept = append(r.Kept, f.Path)
 		return nil
@@ -246,14 +252,23 @@ var (
 	botLogin       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\[bot\]$`)
 )
 
+var errNoPin = errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
+
+// Pin returns the Rumblestrip version rumblestripYML, a repository's
+// rumblestrip.yml, pins.
+func Pin(rumblestripYML []byte) (Version, error) {
+	m := pin.FindSubmatch(rumblestripYML)
+	if m == nil {
+		return Version{}, errNoPin
+	}
+	return Version{Tag: string(m[2]), Commit: string(m[1])}, nil
+}
+
 // Pinned returns the Rumblestrip commit rumblestripYML, a repository's
 // rumblestrip.yml, pins.
 func Pinned(rumblestripYML []byte) (string, error) {
-	m := pin.FindSubmatch(rumblestripYML)
-	if m == nil {
-		return "", errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
-	}
-	return string(m[1]), nil
+	v, err := Pin(rumblestripYML)
+	return v.Commit, err
 }
 
 // Required returns the name of the ruleset init applies to the default
@@ -305,9 +320,9 @@ func RequiredChecks(ruleset []byte) ([]string, error) {
 // WHY: a Rumblestrip version may need other workflows, a trigger or a permission
 // more; the repository's, pinned to that version, can't say so itself.
 func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
-	m := pin.FindSubmatch(rumblestripYML)
-	if m == nil {
-		return nil, errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
+	v, err := Pin(rumblestripYML)
+	if err != nil {
+		return nil, err
 	}
 	owner := ownerLine.FindSubmatch(rumblestripYML)
 	if owner == nil {
@@ -317,7 +332,7 @@ func WorkflowsFor(rumblestripYML []byte) ([]File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: delete it and run rumblestrip init, which writes it", err)
 	}
-	return renderAll(Options{Version: Version{Tag: string(m[2]), Commit: string(m[1])}, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
+	return renderAll(Options{Version: v, Owner: string(owner[1]), UpdatesBot: bot}, workflowFiles())
 }
 
 // UpdatesBot returns the login of the bot rumblestripYML, a repository's
