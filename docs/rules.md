@@ -54,8 +54,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The agent is a GitHub App with access to contents and pull requests, never workflows or administration. `rumblestrip init` creates it; the agent's `gh` and `git` act as it on its repository alone.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
-  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App.
-  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
+  - `rumblestrip init` applies it from `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
+  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
 - **What's the owner's waits for them, and the rest merges by itself.**
@@ -345,7 +345,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Any file | gitleaks (`TestCheckFailsOnAWorkflowAScriptAndASecret`) |
 | Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
 | Rumblestrip's config in an app | never read; CODEOWNERS on the harness |
-| Dockerfiles, IaC | hadolint and Checkov, once an app has them |
+| Dockerfiles, IaC | out of target (S9) |
 
 ## Go's traps
 
