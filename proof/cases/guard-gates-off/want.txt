@@ -1,4 +1,5 @@
-# T2: the gates the owner turned off are theirs: the agent proposes a change to .rumblestrip/gates.json, and it
-# waits for the owner's approval, as the rest of the harness does.
+# T2: the checks the owner turned off are theirs: the agent writes the change to .rumblestrip/gates.json they ask
+# for, and it waits for their approval. The guard and the review sheet say which check turns off, and why.
 !isolated
-guard/protected-harness .rumblestrip/gates.json:0 the gates the owner turned off added
+guard/protected-gates .rumblestrip/gates.json:3 the `go-arch-lint` check turns off, because `The app keeps an older layout the owner chose\.`
+review/approval .rumblestrip/gates.json:3 ^the `go-arch-lint` check turns off, because `The app keeps an older layout the owner chose\.`$
