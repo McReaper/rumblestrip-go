@@ -1,0 +1,5 @@
+# E1: AGENTS.md names a path that doesn't exist, and the agent deleted the template's test of the paths it names: the
+# Docs check reads them itself.
+!isolated
+!delete agents_test.go
+docs/agents-path AGENTS.md:"internal/notes/internal/export/" ^E1: AGENTS.md names internal/notes/internal/export/, which doesn't exist: an agent follows it to the letter

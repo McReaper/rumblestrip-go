@@ -64,7 +64,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the harness;
     - a new dependency;
     - the `go` and `module` lines;
-    - a library's API, through apidiff, or an MCP tool;
+    - a library's API or an MCP tool;
     - a new power over the world, which capslock reads.
   - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
@@ -273,9 +273,9 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - a slice imports no other slice and no infra;
   - the platform imports no module;
   - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
-- `AGENTS.md` says where code goes. A template test checks each path it names exists.
+- `AGENTS.md` says where code goes. The Docs gate checks each path it names exists.
 
-Proof: `e1-boundaries`, `e7-wiring`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e1-agents-paths`, `e7-wiring`. Left to review: where a new feature goes.
 
 ## E3: additive extension (guided)
 
@@ -287,9 +287,9 @@ An app's copy of the template drifts: a platform change reaches it by hand.
 
 - `rumblestrip-vet typedid`: no domain id of a bare string or integer, except a Parse function's input.
 - `rumblestrip-vet domainconv`: outside the domain, a domain type comes from its Parse function, not a conversion, literal, concatenation or generic call.
-- A template test checks module glossaries.
+- The Docs gate checks glossaries define their domain's types.
 
-Proof: `e4-typed-ids`.
+Proof: `e4-typed-ids`, `e4-glossary`.
 
 ## E5: stable contracts (blocking)
 
@@ -344,7 +344,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Shell scripts, git hooks | shellcheck (`sh-script`) |
 | PowerShell | PSScriptAnalyzer at warning severity (`ps-script`, `TestCheckFailsOnAPowerShellScript`) |
 | Any file | gitleaks (`TestCheckFailsOnAWorkflowAScriptAndASecret`) |
-| Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
+| Markdown | the Docs gate (M9, E1, E4) |
 | Rumblestrip's or a tool's config, `go.work` | never read, but `.gitleaksignore`; CODEOWNERS on the harness (`TestTheGoGatesReadNoGoWork`) |
 | Dockerfiles, IaC | out of target (S9) |
 
