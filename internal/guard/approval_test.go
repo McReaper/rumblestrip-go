@@ -64,9 +64,17 @@ func (r repo) tree() guard.Tree {
 	return t
 }
 
+// WHY: the workflow names each approved commit's tree by the commit's id.
+func (r repo) approved() map[string]guard.Tree {
+	r.t.Helper()
+	return map[string]guard.Tree{r.git("rev-parse", "HEAD"): r.tree()}
+}
+
 func (r repo) covered(fs []guard.Finding, a guard.Approval) []string {
 	r.t.Helper()
-	a.Dir = r.dir
+	if a.Dir == "" {
+		a.Dir = r.dir
+	}
 	got, err := guard.Covered(r.t.Context(), fs, a)
 	if err != nil {
 		r.t.Fatal(err)
@@ -80,7 +88,7 @@ func TestAnApprovedFileStaysApprovedUntilItsContentChanges(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{"x_test.go": "package x // v1\n"})
 	r.commit(map[string]string{"x_test.go": "package x // v2, the change the owner approves\n"})
-	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
+	approved := guard.Approval{Trees: r.approved()}
 	r.commit(map[string]string{"x.go": "package x // the code goes on\n"})
 	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
 		t.Errorf("the test as approved, the code moved on (-want +got):\n%s", diff)
@@ -95,7 +103,7 @@ func TestAnApprovedDeletionStaysApprovedWhileTheFileStaysDeleted(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{"x_test.go": "package x\n", "x.go": "package x\n"})
 	r.commit(nil, "x_test.go")
-	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
+	approved := guard.Approval{Trees: r.approved()}
 	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
 		t.Errorf("deleted as approved (-want +got):\n%s", diff)
 	}
@@ -105,70 +113,19 @@ func TestAnApprovedDeletionStaysApprovedWhileTheFileStaysDeleted(t *testing.T) {
 	}
 }
 
-// WHY: a power is one finding a package, at its weightiest call, and the
-// call's file need not change for the package to gain another (#166).
-func TestAPowerApprovedForAPackageIsAskedAgainWhenItGainsAnother(t *testing.T) {
+// WHY: the approved trees start at the repository's root, and a finding's
+// path at its module's.
+func TestAModuleInASubdirectoryIsComparedFromTheRepositorysRoot(t *testing.T) {
 	r := newRepo(t)
-	r.commit(map[string]string{"go.mod": "module x\n", "infra/http.go": "package infra // calls net/http\n"})
-	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
-	network := []guard.Finding{{
-		Rule: "protected-capability", File: "infra/http.go", Line: 1,
-		Message: "T2: infra can now reach the network: a new power over the world outside the program, so the owner approves it before merge",
-	}}
-	r.commit(map[string]string{"infra/http_test.go": "package infra // a test\n", "README.md": "notes\n"})
-	if diff := cmp.Diff([]string{"protected-capability"}, r.covered(network, approved)); diff != "" {
-		t.Errorf("only a test and a doc moved (-want +got):\n%s", diff)
+	r.commit(map[string]string{"app/go.mod": "module x\n", "app/x_test.go": "package x // v1\n"})
+	approved := guard.Approval{Dir: filepath.Join(r.dir, "app"), Trees: r.approved()}
+	r.commit(map[string]string{"README.md": "notes\n"})
+	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
+		t.Errorf("the module's test as approved (-want +got):\n%s", diff)
 	}
-	r.commit(map[string]string{"infra/run.go": "package infra // calls os/exec\n"})
-	both := []guard.Finding{{
-		Rule: "protected-capability", File: "infra/http.go", Line: 1,
-		Message: "T2: infra can now reach the network and run other programs: a new power over the world outside the program, so the owner approves it before merge",
-	}}
-	if got := r.covered(both, approved); len(got) != 0 {
-		t.Errorf("approved to reach the network, then running other programs: covered %v, want none", got)
-	}
-}
-
-// WHY: capslock follows the values a package is handed and the libraries
-// it calls into, so another package's code or a library's update can give
-// a package a power while its own files stay as approved.
-func TestAPowerStaysApprovedOnlyWhileTheCodeAndTheLibrariesDo(t *testing.T) {
-	for name, moved := range map[string]map[string]string{
-		"another package's code":    {"main.go": "package main // hands infra a net.Conn\n"},
-		"the libraries it pins":     {"go.sum": "example.com/lib v1.1.0 h1:new=\n"},
-		"the modules it depends on": {"go.mod": "module x\n\nrequire example.com/lib v1.1.0\n"},
-	} {
-		r := newRepo(t)
-		r.commit(map[string]string{"go.mod": "module x\n", "go.sum": "", "infra/http.go": "package infra // calls lib.Get\n"})
-		approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
-		network := []guard.Finding{{Rule: "protected-capability", File: "infra/http.go", Line: 1}}
-		if diff := cmp.Diff([]string{"protected-capability"}, r.covered(network, approved)); diff != "" {
-			t.Errorf("%s: nothing moved (-want +got):\n%s", name, diff)
-		}
-		r.commit(moved)
-		if got := r.covered(network, approved); len(got) != 0 {
-			t.Errorf("%s moved after the approval: covered %v, want none", name, got)
-		}
-	}
-}
-
-// WHY: a library's finding is about its package, a directory: it holds
-// while the package's own files do.
-func TestALibrarysBreakStaysApprovedWhileItsPackageDoes(t *testing.T) {
-	r := newRepo(t)
-	r.commit(map[string]string{"pkg/slug/slug.go": "package slug // Make is gone\n", "pkg/slug/sub/sub.go": "package sub\n"})
-	approved := guard.Approval{Trees: []guard.Tree{r.tree()}}
-	removed := []guard.Finding{{
-		Rule: "protected-api", File: "pkg/slug",
-		Message: "E5: an incompatible change to the library's API, Make: removed: every program that imports it breaks; the owner approves it",
-	}}
-	r.commit(map[string]string{"pkg/slug/slug_test.go": "package slug // a test\n", "pkg/slug/sub/sub.go": "package sub // another package\n"})
-	if diff := cmp.Diff([]string{"protected-api"}, r.covered(removed, approved)); diff != "" {
-		t.Errorf("only a test and another package moved (-want +got):\n%s", diff)
-	}
-	r.commit(map[string]string{"pkg/slug/more.go": "package slug // another break\n"})
-	if got := r.covered(removed, approved); len(got) != 0 {
-		t.Errorf("a file added to the package after the approval: covered %v, want none", got)
+	r.commit(map[string]string{"app/x_test.go": "package x // v2, touched after the approval\n"})
+	if got := r.covered(changedTest, approved); len(got) != 0 {
+		t.Errorf("the module's test touched after the approval: covered %v, want none", got)
 	}
 }
 
@@ -176,7 +133,7 @@ func TestOnlyAnApprovedHeadCoversASizeAndBrokenRulesNever(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{"x.go": "package x\n"})
 	fs := []guard.Finding{{Rule: "size-lines"}, {Rule: "bypass-skip", File: "x.go"}}
-	if got := r.covered(fs, guard.Approval{Trees: []guard.Tree{r.tree()}}); len(got) != 0 {
+	if got := r.covered(fs, guard.Approval{Trees: r.approved()}); len(got) != 0 {
 		t.Errorf("an approved tree covered %v, want none", got)
 	}
 	if diff := cmp.Diff([]string{"size-lines"}, r.covered(fs, guard.Approval{Head: true})); diff != "" {
@@ -184,7 +141,7 @@ func TestOnlyAnApprovedHeadCoversASizeAndBrokenRulesNever(t *testing.T) {
 	}
 }
 
-func TestReadTreesReadsOneTreePerFileAndNoneWithoutADirectory(t *testing.T) {
+func TestReadTreesReadsEachCommitsTreeAndNoneWithoutADirectory(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{"c1": "aaa x_test.go\nbbb dir with space/y.go\n", "c2": "ccc x_test.go\n"} {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
@@ -195,7 +152,7 @@ func TestReadTreesReadsOneTreePerFileAndNoneWithoutADirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []guard.Tree{{"x_test.go": "aaa", "dir with space/y.go": "bbb"}, {"x_test.go": "ccc"}}
+	want := map[string]guard.Tree{"c1": {"x_test.go": "aaa", "dir with space/y.go": "bbb"}, "c2": {"x_test.go": "ccc"}}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("ReadTrees (-want +got):\n%s", diff)
 	}

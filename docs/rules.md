@@ -67,9 +67,9 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a library's API, through apidiff;
     - a new power over the world, which capslock reads;
     - the size.
-  - Approval holds while those files stay as approved: for a new power, all the code and libraries.
+  - Approval holds those files, and the powers and API breaks the approved commit had, through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheApprovedCommitsRun`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec` and `//lint:ignore`;
@@ -112,7 +112,7 @@ Left to review: the rare change to a rule. A pull request runs its own workflows
 Drift (C1): the owner can't read what the agent writes.
 
 - **The owner reads the spec and a short sheet, not the diff.**
-  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change that is the owner's, a new dependency with its license.
+  - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change of the owner's, a new dependency with its license.
   - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
   - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.

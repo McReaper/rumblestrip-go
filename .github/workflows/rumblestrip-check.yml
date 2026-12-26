@@ -276,7 +276,9 @@ jobs:
       - name: Which commits has a code owner approved?
         # Each approved commit's tree goes to rumblestrip review, from the API, so a
         # commit a rebase left behind still counts: a protected file whose
-        # content is the one approved stays approved.
+        # content is the one approved stays approved. The commit is fetched too,
+        # if the checkout lacks it: a power or a library's break is read again
+        # there once the code moves.
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
@@ -293,6 +295,9 @@ jobs:
             if [ "$sha" = "$HEAD" ]; then head=true; fi
             gh api "repos/$REPO/git/trees/$sha?recursive=1" \
               --jq '.tree[] | select(.type == "blob") | "\(.sha) \(.path)"' > "$RUNNER_TEMP/approved-trees/$sha"
+            git cat-file -e "$sha^{commit}" 2> /dev/null ||
+              git -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
+              echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done < "$RUNNER_TEMP/approved-commits"
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status
