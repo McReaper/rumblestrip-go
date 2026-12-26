@@ -14,7 +14,6 @@ var (
 	// WHY: go.mod allows a comment at the end of a line. Without room for
 	// it, "go 1.27.0 // needed" would move the compiler unseen.
 	goLine      = regexp.MustCompile(`^(go|toolchain)\s+([^\s/]+)\s*(?://.*)?$`)
-	moduleLine  = regexp.MustCompile(`^module\s+"?([^\s"]+)"?\s*(?://.*)?$`)
 	requirement = regexp.MustCompile(`^(?:require\s+)?([\w.~/-]+\.[\w.~/-]+)\s+v\S+`)
 	// WHY: past v1, a module's major version is part of its path: /v43, or
 	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
@@ -183,6 +182,8 @@ func isTestFile(p string) bool {
 func goModChanges(f File) []Finding {
 	return append(append(goLineChanges(f), moduleLineChanges(f)...), newDependencies(f)...)
 }
+
+var moduleLine = regexp.MustCompile(`^module\s+"?([^\s"]+)"?\s*(?://.*)?$`)
 
 // WHY: the guard tells Rumblestrip from an app by the module's path, as
 // the base has it: renamed Rumblestrip, an app would count its size in no
