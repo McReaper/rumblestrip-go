@@ -104,6 +104,34 @@ func TestGuardRefusesAFileNoCheckBuilds(t *testing.T) {
 	check(t, wants, guardFindings(t, dir))
 }
 
+// WHY: shellcheck, gitleaks, zizmor and PSScriptAnalyzer each take a
+// comment or an attribute that silences them where it stands, and gitleaks
+// reads every file, whatever its name. Rumblestrip's own guard reads its
+// cases' lines, so the files that carry one are written here, each marker
+// cut in two.
+func TestGuardRefusesEveryToolsSuppressionInAnyFile(t *testing.T) {
+	dir := changeOf(t, trialCase{name: "suppressions", uncommitted: true})
+	commitFile(t, dir, map[string]string{
+		"check.sh":    "#!/bin/sh\n# shell" + "check source=lib.sh disable=SC1091\n. ./lib.sh\n",
+		"ci.yml":      "steps:\n  - run: make # zizmor" + ": ignore[template-injection]\n",
+		"install.ps1": "[Diagnostics.CodeAnalysis.Suppress" + "MessageAttribute('PSAvoidUsingWriteHost', '')]\nparam()\n",
+		"notes.md":    "The demo key <!-- gitleaks" + ":allow -->\n",
+		"internal/notes/internal/add/key_test.go": "package add_test\n\nconst key = \"demo\" // gitleaks" + ":allow\n",
+	})
+	silenced := " T2: a finding is fixed, not silenced"
+	var wants []want
+	for i, l := range []string{
+		"guard/bypass-suppression check.sh:2" + silenced,
+		"guard/bypass-suppression ci.yml:2" + silenced,
+		"guard/bypass-suppression install.ps1:1" + silenced,
+		"guard/bypass-suppression notes.md:1" + silenced,
+		"guard/bypass-suppression internal/notes/internal/add/key_test.go:3" + silenced,
+	} {
+		wants = append(wants, parseWant(t, wantLine{"suppressions", i + 1, l}))
+	}
+	check(t, wants, guardFindings(t, dir))
+}
+
 // WHY: a file built for Linux sits in the base, and the change renames it
 // for Windows without adding a line. Two +build lines both hold, and a Go
 // version tag holds up to the module's go line.

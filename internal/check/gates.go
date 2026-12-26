@@ -42,7 +42,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 
 func vetFor(goos, pattern string) func(context.Context, Options) Result {
 	return func(_ context.Context, o Options) Result {
-		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), "GOOS="+goos)}
+		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace, "GOOS="+goos)}
 		pkgs, err := packages.Load(cfg, pattern)
 		if err != nil {
 			return failed(fmt.Errorf("load packages: %w", err))

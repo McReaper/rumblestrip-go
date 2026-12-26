@@ -18,8 +18,8 @@ type Output struct {
 }
 
 // Cmd is a command to run: where, the variables it adds to the caller's
-// environment, its argv, and what it reads on its standard input, if
-// anything. Attached writes its output to Stdout and Stderr.
+// environment and NoWorkspace, its argv, and what it reads on its standard
+// input, if anything. Attached writes its output to Stdout and Stderr.
 type Cmd struct {
 	Dir    string
 	Env    []string
@@ -28,6 +28,14 @@ type Cmd struct {
 	Stdout io.Writer
 	Stderr io.Writer
 }
+
+// NoWorkspace is the variable every tool runs with, and every Go package
+// loader Rumblestrip calls: it turns any go.work off.
+//
+// WHY: a go.work can replace what the module builds and move its go,
+// toolchain and godebug lines, and go install, as people install the
+// program, reads go.mod alone. Each check judges the module go.mod makes.
+const NoWorkspace = "GOWORK=off"
 
 // Command runs argv in dir with the caller's environment (see Run).
 func Command(ctx context.Context, dir string, argv ...string) (Output, error) {
@@ -40,7 +48,7 @@ func Run(ctx context.Context, c Cmd) (Output, error) {
 	argv := c.Argv
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(cmd.Environ(), c.Env...)
+	cmd.Env = append(append(cmd.Environ(), NoWorkspace), c.Env...)
 	cmd.Stdin = c.Stdin
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -62,7 +70,7 @@ func Run(ctx context.Context, c Cmd) (Output, error) {
 func Attached(ctx context.Context, c Cmd) (int, error) {
 	cmd := exec.CommandContext(ctx, c.Argv[0], c.Argv[1:]...)
 	cmd.Dir = c.Dir
-	cmd.Env = append(cmd.Environ(), c.Env...)
+	cmd.Env = append(append(cmd.Environ(), NoWorkspace), c.Env...)
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = c.Stdin, c.Stdout, c.Stderr
 	err := cmd.Run()
 	if exit, ok := errors.AsType[*exec.ExitError](err); ok {

@@ -26,6 +26,10 @@ type Finding struct {
 // Analyze runs PSScriptAnalyzer on files, paths relative to dir, at
 // warning severity and above. It runs in pwsh, or in Windows PowerShell
 // where pwsh is absent.
+//
+// WHY: given no settings, PSScriptAnalyzer reads a
+// PSScriptAnalyzerSettings.psd1 beside each script, which could exclude a
+// rule: Rumblestrip gives its own.
 func Analyze(ctx context.Context, dir string, files []string) ([]Finding, error) {
 	shell := "pwsh"
 	if _, err := exec.LookPath(shell); err != nil {
@@ -51,7 +55,7 @@ func script(files []string) string {
 	}
 	return "$ErrorActionPreference = 'Stop'; Import-Module PSScriptAnalyzer -RequiredVersion " + Version + "; " +
 		"foreach ($f in @(" + strings.Join(quoted, ",") + ")) { " +
-		"Invoke-ScriptAnalyzer -Path $f -Severity Warning,Error | ForEach-Object { " +
+		"Invoke-ScriptAnalyzer -Path $f -Settings @{ Severity = @('Warning', 'Error') } | ForEach-Object { " +
 		"\"{0}`t{1}`t{2}`t{3}\" -f $f, $_.Line, $_.RuleName, ($_.Message -replace '\\s+', ' ') } }"
 }
 

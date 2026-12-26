@@ -117,13 +117,23 @@ func blocks(f Finding, ci bool, covered []Finding) bool {
 
 var (
 	suppression = regexp.MustCompile(`//\s*nolint\b|#nosec\b|//lint:(file-)?ignore\b`)
-	hidingDir   = regexp.MustCompile(`(^|/)[_.][^/]*/`)
-	generated   = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
+	// WHY: shellcheck, gitleaks, zizmor and PSScriptAnalyzer each take a
+	// comment or an attribute that silences them where it stands, and
+	// gitleaks reads every file, so they are refused in any file. Written
+	// so that this line holds none of them.
+	toolSuppression = regexp.MustCompile(`#\s*shellcheck\s.*\bdisable=|gitleaks[:]allow|#\s*zizmor:\s*ignore\[|Suppress[M]essage`)
+	hidingDir       = regexp.MustCompile(`(^|/)[_.][^/]*/`)
+	generated       = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 )
 
+const silenced = "T2: a finding is fixed, not silenced: remove the suppression and fix what it hid"
+
 func bypasses(f File) []Finding {
-	if f.Status == 'D' || path.Ext(f.Path) != ".go" {
+	if f.Status == 'D' {
 		return nil
+	}
+	if path.Ext(f.Path) != ".go" {
+		return toolSuppressions(f)
 	}
 	var out []Finding
 	if hidingDir.MatchString(f.Path) {
@@ -146,14 +156,24 @@ func lineBypasses(file string, l Line) []Finding {
 	var out []Finding
 	text := strings.TrimSpace(l.Text)
 	add := func(rule, msg string) { out = append(out, Finding{rule, file, l.N, msg}) }
-	if suppression.MatchString(text) {
-		add("bypass-suppression", "T2: a finding is fixed, not silenced: remove the suppression and fix what it hid")
+	if suppression.MatchString(text) || toolSuppression.MatchString(text) {
+		add("bypass-suppression", silenced)
 	}
 	if strings.HasPrefix(text, "//go:linkname") || strings.HasPrefix(text, "//go:debug") || text == `import "C"` {
 		add("bypass-directive", "T2: //go:linkname, //go:debug and cgo reach past the type system and the checks: remove it")
 	}
 	if generated.MatchString(text) && !isGeneratedPath(file) {
 		add("bypass-generated", "T2: the generated-code header turns linters off: only files under gen/ or named *_gen.go may carry it")
+	}
+	return out
+}
+
+func toolSuppressions(f File) []Finding {
+	var out []Finding
+	for _, l := range f.Added {
+		if toolSuppression.MatchString(l.Text) {
+			out = append(out, Finding{"bypass-suppression", f.Path, l.N, silenced})
+		}
 	}
 	return out
 }

@@ -72,7 +72,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
-    - the comments `//nolint`, `#nosec` and `//lint:ignore`;
+    - the comments `//nolint`, `#nosec` and `//lint:ignore`, and shellcheck's, gitleaks', zizmor's and PSScriptAnalyzer's anywhere;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
     - a build tag or file name for no target, another system or an architecture;
     - a `_` or `.` directory;
@@ -80,7 +80,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a `TestMain` or an `init` in a test.
   - forbidigo refuses `t.Skip` and `testing.Short`.
   - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
-  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`.
+  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardHoldsProtectedChangesAtMergeAndBypassesEverywhere`, `TestGuardRefusesEveryToolsSuppressionInAnyFile`.
 - **Nothing reaches past the type system.**
   - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
@@ -344,31 +344,31 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | PowerShell | PSScriptAnalyzer at warning severity (`ps-script`, `TestCheckFailsOnAPowerShellScript`) |
 | Any file | gitleaks (`TestCheckFailsOnAWorkflowAScriptAndASecret`) |
 | Markdown | the paths `AGENTS.md` names, the glossaries, the Docs gate |
-| Rumblestrip's config in an app | never read; CODEOWNERS on the harness |
+| Rumblestrip's or a tool's config, `go.work` | never read, but `.gitleaksignore`; CODEOWNERS on the harness (`TestTheGoGatesReadNoGoWork`) |
 | Dockerfiles, IaC | out of target (S9) |
 
 ## Go's traps
 
-The checks close Go's ways around them:
+The checks close them:
 
-- a build tag, or a file name like `x_darwin.go`, can hide a file;
-- Go never builds `_x`, `.x` or `testdata/` directories;
+- a build tag, or a name like `x_darwin.go`, can hide a file;
+- Go never builds `_x`, `.x` or `testdata/`;
 - a generated-code header turns linters off;
-- a new `TestMain` can skip a package's tests;
-- `go get pkg@latest` can silently raise the `go` line.
+- a `TestMain` can skip a package's tests;
+- `go get pkg@latest` can raise the `go` line.
 
 ## What stays uncovered
 
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.
-- **Code bent to fit a wrong scenario:** the `new-feature` skill says to fix the scenario on the spec branch instead.
+- **Code bent to fit a wrong scenario:** the `new-feature` skill fixes the scenario instead.
 - **A unit test weakened along with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
 
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
-- Every message is written for the agent: the rule, why it exists, and the fix.
+- Every message gives the agent the rule, why it exists, and the fix.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).
