@@ -24,7 +24,8 @@ type Output struct {
 // Cmd is a command to run: where, the variables it adds to the caller's
 // environment, its argv, and what it reads on its standard input, if
 // anything. Attached writes its output to Stdout and Stderr. Timeout is
-// how long it may run, its tool's Deadline when zero.
+// how long it may run: its tool's Deadline when zero, and as long as the
+// caller lets it when NoDeadline.
 type Cmd struct {
 	Dir     string
 	Env     []string
@@ -33,6 +34,25 @@ type Cmd struct {
 	Stdout  io.Writer
 	Stderr  io.Writer
 	Timeout time.Duration
+}
+
+// NoDeadline, as a Cmd's Timeout, lets it run until it ends or the caller
+// stops it.
+//
+// WHY: a command someone runs by hand, its streams theirs, can rightly take
+// longer than any tool's deadline, gh run watch say; they interrupt it
+// themselves.
+const NoDeadline time.Duration = -1
+
+// Limit is how long c may run, and false when it has no deadline.
+func (c Cmd) Limit() (time.Duration, bool) {
+	switch {
+	case c.Timeout == NoDeadline:
+		return 0, false
+	case c.Timeout > 0:
+		return c.Timeout, true
+	}
+	return Deadline(c.Argv), true
 }
 
 // Deadline is how long argv may run before it is stopped, by its tool and
@@ -95,9 +115,9 @@ func Attached(ctx context.Context, c Cmd) (int, error) {
 }
 
 func bounded(ctx context.Context, c Cmd) (context.Context, context.CancelFunc) {
-	d := c.Timeout
-	if d == 0 {
-		d = Deadline(c.Argv)
+	d, ok := c.Limit()
+	if !ok {
+		return context.WithCancel(ctx)
 	}
 	return context.WithTimeoutCause(ctx, d, fmt.Errorf("stopped after %s, its deadline: %w", d, context.DeadlineExceeded))
 }

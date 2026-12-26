@@ -72,3 +72,28 @@ func TestEachToolHasItsDeadline(t *testing.T) {
 		}
 	}
 }
+
+// WHY: a command run as by hand, gh run watch say, may outlast any tool's
+// deadline; NoDeadline leaves it to its caller, who can still stop it.
+func TestNoDeadlineLeavesTheCommandToItsCaller(t *testing.T) {
+	for _, c := range []struct {
+		cmd    run.Cmd
+		want   time.Duration
+		bounds bool
+	}{
+		{run.Cmd{Argv: []string{"gh", "run", "watch"}, Timeout: run.NoDeadline}, 0, false},
+		{run.Cmd{Argv: []string{"gh", "run", "watch"}}, 10 * time.Minute, true},
+		{run.Cmd{Argv: []string{"gh", "run", "watch"}, Timeout: time.Second}, time.Second, true},
+	} {
+		if got, bounds := c.cmd.Limit(); got != c.want || bounds != c.bounds {
+			t.Errorf("Limit(%+v) = %s, %v; want %s, %v", c.cmd, got, bounds, c.want, c.bounds)
+		}
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	start := time.Now()
+	_, err := run.Run(ctx, run.Cmd{Dir: ".", Argv: []string{"sleep", "30"}, Timeout: run.NoDeadline})
+	if !errors.Is(err, context.DeadlineExceeded) || time.Since(start) > 5*time.Second {
+		t.Errorf("Run = %v, after %s; want it stopped when its caller gave up", err, time.Since(start))
+	}
+}
