@@ -109,34 +109,9 @@ func Run(ctx context.Context, name string) error {
 }
 `
 
-// WHY: the gh on the step's PATH answers GitHub's recorded JSON, the
-// reviews and each commit's tree, through jq as gh's --jq does, so the
-// step's filters run as on GitHub. The step's rumblestrip is the one built
-// here, and its git fetches nothing.
-const approvalStepFake = `mkdir -p "$RUNNER_TEMP/bin"
-cat > "$RUNNER_TEMP/bin/gh" <<'GH'
-#!/bin/sh
-echo "gh $*" >> "$LOG"
-filter= path=
-while [ $# -gt 0 ]; do
-  case $1 in
-  --jq) filter=$2; shift ;;
-  --method) shift ;;
-  api) ;;
-  *) path=$1 ;;
-  esac
-  shift
-done
-case $path in
-*/pulls/7/reviews*) file=$REVIEWS ;;
-*/git/trees/*) sha=${path##*/git/trees/}; file=$TESTDATA/tree-${sha%%[?]*}.json ;;
-esac
-if [ ! -f "${file:-}" ]; then echo "gh: Not Found (HTTP 404)" >&2; exit 1; fi
-if [ -n "$filter" ]; then jq -r "$filter" "$file"; else cat "$file"; fi
-GH
-chmod +x "$RUNNER_TEMP/bin/gh"
-PATH="$RUNNER_TEMP/bin:$PATH"
-rumblestrip() { "$RUMBLESTRIP" "$@"; }
+// WHY: the step's rumblestrip is the one built here, and its git fetches
+// nothing.
+const approvalStepFake = `rumblestrip() { "$RUMBLESTRIP" "$@"; }
 git() { echo "git $*" >> "$LOG"; return 1; }
 `
 
@@ -195,23 +170,28 @@ func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
 }
 
 // WHY: the step runs as the review sheet's job runs it, on the sandbox's
-// head, for its owner, with only what its env reads from the event. It
-// returns the step's output, the directory of the trees it wrote, and what
-// it printed and ran.
+// head, for its owner, with only what its env reads from the event. GitHub
+// answers with the reviews and the trees recorded on the sandbox, and with
+// a 404 for a tree it lost. It returns the step's output, the directory of
+// the trees it wrote, and what it printed and ran.
 func approvalStep(t *testing.T, reviews string) (string, string, string) {
 	t.Helper()
-	testdata, err := filepath.Abs(filepath.Join("testdata", "approval"))
-	if err != nil {
-		t.Fatal(err)
+	recorded := func(name string) []string {
+		return []string{readFile(t, filepath.Join("testdata", "approval", name+".json"))}
 	}
-	step := workflowStep{checkWorkflow, "Which commits has the owner approved?"}
-	env := step.env(t, map[string]string{
+	gh := fakeGitHub(t,
+		route{"GET repos/o/r/pulls/7/reviews?*", recorded("reviews-" + reviews)},
+		route{"GET repos/o/r/git/trees/" + sandboxHead + "?recursive=1", recorded("tree-" + sandboxHead)},
+		route{"GET repos/o/r/git/trees/" + sandboxOlder + "?recursive=1", recorded("tree-" + sandboxOlder)},
+		route{"GET repos/o/r/git/trees/*", []string{httpError(404, "Not Found")}},
+	)
+	step := stepRun(t, checkWorkflow, "Which commits has the owner approved?")
+	env := step.from(t, map[string]string{
 		"github.token": "x", "github.repository": "o/r", "github.event.pull_request.number": "7",
 		"github.event.pull_request.head.sha": sandboxHead, "inputs.owner": "mcreaper",
 	})
 	tmp, out := t.TempDir(), filepath.Join(t.TempDir(), "output")
-	stdout, code, log := runStep(t, approvalStepFake+stepRun(t, step.path, step.name), append(env, "RUMBLESTRIP="+built(t, "rumblestrip"),
-		"TESTDATA="+testdata, "REVIEWS="+filepath.Join(testdata, "reviews-"+reviews+".json"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
+	stdout, code, log := runStep(t, step.with(approvalStepFake, gh), append(env, "RUMBLESTRIP="+built(t, "rumblestrip"), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
 	if code != 0 {
 		t.Fatalf("%s: the step exits %d\n%s\n%s", reviews, code, stdout, log)
 	}
