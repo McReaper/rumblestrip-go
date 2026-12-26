@@ -368,7 +368,7 @@ The checks close them:
 ## Principles
 
 - A rule that matters fails CI. Docs only say why.
-- Every message is written for the agent: the rule, why it exists, and the fix.
+- Every message tells the agent the rule, why it exists, and the fix.
 - Thresholds are absolute, on every change.
 - Any defect that gets past the gates adds a rule.
 - An existing tool comes before Rumblestrip's own code (ADR 5).
