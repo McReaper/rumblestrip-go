@@ -31,7 +31,7 @@ func docsCommand(out io.Writer) *cobra.Command {
 		r.docs = args
 		return markReread(cmd.Context(), out, r)
 	})
-	reread.Flags().StringVar(&r.base, "base", "origin/main", "the branch the change goes into")
+	reread.Flags().StringVar(&r.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	cmd.AddCommand(reread)
 	return cmd
 }
@@ -90,16 +90,13 @@ func writeDocsJSON(out io.Writer, findings []staledocs.Finding) error {
 
 // WHY: a doc is named as git lists it, from the repository's root, so
 // ./README.md and docs\guide.md name the same lines as README.md and
-// docs/guide.md. It is reread against the commit where the change leaves
-// its base: a pull request is squashed, so its own commits leave the
-// history once it merges, and the base's stay. Its own code then counts as
-// changed since the reread: a doc comes due a little early, never late.
+// docs/guide.md.
 func markReread(ctx context.Context, out io.Writer, o rereadOptions) error {
 	watched, err := staledocs.Watched(ctx, ".")
 	if err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}
-	commit, err := staledocs.Base(ctx, ".", o.base)
+	commit, err := staledocs.Against(ctx, ".", o.base)
 	if err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}

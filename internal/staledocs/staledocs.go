@@ -4,9 +4,9 @@
 // oldest first.
 //
 // The rereads live in File, one JSON object per line. A doc's line says
-// when it was last reread, and against which commit: the share of changed
-// code is counted from there. No line, and the doc was never reread. A line
-// can also leave a doc, or a directory, out.
+// when it was last reread, and against which commit, so that a second
+// reread on the same day changes it too. No line, and the doc was never
+// reread. A line can also leave a doc, or a directory, out.
 package staledocs
 
 import (

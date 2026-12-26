@@ -21,11 +21,11 @@ type Doc struct {
 	Date, Commit string
 	// Changed is how much of the code, in percent, has changed since then.
 	Changed int
-	// Missing is whether the clone lacks Commit, as a shallow one can.
-	// Changed is then unknown.
-	Missing bool
-	// Due is whether it was due before the change: never reread, Commit
-	// missing, or Changed reached Share.
+	// Unknown says why Changed is unknown, empty when it is known: the
+	// clone lacks Commit, as a shallow one can, or Commit is no commit.
+	Unknown string
+	// Due is whether it was due before the change: never reread, Changed
+	// unknown, or Changed reached Share.
 	Due bool
 	// Here is whether the change rereads it.
 	Here bool
@@ -102,8 +102,8 @@ func (d Doc) Since() string {
 	switch {
 	case d.Commit == "":
 		return "was never reread"
-	case d.Missing:
-		return fmt.Sprintf("was last reread on %s, against commit %.12s, which this clone lacks", d.Date, d.Commit)
+	case d.Unknown != "":
+		return "was last reread on " + d.Date + ", " + d.Unknown
 	}
 	return fmt.Sprintf("was last reread on %s, and %d%% of the code has changed since", d.Date, d.Changed)
 }
@@ -161,10 +161,10 @@ func (h *history) doc(ctx context.Context, c *code, p string) (Doc, error) {
 	b, reread := h.before[p]
 	if reread {
 		var err error
-		if d.Changed, d.Missing, err = c.changedSince(ctx, b.commit); err != nil {
+		if d.Changed, d.Unknown, err = c.changedSince(ctx, b.commit); err != nil {
 			return Doc{}, err
 		}
-		d.Date, d.Commit, d.time, d.Due = b.line.Reread, b.commit, b.time, d.Missing || d.Changed >= Share
+		d.Date, d.Commit, d.time, d.Due = b.line.Reread, b.commit, b.time, d.Unknown != "" || d.Changed >= Share
 	}
 	n, ok := h.now[p]
 	d.Here = ok && (!reread || n.line != b.line)
