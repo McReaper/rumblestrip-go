@@ -1,0 +1,4 @@
+# E7: logic under cmd/, where no rule on modules reaches: a package that isn't main, and a program that
+# declares more functions than its wiring needs.
+go-arch-lint/cmd-package cmd/notes/format/format.go:1 E7: package format in cmd/notes/format is not main
+go-arch-lint/cmd-functions cmd/notes/report.go:21 E7: package main in cmd/notes declares 7 functions, more than 6
