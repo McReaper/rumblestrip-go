@@ -1,0 +1,158 @@
+package check
+
+import (
+	"context"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/run"
+	"golang.org/x/tools/go/analysis/checker"
+	"golang.org/x/tools/go/packages"
+)
+
+// WHY: the analyzers find nothing in code they never read, which is no
+// pass: a package that doesn't load, an analysis that couldn't run, and a
+// load that found no package where the module holds Go all fail the gate.
+func vetFor(goos, pattern string) func(context.Context, Options) Result {
+	return func(_ context.Context, o Options) Result {
+		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace, "GOOS="+goos)}
+		pkgs, err := packages.Load(cfg, pattern)
+		if err != nil {
+			return failed(fmt.Errorf("load packages: %w", err))
+		}
+		if len(pkgs) == 0 {
+			return noPackage(o.Dir, goos, pattern)
+		}
+		graph, err := checker.Analyze(all.Analyzers(), pkgs, nil)
+		if err != nil {
+			return failed(fmt.Errorf("analyze: %w", err))
+		}
+		lines := loadErrors(o.Dir, pkgs)
+		for act := range graph.All() {
+			lines = append(lines, diagnostics(o.Dir, act)...)
+		}
+		return found(lines)
+	}
+}
+
+func diagnostics(dir string, act *checker.Action) []string {
+	if !act.IsRoot {
+		return nil
+	}
+	if act.Err != nil {
+		return []string{actionError(dir, act)}
+	}
+	var lines []string
+	for _, d := range act.Diagnostics {
+		p := act.Package.Fset.Position(d.Pos)
+		lines = append(lines, position(dir, at{p.Filename, p.Line}, act.Analyzer.Name+": "+d.Message))
+	}
+	return lines
+}
+
+// WHY: every analyzer skips a package that doesn't compile alike, so that
+// error is the package's, said once; on one that compiles, the error is
+// the analyzer's own.
+func actionError(dir string, act *checker.Action) string {
+	why := act.Err.Error()
+	if !act.Package.IllTyped {
+		why = act.Analyzer.Name + ": " + why
+	}
+	return inPackage(dir, act.Package, "analysis: "+act.Package.PkgPath+": "+oneLine(why))
+}
+
+// WHY: a package-wide finding sits on the first line of the package's first
+// file in the module. Go's generated test main has none: its finding has no
+// line.
+func inPackage(dir string, pkg *packages.Package, msg string) string {
+	for _, f := range pkg.GoFiles {
+		if _, inside := files.Rel(dir, f); inside {
+			return position(dir, at{f, 1}, msg)
+		}
+	}
+	return msg
+}
+
+// WHY: Go lists each package's own errors, and a dependency's errors
+// leave its importers ill-typed: every package reached is read.
+func loadErrors(dir string, pkgs []*packages.Package) []string {
+	var lines []string
+	packages.Visit(pkgs, nil, func(p *packages.Package) {
+		for _, e := range p.Errors {
+			lines = append(lines, loadError(dir, p, e))
+		}
+	})
+	return lines
+}
+
+func loadError(dir string, p *packages.Package, e packages.Error) string {
+	msg := "load: " + p.PkgPath + " does not load: " + oneLine(e.Msg)
+	if where, ok := inModule(dir, e.Pos); ok {
+		return position(dir, where, msg)
+	}
+	if e.Pos != "" && e.Pos != "-" {
+		msg += " (" + e.Pos + ")"
+	}
+	return msg
+}
+
+// WHY: go list's advice spans lines, and a finding is one.
+func oneLine(s string) string {
+	return strings.Join(strings.Fields(s), " ")
+}
+
+var errorAt = regexp.MustCompile(`^(.+?):(\d+)(?::\d+)?$`)
+
+// WHY: go list names a file from the directory it ran in, the type checker
+// by its full path; a place outside the module is no line of the change.
+func inModule(dir, pos string) (at, bool) {
+	m := errorAt.FindStringSubmatch(pos)
+	if m == nil {
+		return at{}, false
+	}
+	line, err := strconv.Atoi(m[2])
+	file := m[1]
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	_, inside := files.Rel(dir, file)
+	return at{file, line}, err == nil && inside
+}
+
+// WHY: Go builds none of a module's files for a system their build
+// constraints exclude, nor any once it reads another module: the gate
+// then fails on the first Go file it left out.
+func noPackage(dir, goos, pattern string) Result {
+	file, err := firstGoFile(dir)
+	if err != nil {
+		return failed(fmt.Errorf("look for Go files: %w", err))
+	}
+	if file == "" {
+		return Result{}
+	}
+	return found([]string{position(dir, at{file, 1}, "load: "+pattern+" loaded no package for "+goos+", though the module holds Go files")})
+}
+
+func firstGoFile(dir string) (string, error) {
+	var first string
+	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir():
+			return skipIgnored(file != dir, d.Name())
+		case filepath.Ext(file) == ".go" && !ignored(d.Name()):
+			first = file
+			return fs.SkipAll
+		}
+		return nil
+	})
+	return first, err
+}
