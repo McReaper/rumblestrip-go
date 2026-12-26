@@ -164,6 +164,7 @@ func TestAnEditIsJudgedWhereItWritesNotWhereItsPathPoints(t *testing.T) {
 		{dir, ".gıthub/x", true},
 		{sub, "../notes.go", false},
 		{dir, "new/../notes.go", false},
+		{dir, "./.rumblestrip/gates.json", false},
 		{sub, "../.rumblestrip/gates.json", false},
 		{dir, "new/../.rumblestrip/gates.json", false},
 		{sub, filepath.Join(sub, ".github", "x"), false},
