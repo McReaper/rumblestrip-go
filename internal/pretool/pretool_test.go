@@ -85,11 +85,17 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"export GIT_CONFIG_GLOBAL=/tmp/cfg",
 		"gh pr -R o/r merge 12",
 		"gh stack merge",
+		"gh api -X PUT repos/o/r/pulls/12/merge",
+		"gh api --method PUT /repos/{owner}/{repo}/pulls/12/merge",
+		"gh api repos/o/r/merges -f base=main -f head=feat/x",
+		"gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+		"gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true",
 		"gh alias set m 'pr merge'",
 		"gh repo sync --force",
 		"gh repo sync o/r -b main --force",
 		"hub push -f",
 		"hub -C . push origin main",
+		"hub api -X PUT repos/o/r/pulls/12/merge",
 		"git merge --no-verify feat/x",
 		"git merge --no-veri feat/x",
 		"git pull --no-verify",
@@ -117,6 +123,7 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"git push -u origin \"$(git branch --show-current)\"",
 		"git commit \"$F\" -m wip",
 		"git merge \"$opt\" feat/x",
+		"gh api \"repos/o/r/pulls/$N/merge\" -X PUT",
 		"gh \"$cmd\" merge 12",
 		"echo -f | xargs git push",
 		"git push origin {main,feat/x}",
@@ -127,7 +134,13 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"eval \"$(ssh-agent -s)\"",
 		"git push origin -- \"$BRANCH\"",
 		"git push origin heads/main",
+		"gh api \"repos/o/r/pulls/$PR/comments\" -f body=x",
+		"gh api -X\"$M\" repos/o/r/pulls",
 		"gh api repos/o/r/rulesets",
+		"gh api graphql -F query=@merge.graphql",
+		"gh api graphql --input query.json",
+		"gh api graphql -f query='mutation { createCommitOnBranch(input: {}) { commit { oid } } }'",
+		"gh api -X PUT repos/o/r/contents/README.md -f message=x -f content=eA== -f branch=main",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -190,6 +203,7 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"git push -u origin HEAD",
 		"gh pr create --title 'feat: export' --body \"$(cat <<'EOF'\n## Summary\nNo gh pr merge.\nEOF\n)\"",
 		"gh api repos/o/r/issues/3/comments -f body='we should not automerge this'",
+		"gh api repos/o/r/issues/3/comments -f body='see pulls/3/merge, git/refs and rulesets'",
 		"gh api repos/o/r/issues/3/comments -f body=\"$(cat body.md)\"",
 		"gh api graphql -f query='query { repository(owner: \"o\", name: \"r\") { pullRequest(number: 3) { autoMergeRequest { enabledAt } } } }'",
 		"gh api repos/o/r/commits/$(git rev-parse HEAD)/check-runs --jq '.check_runs[].conclusion'",
@@ -236,14 +250,16 @@ func TestAPushToTheDefaultBranchIsRefusedWhateverItsName(t *testing.T) {
 // WHY: the agent is told what to do instead, and each gesture its own way.
 func TestARefusalSaysWhatToDoInstead(t *testing.T) {
 	for line, want := range map[string]string{
-		"alias p='git push -f'; p":                  "an alias hides",
-		"$g push -f":                                "built at run time",
-		"git push origin \"$BRANCH\"":               "built at run time",
-		"find . -exec git push -f \\;":              "a force push rewrites",
-		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":       "another config file",
-		"git -c remote.origin.push=+HEAD:main push": "push refspec",
-		"git merge --no-verify feat/x":              "a merge runs its hooks",
-		"gh repo sync --force":                      "a forced sync",
+		"alias p='git push -f'; p":                   "an alias hides",
+		"$g push -f":                                 "built at run time",
+		"git push origin \"$BRANCH\"":                "built at run time",
+		"find . -exec git push -f \\;":               "a force push rewrites",
+		"gh api -X PUT repos/o/r/pulls/12/merge":     "never merge it",
+		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":        "another config file",
+		"git -c remote.origin.push=+HEAD:main push":  "push refspec",
+		"git merge --no-verify feat/x":               "a merge runs its hooks",
+		"gh repo sync --force":                       "a forced sync",
+		"gh api -X PATCH repos/o/r/git/refs/heads/x": "push with git",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); !strings.Contains(string(r), want) {
 			t.Errorf("%q: refused %q, want %q", line, r, want)
