@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"golang.org/x/mod/semver"
 )
 
@@ -48,9 +49,6 @@ func pinHeld(p string, old, next []byte) string {
 }
 
 func pinTag(content []byte) string {
-	m := anyPin.FindSubmatch(content)
-	if m == nil {
-		return ""
-	}
-	return string(m[1])
+	v, _ := pin.First(content, "")
+	return v.Tag
 }

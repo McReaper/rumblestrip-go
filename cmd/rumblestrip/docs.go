@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 	"github.com/spf13/cobra"
 )
@@ -24,7 +25,7 @@ func docsCommand(out io.Writer) *cobra.Command {
 	cmd := leaf("docs", "List the docs this change must reread: never reread, or since a quarter of the code changed, two at most", func(cmd *cobra.Command) error {
 		return runDocs(cmd.Context(), out, o)
 	})
-	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
+	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	var r rereadOptions
 	reread := leafOn("reread <doc>...", "Record docs as reread today, once each says what the code does", func(cmd *cobra.Command, args []string) error {
@@ -42,7 +43,7 @@ type rereadOptions struct {
 }
 
 func runDocs(ctx context.Context, out io.Writer, o docsOptions) error {
-	findings, err := staledocs.Check(ctx, ".", o.base)
+	findings, err := staledocs.Check(ctx, ".", git.Base(ctx, ".", o.base))
 	if err != nil {
 		return fmt.Errorf("docs: %w", err)
 	}

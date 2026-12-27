@@ -13,6 +13,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/pretool"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
@@ -108,7 +109,7 @@ func sessionStartHook(cmd *cobra.Command, _ []string) error {
 // nothing has changed yet, so the docs come as what a change to the code
 // will owe.
 func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
-	r, err := staledocs.Status(ctx, dir, "origin/main")
+	r, err := staledocs.Status(ctx, dir, git.Base(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}
@@ -176,6 +177,7 @@ func beforePush(cmd *cobra.Command, dir string) error {
 	if root, err := moduleRoot(dir); err == nil {
 		o.Dir = root
 	}
+	o.Base = git.Base(cmd.Context(), o.Dir, "")
 	results, err := check.Run(cmd.Context(), o)
 	if err != nil {
 		if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: the check before the push couldn't run: "+err.Error()); werr != nil {
@@ -226,7 +228,7 @@ func moduleRoot(dir string) (string, error) {
 }
 
 func bypassLines(ctx context.Context, dir string) []string {
-	d, err := guard.Read(ctx, dir, "origin/main")
+	d, err := guard.Read(ctx, dir, git.Base(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}
@@ -241,7 +243,7 @@ func bypassLines(ctx context.Context, dir string) []string {
 
 // WHY: what the merge check refuses outright, stopped before it enters the
 // history: a bypass in the change, a secret, a key or an env file staged.
-// A repository with no origin/main yet has no change to read: the bypasses
+// A repository with no default branch yet has no change to read: the bypasses
 // wait for the merge check. So does the size, which a branch measures with
 // the branches below it in its stack.
 func beforeCommit(ctx context.Context, dir string) string {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/doctor"
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/registry"
 	"github.com/spf13/cobra"
@@ -32,7 +33,7 @@ func runDoctor(ctx context.Context, out io.Writer) error {
 	}
 	ghcr := registry.GHCR()
 	lines := doctor.Run(ctx, doctor.Repository{Name: repo, Dir: top, API: initrepo.GH{}, Published: func(ctx context.Context, tag string) (bool, error) {
-		return ghcr.Published(ctx, "mcreaper/rumblestrip", tag)
+		return ghcr.Published(ctx, pin.ImageRepository, tag)
 	}})
 	var b strings.Builder
 	failing := 0

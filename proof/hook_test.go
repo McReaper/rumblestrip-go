@@ -63,6 +63,19 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 	}
 }
 
+// WHY: an app's default branch may be another than main. The hooks judge
+// a change against origin's, as origin/HEAD names it: here trunk, where a
+// commit that hides code from the checks is refused before it is made.
+func TestTheHooksJudgeAChangeAgainstOriginsDefaultBranch(t *testing.T) {
+	dir := changeOf(t, caseNamed(t, "guard-bypass"))
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/trunk", "base")
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	out, code := hookRun(t, bash(t, dir, "git commit -m more"), "pre-tool")
+	if code != 2 || !strings.Contains(out, "fix these before you commit") || !strings.Contains(out, "suppress.go:8: bypass-suppression") {
+		t.Errorf("a commit with a bypass, on a branch of trunk: exit %d\n%s", code, out)
+	}
+}
+
 // WHY: the owner asks the agent to turn a gate off or on. Of what runs or
 // configures the checks, the hook lets it edit the gates file alone, which
 // the guard then holds for the owner.

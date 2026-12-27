@@ -14,10 +14,10 @@ import (
 	"hash/crc32"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
@@ -38,8 +38,6 @@ type Repo struct {
 	Submodule bool   // a submodule's checkout, whose git directory names it by its host path
 }
 
-var pinned = regexp.MustCompile(`rumblestrip-go/\.github/workflows/rumblestrip-check\.yml@([0-9a-f]{40})`)
-
 // Load reads the checkout dir is in.
 func Load(ctx context.Context, dir string) (Repo, error) {
 	root, err := git.Toplevel(ctx, dir)
@@ -47,11 +45,11 @@ func Load(ctx context.Context, dir string) (Repo, error) {
 		return Repo{}, errors.New("not in a git repository")
 	}
 	r := Repo{Root: root}
-	m := pinned.FindSubmatch(workflow(root))
-	if m == nil {
+	v, ok := pin.First(workflow(root), "check")
+	if !ok {
 		return Repo{}, fmt.Errorf("%s/.github/workflows/rumblestrip.yml %w", root, ErrNoPin)
 	}
-	r.Pin = string(m[1])
+	r.Pin = v.Commit
 	prefix, err := git.Run(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil {
 		return Repo{}, err
@@ -116,7 +114,7 @@ func config(ctx context.Context, dir, key string) string {
 func (r Repo) Short() string { return r.Pin[:12] }
 
 // Image is Rumblestrip's image of the pin.
-func (r Repo) Image() string { return "ghcr.io/mcreaper/rumblestrip:sha-" + r.Pin }
+func (r Repo) Image() string { return pin.Image(r.Pin) }
 
 // Container names the checkout's container for the pin: one a checkout and
 // a version, whichever session asks.

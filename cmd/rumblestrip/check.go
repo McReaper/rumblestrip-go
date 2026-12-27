@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -22,7 +23,7 @@ func checkCommand(out io.Writer) *cobra.Command {
 			return runCheck(cmd, out, r)
 		},
 	}
-	cmd.Flags().StringVar(&o.Base, "base", o.Base, "the branch the change goes into, for the guard")
+	cmd.Flags().StringVar(&o.Base, "base", "", "the branch the change goes into, for the guard (default origin's default branch)")
 	cmd.Flags().BoolVar(&o.Race, "race", o.Race, "run the tests with the race detector (needs cgo)")
 	cmd.Flags().StringVar(&o.Title, "title", "", "the pull request's title, to check it too (CI)")
 	cmd.Flags().BoolVar(&o.PullRequest, "pull-request", false, "--base is the pull request's own: judge it as a pull request too (CI)")
@@ -36,7 +37,7 @@ func checkCommand(out io.Writer) *cobra.Command {
 // WHY: the hook before a push judges as rumblestrip check does with no
 // flag, so a push the agent's own check passed goes through.
 func checkDefaults() check.Options {
-	return check.Options{Base: "origin/main", Race: runtime.GOOS == "linux", VulnDB: vulnDB}
+	return check.Options{Race: runtime.GOOS == "linux", VulnDB: vulnDB}
 }
 
 // WHY: --github changes how the results are written, not what is checked.
@@ -56,6 +57,7 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 	if r.list {
 		return listGates(out, r.o)
 	}
+	r.o.Base = git.Base(cmd.Context(), dir, r.o.Base)
 	results, err := check.Run(cmd.Context(), r.o)
 	if err != nil {
 		return err

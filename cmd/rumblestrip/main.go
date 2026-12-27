@@ -26,6 +26,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -58,12 +59,13 @@ type guardOptions struct {
 func guardCommand(out io.Writer) *cobra.Command {
 	var o guardOptions
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
-	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
+	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	return cmd
 }
 
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
+	o.base = git.Base(ctx, ".", o.base)
 	d, findings, err := guard.Run(ctx, ".", o.base)
 	if err != nil {
 		return err

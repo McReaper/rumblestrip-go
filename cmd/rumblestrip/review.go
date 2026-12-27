@@ -13,6 +13,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/version"
 	"github.com/spf13/cobra"
@@ -43,7 +44,7 @@ type postOptions struct {
 func reviewCommand(out io.Writer) *cobra.Command {
 	var o reviewOptions
 	cmd := leaf("review", "Write the change's review sheet: what the owner reads instead of the diff", func(cmd *cobra.Command) error { return runReview(cmd.Context(), out, o) })
-	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
+	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	cmd.Flags().BoolVar(&o.labels, "labels", false, "print Rumblestrip's labels instead, +name to add, -name to remove")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the sheet's items as JSON")
 	cmd.Flags().BoolVar(&o.approval, "approval", false, "print where the owner's approval stands instead: none, waiting or approved")
@@ -94,6 +95,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
+	o.base = git.Base(ctx, dir, o.base)
 	s, err := review.Build(ctx, dir, o.base)
 	if err != nil {
 		return review.Sheet{}, err
