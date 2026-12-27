@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -14,6 +12,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/comment"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 )
@@ -50,26 +49,12 @@ func runCIGates(cmd *cobra.Command, out io.Writer, c ci.Change) error {
 			return fmt.Errorf("ci gates: %w", err)
 		}
 	}
-	return outputs(out, output{"update", p.Update}, output{"gates", p.Gates}, output{"off", p.Off}, output{"ci", p.CI})
-}
-
-// WHY: a step's output, which GitHub reads as a name=value line.
-type output struct {
-	name  string
-	value any
-}
-
-// WHY: a value is JSON, which holds no line break of its own.
-func outputs(out io.Writer, values ...output) error {
-	var b strings.Builder
-	for _, v := range values {
-		data, err := json.Marshal(v.value)
-		if err != nil {
-			return fmt.Errorf("ci: %w", err)
-		}
-		fmt.Fprintf(&b, "%s=%s\n", v.name, data)
+	text, err := ghactions.Outputs(ghactions.Output{Name: "update", Value: p.Update}, ghactions.Output{Name: "gates", Value: p.Gates},
+		ghactions.Output{Name: "off", Value: p.Off}, ghactions.Output{Name: "ci", Value: p.CI})
+	if err != nil {
+		return fmt.Errorf("ci: %w", err)
 	}
-	if _, err := io.WriteString(out, b.String()); err != nil {
+	if _, err := io.WriteString(out, text); err != nil {
 		return fmt.Errorf("ci: %w", err)
 	}
 	return nil
@@ -102,24 +87,6 @@ func unnamed(cmd *cobra.Command, names []string) []string {
 		}
 	}
 	return missing
-}
-
-// WHY: where a step writes the run's summary, $GITHUB_STEP_SUMMARY.
-func appendSummary(file, text string) (err error) {
-	root, err := os.OpenRoot(filepath.Dir(file))
-	if err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
-	}
-	defer func() { err = errors.Join(err, root.Close()) }()
-	f, err := root.OpenFile(filepath.Base(file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-	if err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
-	}
-	defer func() { err = errors.Join(err, f.Close()) }()
-	if _, err := io.WriteString(f, text); err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
-	}
-	return nil
 }
 
 // WHY: what the stack step reads, and where it writes the run's summary.
@@ -157,7 +124,7 @@ func runCIStack(cmd *cobra.Command, out io.Writer, o stackOptions) error {
 	if _, err := io.WriteString(out, none.Annotation()); err != nil {
 		return err
 	}
-	if err := appendSummary(o.summary, none.Section()); err != nil {
+	if err := ghactions.AppendSummary(o.summary, none.Section()); err != nil {
 		return err
 	}
 	return errFindings
@@ -206,7 +173,7 @@ func runCIVerdict(cmd *cobra.Command, out io.Writer, o verdictOptions) error {
 	api := ghapi.Retrying{API: ghapi.GH{}}
 	v, err := ci.Judge(cmd.Context(), api, r)
 	if err == nil {
-		err = appendSummary(o.stepSummary, v.Summary)
+		err = ghactions.AppendSummary(o.stepSummary, v.Summary)
 	}
 	if err == nil {
 		err = comment.Comment{API: api, Repo: r.Repo, Number: r.Number}.Restatus(cmd.Context(), v.Status)
