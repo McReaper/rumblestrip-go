@@ -313,7 +313,8 @@ func TestTheRequiredCheckNeverSkips(t *testing.T) {
 
 // WHY: the owner's approval status is required, and only a job that runs
 // none of the change's code may post it: code under test could read the
-// job's token. The review sheet's job alone writes statuses.
+// job's token. The review sheet's job alone writes statuses, through
+// rumblestrip review --post, whose status the sheet's proof reads.
 func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 	for id, body := range jobs(t, "../.github/workflows/rumblestrip-check.yml") {
 		writes := strings.Contains(body, "statuses: write")
@@ -322,8 +323,8 @@ func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 		}
 	}
 	review := jobs(t, "../.github/workflows/rumblestrip-check.yml")["review"]
-	if !strings.Contains(review, `-f context="`+approvalStatus+`"`) || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") {
-		t.Errorf("the review sheet's job doesn't post %q, or runs the change's code:\n%s", approvalStatus, review)
+	if !strings.Contains(review, "approval=$(rumblestrip review ") || !strings.Contains(review, " --post ") || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") {
+		t.Errorf("the review sheet's job doesn't post the owner's approval with rumblestrip review --post, or runs the change's code:\n%s", review)
 	}
 }
 

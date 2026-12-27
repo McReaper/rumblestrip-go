@@ -117,23 +117,32 @@ func unreached(root *os.Root, blocks []block, added map[string][]int) ([]Finding
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
-		c := changedFile{path: f, added: added[f], errReturn: errorReturns(f, src)}
+		c := changedFile{path: f, added: added[f], errs: errorChecks(f, src)}
 		for _, line := range c.unreached(blocks) {
-			out = append(out, Finding{
-				"spec-unreached", f, line,
-				"T2: no scenario reaches this, so the owner never approved what it does: give it a scenario, a change to the spec they approve, or remove it",
-			})
+			out = append(out, Finding{"spec-unreached", f, line, c.message(line)})
 		}
 	}
 	return out, nil
 }
 
-// WHY: a line a reached block also holds ran, and a line that only
-// returns the error a call gave back is the unit tests' (errorReturns).
+const (
+	unreachedText = "T2: no scenario reaches this, so the owner never approved what it does: give it a scenario, a change to the spec they approve, or remove it"
+	wrapHint      = ". If it only passes the error on, return err or wrap it with %w. Move any call in the wrap above the check. The spec and mutation leave that out"
+)
+
+func (c changedFile) message(line int) string {
+	if in(c.errs.carriers, line) {
+		return unreachedText + wrapHint
+	}
+	return unreachedText
+}
+
+// WHY: a line a reached block also holds ran, and a line of a block
+// that only passes an error on is the unit tests' (errorChecks).
 type changedFile struct {
-	path      string
-	added     []int
-	errReturn func(line int) bool
+	path  string
+	added []int
+	errs  errChecks
 }
 
 func (c changedFile) unreached(blocks []block) []int {
@@ -152,33 +161,47 @@ func (c changedFile) firstUnreached(b block, blocks []block) (int, bool) {
 		return 0, false
 	}
 	for _, l := range c.added {
-		if b.holds(c.path, l) && !c.errReturn(l) && !slices.ContainsFunc(blocks, func(o block) bool { return o.reached && o.holds(c.path, l) }) {
+		if b.holds(c.path, l) && !in(c.errs.leftOut, l) && !slices.ContainsFunc(blocks, func(o block) bool { return o.reached && o.holds(c.path, l) }) {
 			return l, true
 		}
 	}
 	return 0, false
 }
 
-// WHY: an `if err != nil { return … }` runs only when a call fails, which
-// for the infra's I/O no scenario can make happen; the compiler and
-// errcheck already refuse a dropped error, and mutation leaves these out
-// too (ADR 4). A refusal the user sees is made elsewhere, where a scenario
-// must reach it.
-func errorReturns(file string, src []byte) func(int) bool {
+// WHY: a block that only passes on a call's error runs only when the
+// call fails. For the infra's I/O no scenario can make that happen, and
+// the compiler and errcheck already refuse a dropped error. The spec
+// leaves out exactly what mutation does (mutesting.LeftOut, ADR 4). A
+// block that decides something, even on an error, is behaviour a
+// scenario must reach. One that hands err back with more (CarriesErr)
+// gets a hint on how to only pass it on.
+type errChecks struct{ leftOut, carriers []span }
+
+// WHY: a block's lines inside its braces, the if's own line left out.
+type span struct{ from, to int }
+
+func in(spans []span, l int) bool {
+	return slices.ContainsFunc(spans, func(s span) bool { return l > s.from && l <= s.to })
+}
+
+func errorChecks(file string, src []byte) errChecks {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, file, src, parser.SkipObjectResolution)
 	if err != nil {
-		return func(int) bool { return false }
+		return errChecks{}
 	}
-	type span struct{ from, to int }
-	var spans []span
+	body := func(s *ast.IfStmt) span {
+		return span{fset.Position(s.Body.Lbrace).Line, fset.Position(s.Body.Rbrace).Line}
+	}
+	var c errChecks
+	for _, s := range mutesting.LeftOut(f) {
+		c.leftOut = append(c.leftOut, body(s))
+	}
 	ast.Inspect(f, func(n ast.Node) bool {
-		if s, ok := n.(*ast.IfStmt); ok && mutesting.ErrCheck(s) {
-			spans = append(spans, span{fset.Position(s.Body.Lbrace).Line, fset.Position(s.Body.Rbrace).Line})
+		if s, ok := n.(*ast.IfStmt); ok && mutesting.CarriesErr(s) {
+			c.carriers = append(c.carriers, body(s))
 		}
 		return true
 	})
-	return func(l int) bool {
-		return slices.ContainsFunc(spans, func(s span) bool { return l > s.from && l <= s.to })
-	}
+	return c
 }
