@@ -5,7 +5,7 @@ go 1.26.0
 toolchain go1.26.12
 
 require (
-	github.com/cucumber/gherkin/go/v43 v43.1.1
+	github.com/cucumber/gherkin/go/v43 v43.1.2
 	github.com/cucumber/messages/go/v35 v35.0.0
 	github.com/golangci/dupl v0.0.0-20260401084720-c99c5cf5c202
 	github.com/google/go-cmp v0.7.0

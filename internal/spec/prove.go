@@ -14,17 +14,14 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/modcopy"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
-// Finding is a scenario that proves less than it says.
-type Finding struct {
-	Rule    string
-	File    string
-	Line    int
-	Message string
-}
+// Finding is a scenario that proves less than it says: what every gate
+// finds.
+type Finding = finding.Finding
 
 // Prove checks that each built scenario can fail. Run alone, it must pass
 // as written; run once more for each value its Then steps expect, that
@@ -71,8 +68,8 @@ func runAll(ctx context.Context, r runner, jobs []job) ([]Finding, error) {
 		return broken, nil
 	case bin == "":
 		return []Finding{{
-			"spec-untested", Dir, 0,
-			"T2: features/ holds the spec but no test that runs it: add the godog test that runs every feature file of the directory",
+			Rule: "spec-untested", Criterion: "T2", File: Dir, Subject: "features/ holds the spec but no test that runs it",
+			Fix: "add the godog test that runs every feature file of the directory",
 		}}, nil
 	}
 	r.bin = bin
@@ -127,8 +124,11 @@ func plan(s Scenario) ([]Finding, []job) {
 		}
 		vs := values(st)
 		if len(vs) == 0 {
-			out = append(out, Finding{"spec-novalue", s.File, st.Line, fmt.Sprintf(
-				"T2: `%s` expects no value Rumblestrip can alter, so nothing shows it can fail: say what it expects, a quoted text or a number (Then it is refused with \"the limit is 80\")", "Then "+st.Text)})
+			out = append(out, Finding{
+				Rule: "spec-novalue", Criterion: "T2", File: s.File, Line: st.Line,
+				Subject: "`Then " + st.Text + "` expects no value Rumblestrip can alter, so nothing shows it can fail",
+				Fix:     "say what it expects, a quoted text or a number (Then it is refused with \"the limit is 80\")",
+			})
 		}
 		for _, v := range vs {
 			m := s
@@ -177,11 +177,14 @@ func compileFindings(text string) []Finding {
 		if err != nil {
 			continue
 		}
-		out = append(out, Finding{"spec-build", filepath.ToSlash(m[1]), line, "T2: the spec's steps don't compile: " + m[3] + ": fix the code, which Tests reports too"})
+		out = append(out, Finding{
+			Rule: "spec-build", Criterion: "T2", File: filepath.ToSlash(m[1]), Line: line,
+			Subject: "the spec's steps don't compile: " + m[3], Fix: "fix the code, which Tests reports too",
+		})
 	}
 	if len(out) == 0 {
 		first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-		out = append(out, Finding{"spec-build", Dir, 0, "T2: the spec's steps don't compile: " + first})
+		out = append(out, Finding{Rule: "spec-build", Criterion: "T2", File: Dir, Subject: strings.TrimSpace("the spec's steps don't compile: " + first)})
 	}
 	return out
 }
@@ -289,24 +292,35 @@ func verdicts(jobs []job, outs []outcome) []Finding {
 	for i, j := range jobs {
 		o := outs[i]
 		key := fmt.Sprintf("%s:%d", j.of.File, j.of.Line)
-		switch {
-		case o.err != nil:
-			out = append(out, Finding{"spec-run", j.of.File, j.of.Line, "T2: " + o.err.Error()})
-		case j.step < 0 && !o.passed:
-			alone[key] = true
-			out = append(out, Finding{"spec-fails", j.of.File, j.of.Line, aloneMessage(j.of.Name, o.reason)})
-		case j.step < 0 || alone[key]:
-		case o.passed:
-			out = append(out, Finding{"spec-vacuous", j.of.File, j.of.Steps[j.step].Line, fmt.Sprintf(
-				"T2: `%s` still passes when it expects %q instead of %q: the step checks nothing of that value; make it fail when the value differs",
-				"Then "+j.of.Steps[j.step].Text, altered(j.value), j.value)})
-		case o.undefined:
-			out = append(out, Finding{"spec-pattern", j.of.File, j.of.Steps[j.step].Line, fmt.Sprintf(
-				"T2: with %q instead of %q, `%s` matches no step definition, so Rumblestrip can't show the step checks it: match the value with a pattern that takes any value, like \"([^\"]*)\" or (\\d+)",
-				altered(j.value), j.value, "Then "+j.of.Steps[j.step].Text)})
+		if f, ok := verdict(j, o, alone[key]); ok {
+			out = append(out, f)
 		}
+		alone[key] = alone[key] || j.step < 0 && !o.passed && o.err == nil
 	}
 	return out
+}
+
+// WHY: a run that couldn't happen says why; a scenario that fails alone
+// says so once, and its altered steps, which fail with it, say nothing.
+func verdict(j job, o outcome, failsAlone bool) (Finding, bool) {
+	f := Finding{Criterion: "T2", File: j.of.File, Line: j.of.Line}
+	switch {
+	case o.err != nil:
+		f.Rule, f.Subject = "spec-run", strings.TrimSpace(o.err.Error())
+	case j.step < 0 && !o.passed:
+		f.Rule, f.Subject = "spec-fails", aloneMessage(j.of.Name, o.reason)
+	case j.step < 0 || failsAlone || !o.passed && !o.undefined:
+		return Finding{}, false
+	case o.passed:
+		st := j.of.Steps[j.step]
+		f.Rule, f.Line, f.Fix = "spec-vacuous", st.Line, "the step checks nothing of that value; make it fail when the value differs"
+		f.Subject = fmt.Sprintf("`Then %s` still passes when it expects %q instead of %q", st.Text, altered(j.value), j.value)
+	default:
+		st := j.of.Steps[j.step]
+		f.Rule, f.Line, f.Fix = "spec-pattern", st.Line, "match the value with a pattern that takes any value, like \"([^\"]*)\" or (\\d+)"
+		f.Subject = fmt.Sprintf("with %q instead of %q, `Then %s` matches no step definition, so Rumblestrip can't show the step checks it", altered(j.value), j.value, st.Text)
+	}
+	return f, true
 }
 
 // WHY: a scenario fails alone either because the program doesn't do what it
@@ -316,14 +330,5 @@ func aloneMessage(name, reason string) string {
 	if reason == "" {
 		reason = "godog named no failed step"
 	}
-	return fmt.Sprintf("T2: %q fails: %s. Make the program do what it says, or the scenario set up all it needs: Rumblestrip runs each one alone", name, reason)
-}
-
-// Lines writes findings the way Rumblestrip prints them, file:line: rule: message.
-func Lines(fs []Finding) []string {
-	out := make([]string, 0, len(fs))
-	for _, f := range fs {
-		out = append(out, fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, strings.TrimSpace(f.Message)))
-	}
-	return out
+	return fmt.Sprintf("%q fails: %s. Make the program do what it says, or the scenario set up all it needs: Rumblestrip runs each one alone", name, reason)
 }

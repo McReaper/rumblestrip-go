@@ -74,6 +74,25 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 	if !row.Match(got) {
 		t.Errorf("the summary lacks the finding's row:\n%s", got)
 	}
+	sizeAndSpacedName(t)
+}
+
+// WHY: the size names no file, so its row reads its sentence at no place.
+// A file whose name holds a space is annotated as any other.
+func sizeAndSpacedName(t *testing.T) {
+	t.Helper()
+	dir := changeOf(t, caseNamed(t, "guard-size"))
+	// WHY: Rumblestrip's own guard reads this line: the marker is cut in two.
+	commitFile(t, dir, map[string]string{"check all.sh": "#!/bin/sh\n# shell" + "check disable=SC2086\necho $1\n"})
+	summaryDir := t.TempDir()
+	out, _ := runRumblestrip(t, dir, "check", "--base", "base", "--pull-request", "--only", "guard", "--github", "--summary", summaryDir)
+	if want := "::error file=check all.sh,line=2,title=Guard::a finding is fixed, not silenced: remove the suppression and fix what it hid\n"; !strings.Contains(out, want) {
+		t.Errorf("the log lacks %q:\n%s", want, out)
+	}
+	size := regexp.MustCompile(`(?m)^\|  \| this change touches \d+ production lines, the limit is 400: split it into pull requests`)
+	if got := readFile(t, filepath.Join(summaryDir, "guard.md")); !size.MatchString(got) {
+		t.Errorf("the summary lacks the size's sentence:\n%s", got)
+	}
 }
 
 // WHY: go test's own lines name a package and a test, not why it failed:

@@ -18,20 +18,18 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
-// Finding is one rule the module breaks.
-type Finding struct {
-	Rule    string
-	File    string
-	Line    int
-	Message string
-}
+// Finding is one rule the module breaks: what every gate finds.
+type Finding = finding.Finding
 
 // Check loads the module at dir, its tests included, once for each system
-// it is built for, and returns what it breaks on all of them.
+// it is built for, and returns what it breaks on all of them, each file
+// named from dir.
 func Check(dir string, systems []string) ([]Finding, error) {
 	if len(systems) == 0 {
 		return nil, errors.New("load packages: no system to build the code for")
@@ -52,7 +50,13 @@ func Check(dir string, systems []string) ([]Finding, error) {
 	out := m.onlyTests()
 	out = append(out, m.overExported()...)
 	out = append(out, m.duplicateMessages()...)
-	return append(out, copies...), nil
+	out = append(out, copies...)
+	for i, f := range out {
+		if rel, ok := files.Rel(dir, f.File); ok {
+			out[i].File = rel
+		}
+	}
+	return out, nil
 }
 
 type loaded struct {

@@ -12,6 +12,7 @@ import (
 
 	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	rsfinding "github.com/McReaper/rumblestrip-go/internal/platform/finding"
 )
 
 // WHY: a case proves a rule only where an app runs what reports it: a gate
@@ -138,7 +139,16 @@ func gateFindings(t *testing.T, dir string, gates []string) []string {
 		if r.Err != nil || r.Off != "" {
 			t.Fatalf("%s did not run: %v%s", r.Gate, r.Err, r.Off)
 		}
-		lines = append(lines, slices.Concat(r.Findings, r.Notes)...)
+		lines = append(lines, logLines(slices.Concat(r.Findings, r.Notes))...)
+	}
+	return lines
+}
+
+// WHY: a case wants a finding as the agent reads it, its line in the log.
+func logLines(fs []rsfinding.Finding) []string {
+	lines := make([]string, 0, len(fs))
+	for _, f := range fs {
+		lines = append(lines, f.String())
 	}
 	return lines
 }
@@ -191,7 +201,7 @@ func TestTheDependenciesGateReadsTheDatabaseItIsGiven(t *testing.T) {
 		if err != nil || len(results) != 1 || results[0].Err != nil {
 			t.Fatalf("%s: %v %+v", db, err, results)
 		}
-		if got := strings.Contains(strings.Join(results[0].Findings, "\n"), "GO-2026-5970"); got != want {
+		if got := strings.Contains(strings.Join(logLines(results[0].Findings), "\n"), "GO-2026-5970"); got != want {
 			t.Errorf("with %s: GO-2026-5970 found %v, want %v: %q", db, got, want, results[0].Findings)
 		}
 	}

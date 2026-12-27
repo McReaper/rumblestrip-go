@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"strings"
@@ -45,7 +44,7 @@ func runDocs(ctx context.Context, out io.Writer, o docsOptions) error {
 		return fmt.Errorf("docs: %w", err)
 	}
 	if o.asJSON {
-		err = writeDocsJSON(out, findings)
+		err = writeJSON(out, findings, nil)
 	} else {
 		_, err = io.WriteString(out, docsText(findings))
 	}
@@ -64,26 +63,9 @@ func docsText(findings []staledocs.Finding) string {
 	}
 	var b strings.Builder
 	for _, f := range findings {
-		fmt.Fprintf(&b, "%s:%d: %s: %s\n", f.File, f.Line, f.Rule, f.Message)
+		fmt.Fprintf(&b, "%s\n", f)
 	}
 	return b.String()
-}
-
-func writeDocsJSON(out io.Writer, findings []staledocs.Finding) error {
-	type row struct {
-		Rule    string `json:"rule"`
-		File    string `json:"file"`
-		Line    int    `json:"line"`
-		Message string `json:"message"`
-	}
-	rows := make([]row, 0, len(findings))
-	for _, f := range findings {
-		rows = append(rows, row{f.Rule, f.File, f.Line, f.Message})
-	}
-	if err := json.NewEncoder(out).Encode(rows); err != nil {
-		return fmt.Errorf("encode: %w", err)
-	}
-	return nil
 }
 
 func markReread(ctx context.Context, out io.Writer, o rereadOptions) error {
