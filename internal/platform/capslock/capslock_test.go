@@ -15,13 +15,15 @@ import (
 const module = "example.com/app"
 
 // WHY: the fake capslock keeps the capability map it is given in
-// <system>.map of FAKE_CAPSLOCK, then prints, for the system -goos names
+// <system>.map of FAKE_CAPSLOCK, and each output it gives in
+// <system>.runs, then prints, for the system -goos names
 // and the output -output names, <system>.<output> of FAKE_CAPSLOCK: an
 // empty graph when only the JSON is there, or else <system>.err on stderr,
 // and exits 1. chmod makes it executable, as the proofs' fake gh is: gosec
 // holds Go's own file modes to 0600.
 const fakeCapslock = `#!/bin/sh
 [ "$7" = -capability_map ] && cat "$8" > "$FAKE_CAPSLOCK/$2.map"
+echo "$6" >> "$FAKE_CAPSLOCK/$2.runs"
 if [ -f "$FAKE_CAPSLOCK/$2.$6" ]; then
 	cat "$FAKE_CAPSLOCK/$2.$6"
 	exit 0
@@ -57,9 +59,11 @@ func write(t *testing.T, path, content string) {
 
 // WHY: a package's own power is the first call that leaves it for a
 // package outside the module, at that call's line; one inherited from
-// another package of the module, SAFE, a package outside the module or a
-// path with no call is none. Each package has each power once, at the
-// first call in sorted order, on any system. The module's root package
+// another package of the module, SAFE or a package outside the module is
+// none. A path with no call is the package's own code's power, at no line.
+// Each package has each power once, at the first call in sorted order, on
+// any system. No path comes back into the module: capslock writes no
+// graph. The module's root package
 // has its own too, at ".".
 func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 	fakeAnswers(t, map[string]string{
@@ -110,6 +114,7 @@ func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 	}
 	want := []capslock.Capability{
 		{Dir: ".", Name: "FILES", File: "main.go", Line: 6, Via: "os"},
+		{Dir: "internal/config", Name: "ENV", File: "internal/config"},
 		{Dir: "internal/store", Name: "EXEC", File: "internal/store/run.go", Line: 20, Via: "os/exec"},
 		{Dir: "internal/store", Name: "FILES", File: "internal/store/store.go", Line: 12, Via: "os"},
 		{Dir: "internal/store", Name: "SYSTEM_CALLS", File: "internal/store/store_windows.go", Line: 7, Via: "golang.org/x/sys/windows"},
@@ -117,6 +122,9 @@ func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("Own (-want +got):\n%s", diff)
+	}
+	if runs, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_CAPSLOCK"), "linux.runs")); err != nil || string(runs) != "json\n" {
+		t.Errorf("capslock ran for %q, %v; want its json alone", runs, err)
 	}
 }
 
@@ -187,8 +195,9 @@ func TestOwnLeavesAPowerThatComesBackIntoTheModuleToItsCode(t *testing.T) {
 // graph holds every path. A power only the graph shows stands at the
 // package's directory, line 0. Each system's graph is read alone: a call
 // one makes and a call the other makes join in no path. A name holding a
-// struct tag keeps its backslashes, and a function that holds a power by
-// its own code has it.
+// struct tag keeps its backslashes. Only a package and power whose path
+// comes back read the graph: the list reaches the network through store
+// alone, and gains nothing, and raw holds its power by its own code.
 func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	fakeAnswers(t, map[string]string{
 		"linux.json": `{"capabilityInfo": [
@@ -199,7 +208,34 @@ func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 				{"package": "os", "site": {"filename": "backup.go", "line": "16"}}]},
 			{"packageDir": "example.com/app/internal/backup", "capabilityName": "FILES", "path": [
 				{"package": "example.com/app/internal/backup"},
-				{"package": "os", "site": {"filename": "backup.go", "line": "16"}}]}]}`,
+				{"package": "os", "site": {"filename": "backup.go", "line": "16"}}]},
+			{"packageDir": "example.com/app", "capabilityName": "NETWORK", "path": [
+				{"package": "example.com/app"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},
+			{"packageDir": "example.com/app/internal/fetch", "capabilityName": "NETWORK", "path": [
+				{"package": "example.com/app/internal/fetch"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},
+			{"packageDir": "example.com/app/internal/store", "capabilityName": "FILES", "path": [
+				{"package": "example.com/app/internal/store"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},
+			{"packageDir": "example.com/app/internal/mixed", "capabilityName": "EXEC", "path": [
+				{"package": "example.com/app/internal/mixed"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},
+			{"packageDir": "example.com/app/internal/list", "capabilityName": "NETWORK", "path": [
+				{"package": "example.com/app/internal/list"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},
+			{"packageDir": "example.com/app/internal/raw", "capabilityName": "UNSAFE_POINTER", "path": [
+				{"package": "example.com/app/internal/raw"}]}]}`,
 		"linux.graph": `digraph {
 	"example.com/app/internal/page.Layout" -> "strings.Lines$1"
 	"strings.Lines$1" -> "example.com/app/internal/backup.Read$1"
@@ -220,16 +256,21 @@ func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	"example.com/app/internal/raw.Text" -> "UNSAFE_POINTER"
 }
 `,
-		"windows.json":  `{"capabilityInfo": []}`,
+		"windows.json": `{"capabilityInfo": [` + strings.TrimSuffix(strings.TrimSpace(`
+			{"packageDir": "example.com/app/internal/mixed", "capabilityName": "EXEC", "path": [
+				{"package": "example.com/app/internal/mixed"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "net", "site": {"filename": "backup.go", "line": "30"}}]},`), ",") + `]}`,
 		"windows.graph": "digraph {\n\t\"example.com/lib.G\" -> \"EXEC\"\n}\n",
 	})
 	got, err := capslock.Own(t.Context(), capslock.Program{Dir: t.TempDir(), Module: module, Systems: []string{"linux", "windows"}})
 	want := []capslock.Capability{
 		{Dir: "internal/backup", Name: "FILES", File: "internal/backup/backup.go", Line: 16, Via: "os"},
+		{Dir: "internal/raw", Name: "UNSAFE_POINTER", File: "internal/raw"},
 		{Dir: ".", Name: "NETWORK", File: ".", Via: "net"},
 		{Dir: "internal/fetch", Name: "NETWORK", File: "internal/fetch", Via: "net/http"},
 		{Dir: "internal/page", Name: "FILES", File: "internal/page", Via: "text/template"},
-		{Dir: "internal/raw", Name: "UNSAFE_POINTER", File: "internal/raw"},
 		{Dir: "internal/store", Name: "FILES", File: "internal/store"},
 	}
 	if diff := cmp.Diff(want, got); err != nil || diff != "" {
@@ -237,14 +278,22 @@ func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	}
 }
 
-// WHY: a call the guard can't read could hide a power: a graph cut short,
-// empty, or with a line that reads as no call leaves the module unread.
+// WHY: a path that comes back into the module makes capslock write its
+// graph. A call the guard can't read could hide a power: a graph cut
+// short, empty, or with a line that reads as no call leaves the module
+// unread.
 func TestOwnLeavesAGraphItCantReadUnread(t *testing.T) {
 	for _, dot := range []string{"", "digraph {\n\t\"a.F\" -> \"b.G\"\n", "digraph {\n\ta.F -> NETWORK\n}\n"} {
-		fakeAnswers(t, map[string]string{"linux.json": `{"capabilityInfo": []}`, "linux.graph": dot})
+		fakeAnswers(t, map[string]string{"linux.json": `{"capabilityInfo": [` + cameBack + `]}`, "linux.graph": dot})
 		caps, err := capslock.Own(t.Context(), capslock.Program{Dir: t.TempDir(), Module: module, Systems: []string{"linux"}})
 		if _, ok := errors.AsType[*capslock.Unreadable](err); !ok {
 			t.Errorf("Own with the graph %q = %v, %v; want it unreadable", dot, caps, err)
 		}
 	}
 }
+
+const cameBack = `{"packageDir": "example.com/app/internal/a", "capabilityName": "NETWORK", "path": [
+	{"package": "example.com/app/internal/a"},
+	{"package": "strings"},
+	{"package": "example.com/app/internal/b"},
+	{"package": "net"}]}`

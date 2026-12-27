@@ -8,6 +8,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -120,16 +121,20 @@ type read struct {
 var safe string
 
 // WHY: capslock's json gives a path a function and power, with the line
-// of each call; its graph gives every call on any path, without.
+// of each call; its graph gives every call on any path, without. The
+// graph is read only for the packages and powers whose path in the json
+// comes back into the module, where a longer one may not.
 func analyse(ctx context.Context, p Program, goos string) read {
 	var r report
 	out, err := output(ctx, query{p.Dir, goos, "json"})
 	if err == nil && json.Unmarshal(out, &r) != nil {
 		err = &Unreadable{"capslock's report isn't JSON"}
 	}
-	if err == nil {
-		out, err = output(ctx, query{p.Dir, goos, "graph"})
+	back := cameBack(p.Module, r.CapabilityInfo)
+	if err != nil || len(back) == 0 {
+		return read{infos: r.CapabilityInfo, err: err}
 	}
+	out, err = output(ctx, query{p.Dir, goos, "graph"})
 	var g graph
 	if err == nil {
 		g, err = readGraph(p.Module, out)
@@ -137,7 +142,22 @@ func analyse(ctx context.Context, p Program, goos string) read {
 	if err != nil {
 		return read{err: err}
 	}
-	return read{infos: r.CapabilityInfo, own: g.own()}
+	own := g.own()
+	maps.DeleteFunc(own, func(k [2]string, _ string) bool { return !back[k] })
+	return read{infos: r.CapabilityInfo, own: own}
+}
+
+// WHY: a package and power whose path leaves the package, then comes back
+// into the module.
+func cameBack(module string, infos []info) map[[2]string]bool {
+	back := map[[2]string]bool{}
+	for _, i := range infos {
+		k := slices.IndexFunc(i.Path, func(s step) bool { return s.Package != i.PackageDir })
+		if k > 0 && !inModule(module, i.Path[k].Package) && slices.ContainsFunc(i.Path[k:], func(s step) bool { return inModule(module, s.Package) }) {
+			back[[2]string{i.PackageDir, i.CapabilityName}] = true
+		}
+	}
+	return back
 }
 
 // WHY: one run of capslock on the module's directory, for a system, in
@@ -175,9 +195,11 @@ func sorted(infos []info) []info {
 	})
 }
 
+// WHY: a power with no call, the package's own code's, sorts last: one at
+// a call says more.
 func siteOf(p []step) string {
 	if len(p) < 2 {
-		return ""
+		return "\x7f"
 	}
 	return p[1].Site.Filename + ":" + p[1].Site.Line
 }
@@ -188,8 +210,14 @@ func siteOf(p []step) string {
 func own(module string, i info) (Capability, bool) {
 	pkg := i.PackageDir
 	dir, ok := dirOf(module, pkg)
-	if !ok || i.CapabilityName == "SAFE" || len(i.Path) < 2 {
+	if !ok || i.CapabilityName == "SAFE" || len(i.Path) == 0 {
 		return Capability{}, false
+	}
+	// WHY: a path with no call is a power the package's own code holds,
+	// like a conversion of an unsafe.Pointer: through no package, at no
+	// line.
+	if len(i.Path) == 1 {
+		return Capability{Dir: dir, Name: i.CapabilityName, File: dir}, true
 	}
 	for k, s := range i.Path[1:] {
 		if s.Package == pkg {
