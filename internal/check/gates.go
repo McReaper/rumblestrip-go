@@ -43,11 +43,7 @@ func sweepGate(_ context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	lines := make([]string, 0, len(fs))
-	for _, f := range fs {
-		lines = append(lines, position(o.Dir, at{f.File, f.Line}, f.Rule+": "+f.Message))
-	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
 }
 
 // WHY: what is the owner's to approve is a note, for the review sheet; a
@@ -95,5 +91,5 @@ func specGate(ctx context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	return found(spec.Lines(fs))
+	return Result{Findings: unique(fs)}
 }
