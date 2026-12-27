@@ -272,13 +272,15 @@ func TestARemovedGoLineIsTheOwnersAsAnAddedOneIs(t *testing.T) {
 // WHY: when only the dependencies moved, a power came through a library the
 // app already called. One that stays inside the program merges on the
 // checks; one that reaches outside waits, naming the library (ADR 10). A
-// change to the code leaves the owner every new power.
+// change to the code leaves the owner every new power. The owner reads the
+// module's root package by that name.
 func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T) {
 	before := []capslock.Capability{{Dir: "internal/analyzers/x", Name: "FILES"}}
 	after := []capslock.Capability{
 		{Dir: "internal/analyzers/x", Name: "FILES"},
 		{Dir: "internal/analyzers/x", Name: "UNSAFE_POINTER", File: "internal/analyzers/x/x.go", Line: 4, Via: "golang.org/x/tools/go/ast/inspector"},
 		{Dir: "internal/notes/internal/infra", Name: "NETWORK", File: "internal/notes/internal/infra/sso.go", Line: 9, Via: "example.com/sso"},
+		{Dir: ".", Name: "REFLECT", File: "main.go", Line: 7, Via: "encoding/json"},
 	}
 	var subjects []string
 	for _, f := range guard.Gained(before, after, true) {
@@ -292,7 +294,7 @@ func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T
 	for _, f := range guard.Gained(before, after, false) {
 		subjects = append(subjects, f.Subject)
 	}
-	want = []string{"internal/analyzers/x can now bypass Go's type safety", "internal/notes/internal/infra can now reach the network"}
+	want = []string{"internal/analyzers/x can now bypass Go's type safety", "internal/notes/internal/infra can now reach the network", "the module's root package can now call code chosen as it runs"}
 	if !slices.Equal(subjects, want) {
 		t.Errorf("the code changed: %q, want %q", subjects, want)
 	}

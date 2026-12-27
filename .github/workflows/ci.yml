@@ -195,7 +195,8 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ github.token }}
       # The image is pushed only once the registry says it has none. Any
-      # other error fails the step: a push then could replace the image. A
+      # other error fails the step, its answer escaped as a workflow
+      # command's message: a push then could replace the image. A
       # name is a copy of the manifest, which --prefer-index=false keeps as
       # it is: without it, buildx wraps it in an index of its own. The step
       # checks that each name serves the same manifest.
@@ -205,7 +206,10 @@ jobs:
           image="$IMAGE:sha-$GITHUB_SHA"
           if ! docker buildx imagetools inspect "$image" > /dev/null 2> "$RUNNER_TEMP/look"; then
             if ! grep -qxF "ERROR: $image: not found" "$RUNNER_TEMP/look"; then
-              echo "::error::The registry didn't say whether it has $image: $(cat "$RUNNER_TEMP/look")"
+              answer=$(cat "$RUNNER_TEMP/look")
+              answer=${answer//'%'/%25}
+              answer=${answer//$'\r'/%0D}
+              echo "::error::The registry didn't say whether it has $image: ${answer//$'\n'/%0A}"
               exit 1
             fi
             gunzip -c "$RUNNER_TEMP/rumblestrip.tar.gz" | docker load --quiet
@@ -252,7 +256,10 @@ jobs:
           tries=60
           until docker buildx imagetools inspect "$image" > /dev/null 2> "$RUNNER_TEMP/look"; do
             if ! grep -qxF "ERROR: $image: not found" "$RUNNER_TEMP/look"; then
-              echo "::error::The registry didn't say whether it has $image: $(cat "$RUNNER_TEMP/look")"
+              answer=$(cat "$RUNNER_TEMP/look")
+              answer=${answer//'%'/%25}
+              answer=${answer//$'\r'/%0D}
+              echo "::error::The registry didn't say whether it has $image: ${answer//$'\n'/%0A}"
               exit 1
             fi
             tries=$((tries - 1))

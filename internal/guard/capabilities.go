@@ -107,7 +107,7 @@ func gainedBy(dir string, caps []capslock.Capability, byDeps bool) Finding {
 		words = append(words, power(c.Name))
 	}
 	f := Finding{
-		Rule: "protected-capability", Criterion: "T2", File: at.File, Line: at.Line, Subject: dir + " can now " + listed(words),
+		Rule: "protected-capability", Criterion: "T2", File: at.File, Line: at.Line, Subject: named(dir) + " can now " + listed(words),
 		Fix: "a new power over the world outside the program, so the owner approves it before merge",
 	}
 	if byDeps {
@@ -115,6 +115,15 @@ func gainedBy(dir string, caps []capslock.Capability, byDeps bool) Finding {
 		f.Fix = "the dependencies moved, not the code, so the owner approves the library's new power over the world before merge"
 	}
 	return f
+}
+
+// WHY: the owner reads plain words, and "." names the module's root
+// package only to a program.
+func named(dir string) string {
+	if dir == "." {
+		return "the module's root package"
+	}
+	return dir
 }
 
 // WHY: these powers stay inside the program: they reach no file, network
