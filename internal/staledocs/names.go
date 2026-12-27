@@ -59,9 +59,10 @@ func agentsPaths(root *os.Root) ([]Finding, error) {
 	var out []Finding
 	for i, line := range strings.Split(string(doc), "\n") {
 		for _, p := range missing(root, line) {
-			out = append(out, Finding{"agents-path", Agents, i + 1, "E1: " + Agents + " names " + p +
-				", which doesn't exist: an agent follows it to the letter, and a path that's gone sends it looking, " +
-				"or making one in the wrong place; put the code back, or ask the owner to change " + Agents})
+			out = append(out, Finding{
+				Rule: "agents-path", Criterion: "E1", File: Agents, Line: i + 1, Subject: Agents + " names " + p + ", which doesn't exist",
+				Fix: "an agent follows it to the letter, and a path that's gone sends it looking, or making one in the wrong place; put the code back, or ask the owner to change " + Agents,
+			})
 		}
 	}
 	return out, nil
@@ -118,9 +119,11 @@ func glossary(root *os.Root, file string) ([]Finding, error) {
 	var out []Finding
 	for _, t := range exportedTypes(f) {
 		if !strings.Contains(string(defined), "- **"+t.Name+"**: ") {
-			out = append(out, Finding{"glossary", file, fset.Position(t.Pos()).Line, "E4: " + words + " doesn't define " + t.Name +
-				": the glossary is the module's words for people and agents, and a type it leaves out is a word each reader guesses at; " +
-				"add a line \"- **" + t.Name + "**: what it means here\""})
+			out = append(out, Finding{
+				Rule: "glossary", Criterion: "E4", File: file, Line: fset.Position(t.Pos()).Line, Subject: words + " doesn't define " + t.Name,
+				Fix: "the glossary is the module's words for people and agents, and a type it leaves out is a word each reader guesses at; " +
+					"add a line \"- **" + t.Name + "**: what it means here\"",
+			})
 		}
 	}
 	return out, nil

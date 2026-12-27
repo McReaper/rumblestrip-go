@@ -28,10 +28,10 @@ func addNote() mcp.Tool {
 func subjects(fs []guard.Finding) []string {
 	var out []string
 	for _, f := range fs {
-		if f.File != "cmd/notes" || (f.Rule != "protected-tools" || !f.NeedsApproval()) && f.Rule != "info-tools" {
-			out = append(out, "not the owner's, in cmd/notes: "+f.Message)
+		if f.File != "cmd/notes" || (f.Rule != "protected-tools" || !guard.NeedsApproval(f)) && f.Rule != "info-tools" {
+			out = append(out, "not the owner's, in cmd/notes: "+f.Message())
 		}
-		out = append(out, f.Subject())
+		out = append(out, f.Subject)
 	}
 	return out
 }
@@ -77,8 +77,8 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	reworded.InputSchema["examples"] = []any{map[string]any{"title": "Bread"}}
 	reworded.InputSchema["required"] = []any{"title"}
 	fs := guard.ToolChanges(server(addNote()), server(reworded))
-	if len(fs) != 1 || fs[0].NeedsApproval() || !fs[0].Informs() || len(guard.Blocking(fs, true)) != 0 ||
-		fs[0].Subject() != "the `add_note` tool's description now reads `Adds a note.`" {
+	if len(fs) != 1 || guard.NeedsApproval(fs[0]) || !guard.Informs(fs[0]) || len(guard.Blocking(fs, true)) != 0 ||
+		fs[0].Subject != "the `add_note` tool's description now reads `Adds a note.`" {
 		t.Errorf("a new description and example: %v; want the description, for information", fs)
 	}
 }

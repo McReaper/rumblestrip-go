@@ -33,12 +33,12 @@ func size(d Diff) []Finding {
 	lines, modules := measure(d)
 	var out []Finding
 	if lines > MaxProductionLines {
-		out = append(out, Finding{"size-lines", "", 0, fmt.Sprintf(
-			"T3: this change touches %d production lines, the limit is %d: %s", lines, MaxProductionLines, split)})
+		out = append(out, Finding{Rule: "size-lines", Criterion: "T3", Fix: split, Subject: fmt.Sprintf(
+			"this change touches %d production lines, the limit is %d", lines, MaxProductionLines)})
 	}
 	if len(modules) > MaxModules {
-		out = append(out, Finding{"size-modules", "", 0, fmt.Sprintf(
-			"T3/E2: this change touches %d modules (%s), the limit is %d: %s", len(modules), strings.Join(modules, ", "), MaxModules, split)})
+		out = append(out, Finding{Rule: "size-modules", Criterion: "T3/E2", Fix: split, Subject: fmt.Sprintf(
+			"this change touches %d modules (%s), the limit is %d", len(modules), strings.Join(modules, ", "), MaxModules)})
 	}
 	return out
 }
