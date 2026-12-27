@@ -30,7 +30,6 @@ const (
 	sheetKey   = "GET " + sandboxAPI + "issues/69/comments?per_page=100"
 	filesKey   = "GET " + sandboxAPI + "pulls/69/files?per_page=100"
 	runsKey    = "GET " + sandboxAPI + "actions/runs?event=pull_request&head_sha=" + head
-	gatesKey   = "GET " + homeAPI + "contents/.github/workflows/rumblestrip-check.yml?ref=" + candidate
 )
 
 // WHY: a call gets its path's answers in turn, the last one again once
@@ -89,8 +88,7 @@ func sandboxAnswers(t *testing.T) map[string][]string {
 		"GET " + homeAPI + "compare/main..." + candidate:                            {`{"status": "behind"}`},
 		"GET " + sandboxAPI + "contents/.github/workflows/rumblestrip.yml?ref=main": {contents(t, pinned)},
 		"GET " + homeAPI + "compare/" + candidate + "..." + current:                 {`{"status": "behind"}`},
-		runsKey:  {strings.Replace(recorded(t, "runs.json"), `"workflow_runs": [`, `"workflow_runs": [{"id": 2, "path": ".github/workflows/other.yml", "head_sha": "`+head+`", "status": "in_progress"},`, 1)},
-		gatesKey: {contents(t, recorded(t, "check-gates.yml"))},
+		runsKey: {strings.Replace(recorded(t, "runs.json"), `"workflow_runs": [`, `"workflow_runs": [{"id": 2, "path": ".github/workflows/other.yml", "head_sha": "`+head+`", "status": "in_progress"},`, 1)},
 		"GET " + sandboxAPI + "contents/.rumblestrip/gates.json?ref=" + base: {contents(t, `{"off": {"psscriptanalyzer": "The sandbox has no PowerShell script."}}`)},
 		jobsKey:  {recorded(t, "jobs.json")},
 		sheetKey: {recorded(t, "comments.json")},
@@ -100,11 +98,12 @@ func sandboxAnswers(t *testing.T) map[string][]string {
 type world struct {
 	github      *fakeGitHub
 	unpublished bool
+	at          string
 }
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	return &world{github: &fakeGitHub{answers: sandboxAnswers(t)}}
+	return &world{github: &fakeGitHub{answers: sandboxAnswers(t)}, at: candidate}
 }
 
 func (w *world) set(key, answer string) { w.github.answers[key] = []string{answer} }
@@ -115,6 +114,7 @@ func (w *world) check() sandbox.Check {
 		Published: func(_ context.Context, tag string) (bool, error) {
 			return !w.unpublished && tag == "sha-"+candidate, nil
 		},
+		At: func(context.Context) (string, error) { return w.at, nil },
 	}
 }
 
@@ -220,6 +220,8 @@ func TestTheJudgeRefusesAPullRequestItCantJudge(t *testing.T) {
 	}{
 		"off main": {func(w *world) { w.set("GET "+homeAPI+"compare/main..."+candidate, `{"status": "ahead"}`) }, "b8809c7 isn't on main (GitHub says it is ahead of it), and ci.yml publishes Rumblestrip's image for main's commits alone: push it and merge it first"},
 		"no image": {func(w *world) { w.unpublished = true }, "ghcr.io/mcreaper/rumblestrip:sha-" + candidate + " isn't published yet"},
+		// WHY: the judge plans the gates from its own code, the clone's.
+		"a clone at another commit": {func(w *world) { w.at = current }, "this clone is at a60e478, not at b8809c7, the candidate: run git checkout " + candidate + " here, then this again"},
 		"a downgrade": {func(w *world) {
 			w.set("GET "+homeAPI+"compare/"+candidate+"..."+current, `{"status": "ahead"}`)
 		}, "b8809c7 is no newer than a60e478, which the sandbox's main pins"},
@@ -239,7 +241,6 @@ func TestTheJudgeRefusesAPullRequestItCantJudge(t *testing.T) {
 		"a newer run still going": {func(w *world) {
 			w.set(runsKey, strings.Replace(recorded(t, "runs.json"), `"workflow_runs": [`, `"workflow_runs": [{"id": 3, "path": ".github/workflows/rumblestrip.yml", "head_sha": "`+head+`", "status": "queued"},`, 1))
 		}, "no run of .github/workflows/rumblestrip.yml on 101f94d has finished"},
-		"no gate list": {func(w *world) { w.set(gatesKey, contents(t, "name: rumblestrip-check\n")) }, "b8809c7's rumblestrip-check.yml lists no gate"},
 	} {
 		w := newWorld(t)
 		c.change(w)
@@ -263,8 +264,8 @@ func TestWithoutGatesJSONTheJudgeWantsEveryGate(t *testing.T) {
 	}
 }
 
-// WHY: the judge reads Check's status and the gates' list from
-// rumblestrip-check.yml: a reword of either fails here, not before a tag.
+// WHY: the judge wants Check's status as rumblestrip-check.yml writes it:
+// a reword fails here, not before a tag.
 func TestTheJudgeReadsTheCheckThisRumblestripShips(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "rumblestrip-check.yml"))
 	if err != nil {
@@ -275,7 +276,6 @@ func TestTheJudgeReadsTheCheckThisRumblestripShips(t *testing.T) {
 		t.Fatal("rumblestrip-check.yml writes no status for a change to the CI waiting for the owner")
 	}
 	w := newWorld(t)
-	w.set(gatesKey, contents(t, string(data)))
 	w.set(sheetKey, strings.Replace(recorded(t, "comments.json"), "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.", string(status[1]), 1))
 	r, err := w.check().Run(t.Context(), 69)
 	if err != nil || strings.Contains(strings.Join(r.Problems, "\n"), "Check's status") {
