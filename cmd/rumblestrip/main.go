@@ -58,13 +58,16 @@ func root(out io.Writer) *cobra.Command {
 type guardOptions struct {
 	base   string
 	asJSON bool
+	tools  bool
 }
 
 func guardCommand(out io.Writer) *cobra.Command {
 	var o guardOptions
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
-	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
-	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
+	flags := cmd.Flags()
+	flags.StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
+	flags.BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
+	flags.BoolVar(&o.tools, "list-tools", false, "print instead the MCP tools the programs serve at the base and the head, as JSON, for rumblestrip review --tools: it runs the change's programs")
 	return cmd
 }
 
@@ -79,7 +82,14 @@ func baseOf(ctx context.Context, dir, base string) string {
 
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 	o.base = baseOf(ctx, ".", o.base)
-	d, findings, err := guard.Run(ctx, ".", o.base)
+	if o.tools {
+		lists, err := guard.ListTools(ctx, ".", o.base)
+		if err != nil {
+			return err
+		}
+		return json.NewEncoder(out).Encode(lists)
+	}
+	d, findings, err := guard.Run(ctx, guard.Change{Dir: ".", Base: o.base})
 	if err != nil {
 		return err
 	}
@@ -98,17 +108,21 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 }
 
 func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int) error {
-	var broken, approval []guard.Finding
+	var broken, approval, info []guard.Finding
 	for _, f := range findings {
-		if f.NeedsApproval() {
+		switch {
+		case f.NeedsApproval():
 			approval = append(approval, f)
-		} else {
+		case f.Informs():
+			info = append(info, f)
+		default:
 			broken = append(broken, f)
 		}
 	}
 	var b strings.Builder
 	section(&b, "Blocking: fix these", broken)
 	section(&b, "Needs the owner's approval before merge (CI holds the change until then)", approval)
+	section(&b, "For the owner to read on the review sheet, with nothing to approve", info)
 	fmt.Fprintf(&b, "rumblestrip guard: %d files changed since %s (commits, edits and new files): %d blocking, %d for the owner to approve\n",
 		files, o.base, len(broken), len(approval))
 	if _, err := io.WriteString(out, b.String()); err != nil {

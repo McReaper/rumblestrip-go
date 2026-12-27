@@ -25,6 +25,7 @@ type reviewOptions struct {
 	approval bool
 	approved bool
 	trees    string
+	tools    string
 	post     postOptions
 }
 
@@ -49,6 +50,7 @@ func reviewCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.approval, "approval", false, "print where the owner's approval stands instead: none, waiting or approved")
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
 	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits the owner approved, each file named by its commit: what they approved stays approved")
+	cmd.Flags().StringVar(&o.tools, "tools", "", "a file of the MCP tools the programs serve, as rumblestrip guard --list-tools wrote it where they could run: review then runs none of the change's code")
 	cmd.Flags().BoolVar(&o.post.on, "post", false, "post the sheet on the pull request instead, with the labels and the owner's approval status, and print approval=<where it stands> (CI's)")
 	cmd.Flags().StringVar(&o.post.repo, "repo", "", "with --post, the pull request's repository, owner/name")
 	cmd.Flags().IntVar(&o.post.pr, "pr", 0, "with --post, the pull request's number")
@@ -95,7 +97,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 		return review.Sheet{}, err
 	}
 	o.base = baseOf(ctx, dir, o.base)
-	s, err := review.Build(ctx, dir, o.base)
+	s, err := review.Build(ctx, guard.Change{Dir: dir, Base: o.base, ToolsFile: o.tools})
 	if err != nil {
 		return review.Sheet{}, err
 	}
@@ -156,5 +158,6 @@ func reviewRows(s review.Sheet) []reviewRow {
 		rows = append(rows, reviewRow{Section: "spec-" + string(c.Kind), File: c.File, Line: c.Line, Text: c.Name})
 	}
 	add("approval", s.Approval)
+	add("information", s.Info)
 	return rows
 }

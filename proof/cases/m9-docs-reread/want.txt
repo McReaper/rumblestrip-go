@@ -2,4 +2,5 @@
 # third doc is still due.
 !isolated
 !delete internal/platform/
-!expect-none docs
+# No doc to reread is left, but AGENTS.md names the platform it deletes.
+docs/agents-path AGENTS.md:"`internal/platform/`" ^E1: AGENTS\.md names internal/platform/, which doesn't exist

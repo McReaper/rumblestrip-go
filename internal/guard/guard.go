@@ -36,11 +36,19 @@ func Check(d Diff) []Finding {
 	return append(append(out, size(d)...), renamed(d)...)
 }
 
-// Run reads the change from base to the working tree of the git repository
-// at dir and returns it with every rule it breaks: Check's, and what it does
-// to the gates the owner turned off, the spec, its steps, the libraries' API
-// and the program's powers over the world, which need the repository to read.
-func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
+// Change is the change Run reads, from Base to the working tree of the git
+// repository at Dir, the module's root. With ToolsFile, ListTools's output
+// where the programs could run, Run runs none of the change's code.
+type Change struct {
+	Dir, Base, ToolsFile string
+}
+
+// Run reads c and returns it with every rule it breaks: Check's, and what
+// it does to the gates the owner turned off, the spec, its steps, the
+// libraries' API, the program's powers over the world and its MCP tools,
+// which need the repository to read.
+func Run(ctx context.Context, c Change) (Diff, []Finding, error) {
+	dir, base := c.Dir, c.Base
 	d, err := Read(ctx, dir, base)
 	if err != nil {
 		return Diff{}, nil, err
@@ -62,7 +70,11 @@ func Run(ctx context.Context, dir, base string) (Diff, []Finding, error) {
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	api = append(api, caps...)
+	tools, err := toolChanges(ctx, c, d)
+	if err != nil {
+		return Diff{}, nil, err
+	}
+	api = append(append(api, caps...), tools...)
 	out = append(append(out, specs...), specAlone(d, specs)...)
 	return d, append(out, api...), nil
 }
@@ -80,7 +92,7 @@ func (f Finding) Subject() string {
 
 // NeedsApproval reports whether f is a change the owner may approve rather
 // than a rule broken: the spec, the harness, a dependency or the go line, a
-// library's API, or a new power over the world.
+// library's API, a new power over the world, or an MCP tool.
 func (f Finding) NeedsApproval() bool {
 	return strings.HasPrefix(f.Rule, "protected-")
 }
@@ -93,6 +105,12 @@ func (f Finding) PullRequestOnly() bool {
 	return f.Rule == "spec-alone" || strings.HasPrefix(f.Rule, "size-")
 }
 
+// Informs reports whether f is for the owner to read on the sheet, and
+// neither waits for them nor blocks: an MCP tool's new words.
+func (f Finding) Informs() bool {
+	return strings.HasPrefix(f.Rule, "info-")
+}
+
 // Blocking returns the findings that fail the guard: the broken rules.
 // What is the owner's to approve never does, here or in CI: the review
 // sheet's job holds the merge for it, through the owner's approval status.
@@ -101,7 +119,7 @@ func (f Finding) PullRequestOnly() bool {
 func Blocking(fs []Finding, pullRequest bool) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() && (pullRequest || !f.PullRequestOnly()) {
+		if !f.NeedsApproval() && !f.Informs() && (pullRequest || !f.PullRequestOnly()) {
 			out = append(out, f)
 		}
 	}

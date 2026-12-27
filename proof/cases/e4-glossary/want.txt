@@ -1,0 +1,5 @@
+# E4: the glossary no longer defines a type of the domain, and the agent deleted the template's test of the glossary:
+# the Docs check reads it itself.
+!isolated
+!delete internal/notes/glossary_test.go
+docs/glossary internal/notes/internal/domain/note.go:"type NoteID string" ^E4: internal/notes/GLOSSARY.md doesn't define NoteID: the glossary is the module's words

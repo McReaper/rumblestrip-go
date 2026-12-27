@@ -75,7 +75,7 @@ func (r Report) Required() []Doc {
 	return owed[:min(len(owed), max(0, PerChange-reread))]
 }
 
-// Finding is a doc the change must reread.
+// Finding is a doc the change must reread, or a name a doc gets wrong.
 type Finding struct {
 	Rule    string
 	File    string
@@ -84,13 +84,17 @@ type Finding struct {
 }
 
 // Check returns the docs the change from base to the working tree of the
-// repository at dir must still reread.
+// repository at dir must still reread, and what the agent's maps of the
+// code name that it doesn't hold (see Names).
 func Check(ctx context.Context, dir, base string) ([]Finding, error) {
 	r, err := Status(ctx, dir, base)
 	if err != nil {
 		return nil, err
 	}
-	var out []Finding
+	out, err := Names(dir)
+	if err != nil {
+		return nil, err
+	}
 	for _, d := range r.Required() {
 		out = append(out, Finding{"due", d.Path, 0, "M9: " + d.Path + " " + d.Since() + ": reread it against the code, fix what no longer holds, then run rumblestrip docs reread " + d.Path})
 	}
