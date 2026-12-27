@@ -71,7 +71,7 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	case o.post.on:
 		return o.post.sheet(ctx, out, s)
 	case o.labels:
-		_, err = io.WriteString(out, s.LabelLines())
+		_, err = io.WriteString(out, review.LabelLines(s.Labels()))
 	case o.asJSON:
 		err = json.NewEncoder(out).Encode(s.Rows())
 	case o.approval:

@@ -5,13 +5,12 @@ import (
 	"strings"
 )
 
-// LabelLines are the sheet's Labels as a step reads them, a line each, by
-// name: +name to add the label, -name to remove it.
+// LabelLines are labels, as Sheet.Labels gives them, as a step reads
+// them, a line each, by name: +name to add the label, -name to remove it.
 //
 // WHY: the names are sorted from a slice, not through maps.Keys: capslock
 // can't follow an iterator, and would give the package every power.
-func (s Sheet) LabelLines() string {
-	labels := s.Labels()
+func LabelLines(labels map[string]bool) string {
 	names := make([]string, 0, len(labels))
 	for name := range labels {
 		names = append(names, name)

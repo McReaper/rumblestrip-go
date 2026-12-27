@@ -30,11 +30,15 @@ func TestRowsListTheSpecThenTheApprovalThenTheInformation(t *testing.T) {
 	}
 }
 
-// WHY: the label step adds a label the sheet earns and removes the others.
+// WHY: the label step adds a label the sheet earns and removes the others,
+// in the order of their names.
 func TestLabelLinesAddTheLabelsTheSheetEarns(t *testing.T) {
 	for state, want := range map[review.State]string{review.Waiting: "+human-review\n", review.Approved: "-human-review\n", review.NothingToApprove: "-human-review\n"} {
-		if got := (review.Sheet{State: state}).LabelLines(); got != want {
+		if got := review.LabelLines(review.Sheet{State: state}.Labels()); got != want {
 			t.Errorf("a sheet %s: LabelLines = %q, want %q", state, got, want)
 		}
+	}
+	if got, want := review.LabelLines(map[string]bool{"spec": true, "human-review": false, "api": true}), "+api\n-human-review\n+spec\n"; got != want {
+		t.Errorf("three labels: LabelLines = %q, want %q", got, want)
 	}
 }
