@@ -60,12 +60,14 @@ jobs:
       contents: read # the gates the owner turned off
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
-      update: ${{ steps.update.outputs.update }}
+      update: ${{ steps.gates.outputs.update }}
       gates: ${{ steps.gates.outputs.gates }}
       off: ${{ steps.gates.outputs.off }}
+      ci: ${{ steps.gates.outputs.ci }}
     steps:
       - name: Which rumblestrip commit is this workflow?
         id: rumblestrip
+        shell: bash
         run: |
           token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
           payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
@@ -75,15 +77,23 @@ jobs:
             [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
           esac
-      - name: Is it a bot's dependency update?
-        # Dependabot's, Renovate's or the caller's updates bot's, and nothing
-        # else: no agent wrote it, so the gates that judge an agent's work,
-        # and the review sheet, stay out of it. Rumblestrip decides, in its
-        # image, only on a bot's pull request: every commit must be the
-        # bot's, and every change a go.mod, a go.sum or a pin's ref, in a
-        # workflow or the Claude Code settings, at the commit this run
-        # judges. A commit pushed onto the bot's branch runs every gate.
-        id: update
+      - name: Which gates judge this change?
+        # A gate this change can't fail gets no job. rumblestrip ci gates
+        # picks them, in Rumblestrip's image, from rumblestrip check's. A
+        # bot's dependency update, Dependabot's, Renovate's or the caller's
+        # updates bot's, runs what shows the update works: no agent wrote
+        # it, so the gates that judge an agent's work, and the review sheet,
+        # stay out of it. Every commit must be the bot's, and every change a
+        # go.mod, a go.sum or a pin's ref, in a workflow or the Claude Code
+        # settings, at the commit this run judges: a commit pushed onto the
+        # bot's branch runs every gate. A spec's pull request, which changes
+        # features/ alone, runs what judges the spec and its steps. A gate
+        # the owner turned off in .rumblestrip/gates.json gets no job
+        # either: as the base has it, so a change can't turn its own off.
+        # A change to the workflows, Rumblestrip's pin say, is the owner's
+        # to merge: the App may not change the CI.
+        id: gates
+        shell: bash
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           UPDATES_BOT: ${{ inputs.updates-bot }}
@@ -91,85 +101,12 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           IMAGE: ghcr.io/mcreaper/rumblestrip:sha-${{ steps.rumblestrip.outputs.version }}
         run: |
-          set -eu
-          bot=false
-          case $AUTHOR in
-            'dependabot[bot]' | 'renovate[bot]') bot=true ;;
-          esac
-          if [ -n "$UPDATES_BOT" ] && [ "$AUTHOR" = "$UPDATES_BOT" ]; then
-            bot=true
-          fi
-          update=false
-          if [ "$bot" = true ]; then
-            update=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip update --repo "$REPO" --pr "$PR" --bot "$AUTHOR" --head "$HEAD_SHA")
-          fi
-          echo "update=$update" >> "$GITHUB_OUTPUT"
-      - name: Which gates judge this change?
-        # A gate this change can't fail gets no job. A bot's dependency
-        # update runs what shows the update works: the dependencies, the
-        # tests, which build the code, the spec, and Rumblestrip's files,
-        # whose pins a move of Rumblestrip's keeps in step. A spec's pull request,
-        # which changes features/ alone, runs what judges the spec and its
-        # steps: their lint, the spec, the guard, the secrets and the title.
-        # A gate the owner turned off in .rumblestrip/gates.json gets no job
-        # either: as the base has it, so a change can't turn its own off.
-        id: gates
-        env:
-          UPDATE: ${{ steps.update.outputs.update }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-        run: |
-          set -eu
-          all='golangci-lint-linux Lint (Linux)
-          rumblestrip-vet-linux Rumblestrip analyzers (Linux)
-          golangci-lint-windows Lint (Windows)
-          rumblestrip-vet-windows Rumblestrip analyzers (Windows)
-          go-arch-lint Architecture
-          sweep Sweep
-          deadcode Dead code
-          nilaway Nil safety
-          dependencies Dependencies
-          go-test Tests
-          spec Spec
-          guard Guard
-          docs Docs
-          actionlint Workflows
-          zizmor Workflow security
-          shellcheck Shell scripts
-          psscriptanalyzer PowerShell scripts
-          gitleaks Secrets
-          rumblestrip-files Rumblestrip files
-          title Title
-          mutate Mutation'
-          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate --jq '.[] | .filename, (.previous_filename // empty)')
-          if content=$(gh api "repos/$REPO/contents/.rumblestrip/gates.json?ref=$BASE_SHA" --jq .content 2> "$RUNNER_TEMP/off.err"); then
-            off=$(printf '%s' "$content" | base64 -d)
-          elif grep -q 'HTTP 404' "$RUNNER_TEMP/off.err"; then
-            off='{}'
-          else
-            cat "$RUNNER_TEMP/off.err" >&2
-            exit 1
-          fi
-          if [ "$UPDATE" = true ]; then
-            only='dependencies go-test spec rumblestrip-files'
-          elif [ -n "$files" ] && ! printf '%s\n' "$files" | grep -v '^features/' > /dev/null; then
-            only='golangci-lint-linux rumblestrip-vet-linux golangci-lint-windows rumblestrip-vet-windows spec guard gitleaks title'
-          else
-            only=''
-          fi
-          printf '%s\n' "$all" | sed 's/^ *//' | jq -R -s -c 'split("\n") | map(select(. != "") | capture("^(?<id>[^ ]+) (?<title>.+)$"))' > "$RUNNER_TEMP/all.json"
-          gates=$(ONLY="$only" OFF="$off" jq -c '
-            (env.ONLY | split(" ") | map(select(. != ""))) as $only
-            | (env.OFF | fromjson | .off // {}) as $off
-            | map(select(($only | length) == 0 or (.id as $id | $only | index($id))))
-            | map(select($off[.id] == null))' "$RUNNER_TEMP/all.json")
-          off=$(OFF="$off" jq -c '(env.OFF | fromjson | .off // {}) as $off | map(select($off[.id] != null) | {title, why: $off[.id]})' "$RUNNER_TEMP/all.json")
-          echo "gates=$gates" >> "$GITHUB_OUTPUT"
-          echo "off=$off" >> "$GITHUB_OUTPUT"
+          plan=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip ci gates --repo "$REPO" --pr "$PR" \
+            --author "$AUTHOR" --updates-bot "$UPDATES_BOT" --head "$HEAD_SHA" --base "$BASE_SHA")
+          echo "$plan" >> "$GITHUB_OUTPUT"
 
   gate:
     # One job a gate, all at once: the checks list says which one failed.
@@ -201,6 +138,7 @@ jobs:
           GATE: ${{ matrix.gate.id }}
           BASE: ${{ github.event.pull_request.base.ref }}
           TITLE: ${{ github.event.pull_request.title }}
+        shell: bash
         run: |
           # The app's own Go, as its toolchain line names it: the image's may
           # be newer, and govulncheck judges the standard library of the Go
@@ -243,7 +181,6 @@ jobs:
       statuses: write # the owner's approval
     outputs:
       approval: ${{ steps.sheet.outputs.approval }}
-      ci: ${{ steps.sheet.outputs.ci }}
       release: ${{ steps.release.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -256,6 +193,7 @@ jobs:
         # the tag; when it doesn't answer, the commit is the release, and
         # the job goes on to post the owner's approval.
         id: release
+        shell: bash
         run: |
           echo "release=$(rumblestrip version)" >> "$GITHUB_OUTPUT"
       - name: Which commits has the owner approved?
@@ -274,6 +212,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
           OWNER: ${{ inputs.owner }}
+        shell: bash
         run: |
           set -eu
           mkdir -p "$RUNNER_TEMP/approved-trees"
@@ -291,6 +230,10 @@ jobs:
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status
+        # rumblestrip review posts the comment, the label and the status. A
+        # bot's dependency update gets a comment and labels only when
+        # something of the owner's waits, or waited: the sheet says what.
+        # One that changes nothing of theirs merges without a word.
         id: sheet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,45 +244,11 @@ jobs:
           OWNER: ${{ inputs.owner }}
           APPROVED: ${{ steps.approval.outputs.approved || 'false' }}
           UPDATE: ${{ needs.version.outputs.update }}
+        shell: bash
         run: |
-          set -eu
-          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" "$@"; }
-          state=$(review --approval)
-          # A bot's dependency update gets a comment and labels only when
-          # something of the owner's waits, or waited: the sheet says what.
-          # One that changes nothing of theirs merges without a word.
-          url="https://github.com/$REPO/pull/$PR"
-          read_what="Rumblestrip's comment says what to read"
-          quiet=false
-          if [ "$UPDATE" = true ] && [ "$state" = none ] && [ -z "$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)" ]; then
-            quiet=true
-          fi
-          if [ "$quiet" = false ]; then
-            sheet="$RUNNER_TEMP/sheet.md"
-            review > "$sheet"
-            url=$(rumblestrip comment --repo "$REPO" --pr "$PR" --sheet "$sheet")
-            review --labels | while read -r label; do
-              name=${label#?}
-              case $label in
-                +*) gh label create "$name" --repo "$REPO" --force --color FBCA04 --description "Waiting for the owner's approval: Rumblestrip's comment says what to read" > /dev/null
-                    gh pr edit "$PR" --repo "$REPO" --add-label "$name" > /dev/null ;;
-                -*) gh pr edit "$PR" --repo "$REPO" --remove-label "$name" > /dev/null 2>&1 || true ;;
-              esac
-            done
-          fi
-          case $state in
-            waiting) status=pending; description="Waiting for $OWNER's approval: $read_what" ;;
-            approved) status=success; description="Approved by $OWNER" ;;
-            *) status=success; description="Nothing to approve" ;;
-          esac
-          gh api "repos/$REPO/statuses/$HEAD" --method POST -f state="$status" -f context="Rumblestrip / Owner approval" \
-            -f description="$description" -f target_url="$url" > /dev/null
-          echo "approval=$state" >> "$GITHUB_OUTPUT"
-          # A change to the workflows, Rumblestrip's pin say, is the owner's
-          # to merge: the App may not change the CI.
-          ci=$(gh api "repos/$REPO/pulls/$PR/files?per_page=100" --jq 'any(.[]; .filename | startswith(".github/workflows/"))')
-          echo "ci=${ci:-false}" >> "$GITHUB_OUTPUT"
+          approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" \
+            --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
+          echo "$approval" >> "$GITHUB_OUTPUT"
 
   check:
     # The job the ruleset requires: every gate passed. It runs whatever the
@@ -377,6 +286,7 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           BASE_PR: ${{ github.event.pull_request.base.ref }}
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
+        shell: bash
         run: |
           for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
             stack=$(gh api "repos/$REPO/pulls/$PR" -H "X-GitHub-Api-Version: 2026-03-10" --jq '.stack.number // empty')
@@ -403,10 +313,11 @@ jobs:
           BASE: ${{ github.event.pull_request.base.ref }}
           DEFAULT: ${{ github.event.repository.default_branch }}
           APPROVAL: ${{ needs.review.outputs.approval }}
-          CHANGES_CI: ${{ needs.review.outputs.ci }}
+          CHANGES_CI: ${{ needs.version.outputs.ci }}
           HAS_APP: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID != '' && secrets.RUMBLESTRIP_APP_KEY != '' }}
           NEEDS: ${{ needs.version.result }} ${{ needs.gate.result }} ${{ needs.review.result }}
           OFF: ${{ needs.version.outputs.off }}
+        shell: bash
         run: |
           set -eu
           jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
@@ -475,7 +386,7 @@ jobs:
     # co-author.
     name: Merge
     needs: [version, check, review]
-    if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting' && needs.review.outputs.ci != 'true'
+    if: github.event.pull_request.base.ref == github.event.repository.default_branch && needs.review.outputs.approval != 'waiting' && needs.version.outputs.ci != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     container:
@@ -489,6 +400,7 @@ jobs:
         env:
           HAS_APP: ${{ secrets.RUMBLESTRIP_APP_CLIENT_ID != '' && secrets.RUMBLESTRIP_APP_KEY != '' }}
           REPO: ${{ github.repository }}
+        shell: bash
         run: |
           if [ "$HAS_APP" != true ]; then
             echo "::error title=No App to merge as::Rumblestrip merges as a GitHub App, and $REPO gives it none: the owner runs rumblestrip init github --repo $REPO with the App's RUMBLESTRIP_APP_CLIENT_ID and RUMBLESTRIP_APP_KEY"
@@ -511,6 +423,7 @@ jobs:
           DEFAULT: ${{ github.event.repository.default_branch }}
           OWNER: ${{ inputs.owner }}
           RELEASE: ${{ needs.review.outputs.release }}
+        shell: bash
         run: |
           set -eu
           api() { gh api -H "X-GitHub-Api-Version: 2026-03-10" "$@"; }
