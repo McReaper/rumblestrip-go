@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 )
 
 // WHY: plugin/bin/rumblestrip runs in a repository rumblestrip init set
@@ -187,6 +188,31 @@ func TestThePluginNeedsAPinnedRepository(t *testing.T) {
 	}
 	if got := r.given("{}").run(t, "", "hook", "session-start"); got.code != 0 || !strings.HasSuffix(got.out, "pins no Rumblestrip version: the owner runs rumblestrip init. Until then, Rumblestrip refuses every command and edit.\n") {
 		t.Errorf("in a repository with no pin, a session's start ended %d: %q", got.code, got.out)
+	}
+}
+
+// WHY: the relay installs the commit rumblestrip reads as the pin, whose
+// image that binary then runs. A commented line pins nothing, nor does one
+// with more after the release.
+func TestThePluginInstallsThePinRumblestripReads(t *testing.T) {
+	parallel(t)
+	r := newRelay(t)
+	caller := filepath.Join(r.dir, ".github", "workflows", "rumblestrip.yml")
+	data, err := os.ReadFile(caller)
+	if err != nil {
+		t.Fatal(err)
+	}
+	older := "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + strings.Repeat("cd", 20) + " # v0.1.0"
+	data = append([]byte("#"+older+"\n"+older+" more\n"), data...)
+	if err := os.WriteFile(caller, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := pin.First(data, "check"); !ok || v.Commit != r.commit {
+		t.Fatalf("rumblestrip reads the pin as %+v, want %s", v, r.commit)
+	}
+	r.given("{}").run(t, "", "hook", "pre-tool")
+	if calls := r.calls(t); !strings.HasPrefix(calls, "go install github.com/McReaper/rumblestrip-go/cmd/rumblestrip@"+r.commit+"\n") {
+		t.Errorf("the relay called:\n%s\nwant the install of %s first", calls, r.commit)
 	}
 }
 

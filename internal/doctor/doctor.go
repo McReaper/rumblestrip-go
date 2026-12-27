@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
@@ -118,7 +119,7 @@ func image(ctx context.Context, r Repository) Line {
 	if err != nil {
 		return Line{false, "the pin: " + err.Error()}
 	}
-	published, err := r.Published(ctx, "sha-"+commit)
+	published, err := r.Published(ctx, pin.ImageTag(commit))
 	switch {
 	case err != nil:
 		return Line{false, "the pin: is Rumblestrip's image for " + commit[:7] + " published? " + err.Error()}

@@ -1,12 +1,12 @@
 // Command rumblestrip runs Rumblestrip's checks on a repository.
 //
-//	rumblestrip guard --base origin/main [--json]
-//	rumblestrip check [--base origin/main] [--only id,...] [--title "..."] [--pull-request] [--github]
+//	rumblestrip guard [--base <branch>] [--json]
+//	rumblestrip check [--base <branch>] [--only id,...] [--title "..."] [--pull-request] [--github]
 //	rumblestrip sweep [--json]
-//	rumblestrip mutate [--base origin/main] [--min 0.8]
-//	rumblestrip review [--base origin/main] [--approved] [--approved-trees dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
-//	rumblestrip spec [--base origin/main] [--json]
-//	rumblestrip loosened [--base origin/main] [--github | --markdown]
+//	rumblestrip mutate [--base <branch>] [--min 0.8]
+//	rumblestrip review [--base <branch>] [--approved] [--approved-trees dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
+//	rumblestrip spec [--base <branch>] [--json]
+//	rumblestrip loosened [--base <branch>] [--github | --markdown]
 //	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
 //	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--trees dir]
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
@@ -19,6 +19,7 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -28,6 +29,8 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/launch"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -60,12 +63,22 @@ type guardOptions struct {
 func guardCommand(out io.Writer) *cobra.Command {
 	var o guardOptions
 	cmd := leaf("guard", "Check a change for bypasses, protected files and size", func(cmd *cobra.Command) error { return runGuard(cmd.Context(), out, o) })
-	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
+	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
 	return cmd
 }
 
+// WHY: in Rumblestrip's image, the plugin's launcher names origin's
+// default branch, as git on the host reads it, with the user's
+// credentials, which git in the image lacks to ask a private origin.
+func named(base string) string { return cmp.Or(base, os.Getenv(launch.DefaultBranchEnv)) }
+
+func baseOf(ctx context.Context, dir, base string) string {
+	return git.Base(ctx, dir, named(base))
+}
+
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
+	o.base = baseOf(ctx, ".", o.base)
 	d, findings, err := guard.Run(ctx, ".", o.base)
 	if err != nil {
 		return err

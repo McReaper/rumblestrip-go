@@ -83,6 +83,22 @@ func DefaultBranch(ctx context.Context, dir string) (string, error) {
 	return "origin/" + m[1], nil
 }
 
+// Base returns base or, base empty, the branch a change in the repository
+// at dir goes into: origin's default branch, as DefaultBranch names it.
+//
+// WHY: a clone that can't tell origin's default branch, offline with no
+// origin/HEAD, still has main, GitHub's default, to try.
+func Base(ctx context.Context, dir, base string) string {
+	if base != "" {
+		return base
+	}
+	branch, err := DefaultBranch(ctx, dir)
+	if err != nil {
+		return "origin/main"
+	}
+	return branch
+}
+
 // Toplevel returns the root of the working tree dir is in.
 func Toplevel(ctx context.Context, dir string) (string, error) {
 	out, err := Run(ctx, dir, "rev-parse", "--show-toplevel")

@@ -89,15 +89,18 @@ func (l *Launcher) runArgs(gitFile string) []string {
 
 // WHY: Claude Code gives a hook the host's paths, which the hook in the
 // image reads against RUMBLESTRIP_HOST_ROOT; git there takes the checkout's
-// line endings as git here does.
+// line endings as git here does, and the default branch git here names.
 func (l *Launcher) exec(ctx context.Context, in io.Reader, args []string) (int, error) {
 	r := l.Repo
 	a := []string{
 		"exec", "--interactive", "--workdir", "/work/" + r.Prefix,
 		"--env", "RUMBLESTRIP_HOST_ROOT=" + r.Root, "--env", "RUMBLESTRIP_ROOT=/work",
 		"--env", "GIT_CONFIG_COUNT=1", "--env", "GIT_CONFIG_KEY_0=core.autocrlf", "--env", "GIT_CONFIG_VALUE_0=" + r.Autocrlf,
-		r.Container(), "rumblestrip",
 	}
+	if r.DefaultBranch != "" {
+		a = append(a, "--env", DefaultBranchEnv+"="+r.DefaultBranch)
+	}
+	a = append(a, r.Container(), "rumblestrip")
 	return l.Docker.Attached(ctx, IO{In: in, Out: l.IO.Out, Err: l.IO.Err}, append(a, args...)...)
 }
 
