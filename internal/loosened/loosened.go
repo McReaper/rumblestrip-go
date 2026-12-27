@@ -5,15 +5,18 @@
 package loosened
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
@@ -23,7 +26,7 @@ import (
 // every rule.
 const CI = ".github/workflows/ci.yml"
 
-var wantFile = regexp.MustCompile(`^proof/cases/([^/]+)/want\.txt$`)
+var wantFile = regexp.MustCompile(`^proof/cases/[^/]+/want\.txt$`)
 
 // List returns, in plain words, what the change from base's merge base to
 // the working tree of the repository whose top is dir loosens, in the
@@ -56,32 +59,47 @@ type change struct {
 }
 
 func (c change) of(ctx context.Context, f guard.File) ([]string, error) {
-	switch {
-	case f.Path == CI || f.OldPath == CI:
-		return []string{ciChange(f)}, nil
-	case f.Path == guard.GatesFile || f.OldPath == guard.GatesFile:
+	for _, p := range []string{f.Path, f.OldPath} {
+		if what, ok := watched(p); ok {
+			return []string{watchedChange(what, f)}, nil
+		}
+	}
+	if f.Path == guard.GatesFile || f.OldPath == guard.GatesFile {
 		return c.turnedOff(ctx), nil
 	}
-	was := f.Path
-	if f.OldPath != "" {
-		was = f.OldPath
-	}
-	m := wantFile.FindStringSubmatch(was)
-	if m == nil || f.Status == 'A' {
+	was, now := cmp.Or(f.OldPath, f.Path), f.Path
+	if !wantFile.MatchString(was) || f.Status == 'A' {
 		return nil, nil
 	}
-	return c.wants(ctx, m[1])
+	if !wantFile.MatchString(now) {
+		now = was
+	}
+	return c.wants(ctx, was, now)
 }
 
-func ciChange(f guard.File) string {
-	what := "changes: " + lines(len(f.Added)) + " added and " + lines(f.Removed) + " removed"
+// WHY: the step runs the change's own lister, so a change to it, or to the
+// proof's reader of the wants, could hide what it would list.
+func watched(p string) (string, bool) {
+	switch {
+	case p == CI:
+		return "The workflow that judges every change to Rumblestrip", true
+	case strings.HasPrefix(p, "internal/loosened/") || p == "cmd/rumblestrip/loosened.go" || p == "proof/loosened_test.go":
+		return "The code that lists what a change loosens", true
+	case p == "proof/harness_test.go":
+		return "The proof's reader of the cases' wants", true
+	}
+	return "", false
+}
+
+func watchedChange(what string, f guard.File) string {
+	how := "changes: " + lines(len(f.Added)) + " added and " + lines(f.Removed) + " removed"
 	switch {
 	case f.Status == 'D':
-		what = "is deleted"
-	case f.Path != CI:
-		what = "moves to " + guard.CodeSpan(f.Path)
+		how = "is deleted"
+	case f.OldPath != "" && f.OldPath != f.Path:
+		how = "moves to " + guard.CodeSpan(f.Path)
 	}
-	return "The workflow that judges every change to Rumblestrip, " + guard.CodeSpan(CI) + ", " + what + "."
+	return what + ", " + guard.CodeSpan(cmp.Or(f.OldPath, f.Path)) + ", " + how + "."
 }
 
 func lines(n int) string {
@@ -111,20 +129,20 @@ func (c change) turnedOff(ctx context.Context) []string {
 	return out
 }
 
-func (c change) wants(ctx context.Context, name string) ([]string, error) {
-	p := "proof/cases/" + name + "/want.txt"
-	before, err := git.Run(ctx, c.dir, "show", c.base+":"+p)
+// WHY: a case git sees renamed is compared with what it was.
+func (c change) wants(ctx context.Context, was, now string) ([]string, error) {
+	before, err := git.Run(ctx, c.dir, "show", c.base+":"+was)
 	if err != nil {
 		return nil, err
 	}
-	after, err := readFile(c.dir, p)
+	after, err := readFile(c.dir, now)
 	if errors.Is(err, fs.ErrNotExist) {
-		return []string{"The case " + guard.CodeSpan(name) + " is removed, with every finding it wanted."}, nil
+		return []string{"The case " + guard.CodeSpan(path.Base(path.Dir(was))) + " is removed, with every finding it wanted."}, nil
 	}
 	if err != nil {
 		return nil, err
 	}
-	return compare(name, wantsIn(before), wantsIn(after)), nil
+	return compare(path.Base(path.Dir(now)), wantsIn(before), wantsIn(after)), nil
 }
 
 func readFile(dir, p string) (string, error) {
