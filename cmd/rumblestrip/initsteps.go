@@ -13,7 +13,7 @@ import (
 
 // WHY: one App acts in every repository of its owner: init creates it
 // only when neither the repository nor the machine has one.
-func agentApp(ctx context.Context, out io.Writer, o initOptions) (*appOptions, error) {
+func agentApp(ctx context.Context, out io.Writer, o initOptions) (*ghapp.App, error) {
 	id, err := appToName(ctx, o.clientID)
 	if err != nil {
 		return nil, fmt.Errorf("rumblestrip init: %w", err)
@@ -28,15 +28,15 @@ func agentApp(ctx context.Context, out io.Writer, o initOptions) (*appOptions, e
 		}
 		id = created.ClientID
 	}
-	app := &appOptions{clientID: id, key: os.Getenv("RUMBLESTRIP_APP_KEY")}
-	if err := app.resolve(ctx); err != nil {
+	app := &ghapp.App{ClientID: id, Key: os.Getenv("RUMBLESTRIP_APP_KEY")}
+	if err := app.Resolve(ctx); err != nil {
 		return nil, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	return app, nil
 }
 
 type installTarget struct {
-	app  *appOptions
+	app  *ghapp.App
 	repo string
 }
 
@@ -44,7 +44,7 @@ type installTarget struct {
 // browser: init gives the page, and waits until the installation is there.
 func awaitInstallation(ctx context.Context, out io.Writer, t installTarget) error {
 	c := ghapp.NewClient()
-	jwt, err := t.app.jwt(ctx)
+	jwt, err := t.app.JWT(ctx)
 	if err != nil {
 		return fmt.Errorf("rumblestrip init: %w", err)
 	}
@@ -73,7 +73,7 @@ func pollInstallation(ctx context.Context, c ghapp.Client, t installTarget) erro
 			return fmt.Errorf("rumblestrip init: the App isn't installed on %s after a quarter of an hour: install it, then run rumblestrip init again", t.repo)
 		case <-tick.C:
 		}
-		jwt, err := t.app.jwt(ctx)
+		jwt, err := t.app.JWT(ctx)
 		if err != nil {
 			return fmt.Errorf("rumblestrip init: %w", err)
 		}
