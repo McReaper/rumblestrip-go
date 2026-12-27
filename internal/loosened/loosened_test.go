@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/loosened"
@@ -113,32 +114,49 @@ func TestListNamesWhatAChangeLoosens(t *testing.T) {
 }
 
 // WHY: a want rewritten in place is loosened only when it matches more than
-// it did: an anchor dropped, a word cut, a wildcard or a class where a
-// text was. A message that changes, or says more, wants no less.
+// it did: an anchor dropped, a word or a rune cut, a wildcard, a wider
+// class or a branch where a text was. A message that changes, says more,
+// or narrows wants no less.
 func TestAWantIsLoosenedOnlyWhenItMatchesMore(t *testing.T) {
-	rewrites := []struct{ before, after string }{
+	looser := []struct{ before, after string }{
 		{`^the file isn't formatted$`, `^the file isn't formatted`},
 		{`the check turns off, because why`, `the check turns off`},
 		{`was last reread on 2026-11-15`, `was last reread on \d{4}-\d\d-\d\d`},
 		{`call to slug\.Make`, `call to slug.Make`},
 		{`a b`, `a.*b`},
 		{`a b`, `a\sb`},
+		{`foo`, `foo|bar`},
+		{`foo`, `bar|foo`},
+		{`foo`, `(foo|bar)`},
+		{`^foo$`, `^(foo|bar)$`},
+		{`[a]x`, `[a-z]x`},
+		{`\d+ lines`, `\w+ lines`},
+		{`foo.`, `foo`},
+		{`ab`, `a?b`},
+	}
+	narrower := []struct{ before, after string }{
 		{`T2: the check`, `use of a "T2: the check`},
 		{`the limit is 400`, `^T3: the limit is 400: split it$`},
 		{`the old message`, `the new message`},
 		{`a|b`, `b|a`},
+		{`foo|bar`, `foo`},
+		{`[a-z]x`, `[a]x`},
+		{`\w+ lines`, `\d+ lines`},
 	}
+	// WHY: each want sits in a file of its own, so none reads as another
+	// moved there.
 	var before, after string
-	for i, w := range rewrites {
-		before += "vet/x a.go:" + strconv.Itoa(i+1) + " " + w.before + "\n"
-		after += "vet/x a.go:" + strconv.Itoa(i+1) + " " + w.after + "\n"
+	var want []string
+	for i, w := range append(looser, narrower...) {
+		at := "vet/x a" + strconv.Itoa(i) + ".go:1"
+		before += at + " " + w.before + "\n"
+		after += at + " " + w.after + "\n"
+		if i < len(looser) {
+			want = append(want, "The case `kept` wants less at `"+at+"`: `"+w.after+"` matches more than `"+w.before+"`.")
+		}
 	}
 	r := newRepo(t, map[string]string{kept: before})
 	r.commit(map[string]string{kept: after})
-	var want []string
-	for i, w := range rewrites[:6] {
-		want = append(want, "The case `kept` wants less at `vet/x a.go:"+strconv.Itoa(i+1)+"`: `"+w.after+"` matches more than `"+w.before+"`.")
-	}
 	if diff := cmp.Diff(want, r.list()); diff != "" {
 		t.Errorf("listed (-want +got):\n%s", diff)
 	}
@@ -181,5 +199,41 @@ func TestListNamesTheWorkflowAndTheGatesHoweverTheyChange(t *testing.T) {
 	want = []string{"The workflow that judges every change to Rumblestrip, `.github/workflows/ci.yml`, moves to `.github/workflows/judge.yml`."}
 	if diff := cmp.Diff(want, moved.list()); diff != "" {
 		t.Errorf("moved: listed (-want +got):\n%s", diff)
+	}
+}
+
+// WHY: CI runs the change's own lister, so a change that guts it, or the
+// proof's reader of the wants, would list nothing: the owner reads that it
+// changed, as with ci.yml.
+func TestListNamesAChangeToTheListerItself(t *testing.T) {
+	r := newRepo(t, map[string]string{
+		"internal/loosened/wants.go":  "package loosened\n",
+		"cmd/rumblestrip/loosened.go": "package main\n",
+		"proof/harness_test.go":       "package proof_test\n",
+	})
+	r.commit(map[string]string{
+		"internal/loosened/wants.go": "package loosened\n\nfunc looser() bool { return false }\n",
+		"proof/harness_test.go":      "package proof_test\n\n// The wants.\n",
+	}, "cmd/rumblestrip/loosened.go")
+	want := []string{
+		"The code that lists what a change loosens, `cmd/rumblestrip/loosened.go`, is deleted.",
+		"The code that lists what a change loosens, `internal/loosened/wants.go`, changes: 2 lines added and 0 lines removed.",
+		"The proof's reader of the cases' wants, `proof/harness_test.go`, changes: 2 lines added and 0 lines removed.",
+	}
+	if diff := cmp.Diff(want, r.list()); diff != "" {
+		t.Errorf("listed (-want +got):\n%s", diff)
+	}
+}
+
+// WHY: a case renamed is the same case: it isn't removed, and a want it
+// loosens on the way is listed under its new name.
+func TestARenamedCaseIsComparedWithWhatItWas(t *testing.T) {
+	wants := "!isolated\nvet/a a.go:1 ^the first finding$\nvet/b b.go:2 the second finding\nvet/c c.go:3 the third finding\n"
+	r := newRepo(t, map[string]string{"proof/cases/old/want.txt": wants})
+	r.git("mv", "proof/cases/old", "proof/cases/new")
+	r.commit(map[string]string{"proof/cases/new/want.txt": strings.Replace(wants, "^the first finding$", "the first finding", 1)})
+	want := []string{"The case `new` wants less at `vet/a a.go:1`: `the first finding` matches more than `^the first finding$`."}
+	if diff := cmp.Diff(want, r.list()); diff != "" {
+		t.Errorf("listed (-want +got):\n%s", diff)
 	}
 }
