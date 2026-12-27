@@ -5,6 +5,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/capslock"
@@ -13,11 +14,13 @@ import (
 
 const module = "example.com/app"
 
-// WHY: the fake capslock prints, for the system -goos names, the JSON in
-// <system>.json of FAKE_CAPSLOCK, or else <system>.err on stderr and exits
-// 1. chmod makes it executable, as the proofs' fake gh is: gosec holds
-// Go's own file modes to 0600.
+// WHY: the fake capslock keeps the capability map it is given in
+// <system>.map of FAKE_CAPSLOCK, then prints, for the system -goos names,
+// the JSON in <system>.json, or else <system>.err on stderr and exits 1.
+// chmod makes it executable, as the proofs' fake gh is: gosec holds Go's
+// own file modes to 0600.
 const fakeCapslock = `#!/bin/sh
+[ "$7" = -capability_map ] && cat "$8" > "$FAKE_CAPSLOCK/$2.map"
 if [ -f "$FAKE_CAPSLOCK/$2.json" ]; then
 	cat "$FAKE_CAPSLOCK/$2.json"
 	exit 0
@@ -106,7 +109,8 @@ func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 // WHY: capslock lists every package's errors in no set order, under the
 // module's absolute path: the owner reads the first compile error, from
 // the module's root, or the one that says the module needs a newer Go,
-// which explains them all, or capslock's own words when it names none.
+// which explains them all, or capslock's own words when it names none,
+// less its log of the map it read.
 func TestOwnSaysWhyCapslockCantReadTheModule(t *testing.T) {
 	dir := t.TempDir()
 	at := dir + string(filepath.Separator)
@@ -119,7 +123,7 @@ func TestOwnSaysWhyCapslockCantReadTheModule(t *testing.T) {
 			at + "internal/add/add.go:9:1: missing return\n" + at + "go.mod:3:1: go.mod requires newer Go version go1.99 (running go1.26)\n",
 			"go.mod:3:1: go.mod requires newer Go version go1.99 (running go1.26)",
 		},
-		{"\n  capslock: no packages to analyse  \n", "capslock: no packages to analyse"},
+		{"2026/12/27 13:04:03 Using custom capability map \"/dev/stdin\"\n  capslock: no packages to analyse  \n", "capslock: no packages to analyse"},
 	} {
 		fakeAnswers(t, map[string]string{"linux.err": c.stderr})
 		caps, err := capslock.Own(t.Context(), capslock.Program{Dir: dir, Module: module, Systems: []string{"linux"}})
@@ -127,5 +131,39 @@ func TestOwnSaysWhyCapslockCantReadTheModule(t *testing.T) {
 		if !ok || u.Reason != c.want {
 			t.Errorf("Own with capslock saying %q = %v, %v; want it unreadable because %q", c.stderr, caps, err, c.want)
 		}
+	}
+}
+
+// WHY: a path that leaves the package through the standard library and
+// comes back into the module, through a loop body or a callback, is that
+// code's power, which its own path reports: capslock links every loop body
+// over strings to every iterator over strings, the package's or not.
+// capslock reads safe.cm, the standard library's functions whose reported
+// powers are known false.
+func TestOwnLeavesAPowerThatComesBackIntoTheModuleToItsCode(t *testing.T) {
+	fakeAnswers(t, map[string]string{"linux.json": `{"capabilityInfo": [
+		{"packageDir": "example.com/app/internal/count", "capabilityName": "FILES", "path": [
+			{"package": "example.com/app/internal/count"},
+			{"package": "strings", "site": {"filename": "", "line": ""}},
+			{"package": "example.com/app/internal/store"},
+			{"package": "os", "site": {"filename": "store.go", "line": "12"}}]},
+		{"packageDir": "example.com/app/internal/count", "capabilityName": "NETWORK", "path": [
+			{"package": "example.com/app/internal/count"},
+			{"package": "slices", "site": {"filename": "count.go", "line": "12"}},
+			{"package": "example.com/app/internal/count"},
+			{"package": "net", "site": {"filename": "count.go", "line": "20"}}]},
+		{"packageDir": "example.com/app/internal/count", "capabilityName": "NETWORK", "path": [
+			{"package": "example.com/app/internal/count"},
+			{"package": "net", "site": {"filename": "count.go", "line": "20"}}]}]}`})
+	dir := t.TempDir()
+	got, err := capslock.Own(t.Context(), capslock.Program{Dir: dir, Module: module, Systems: []string{"linux"}})
+	want := []capslock.Capability{{Dir: "internal/count", Name: "NETWORK", File: "internal/count/count.go", Line: 20, Via: "net"}}
+	if diff := cmp.Diff(want, got); err != nil || diff != "" {
+		t.Errorf("Own = %v (-want +got):\n%s", err, diff)
+	}
+	given, err := os.ReadFile(filepath.Join(os.Getenv("FAKE_CAPSLOCK"), "linux.map"))
+	safe, serr := os.ReadFile("safe.cm")
+	if err != nil || serr != nil || string(given) != string(safe) || !strings.Contains(string(safe), "func (*strings.Replacer).Replace CAPABILITY_SAFE") {
+		t.Errorf("capslock read the map %q, %v; want safe.cm, %v", given, err, serr)
 	}
 }
