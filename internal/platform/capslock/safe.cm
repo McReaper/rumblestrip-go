@@ -5,6 +5,11 @@
 # value came from. A loop body over strings anywhere seems called by every
 # iterator over strings, and a strings.Replacer seems to write to every
 # writer any Replacer was given. The guard-capability case proves each.
+#
+# A closure's $1 is its place in its function, which a new Go may change.
+# A name no function has any more marks nothing safe: its false power
+# reaches the owner again, which fails safe. A test checks each name
+# against the Go that runs the checks.
 
 # Replace takes a string and returns one. Its replacers write to a buffer
 # of their own, never to a writer.

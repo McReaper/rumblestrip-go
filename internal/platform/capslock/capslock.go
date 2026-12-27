@@ -78,13 +78,17 @@ type Program struct {
 // third-party package that reaches it. capslock reads one system at a time,
 // and a power a Windows file brings is the program's too.
 func Own(ctx context.Context, p Program) ([]Capability, error) {
-	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p.Dir, goos) })
+	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p, goos) })
 	var infos []info
+	graphed := map[[2]string]string{}
 	for _, r := range reads {
 		if r.err != nil {
 			return nil, r.err
 		}
 		infos = append(infos, r.infos...)
+		for k, via := range r.own {
+			keep(graphed, k, via)
+		}
 	}
 	seen := map[[2]string]bool{}
 	var caps []Capability
@@ -96,11 +100,15 @@ func Own(ctx context.Context, p Program) ([]Capability, error) {
 		seen[[2]string{c.Dir, c.Name}] = true
 		caps = append(caps, c)
 	}
-	return caps, nil
+	return append(caps, unsited(p.Module, graphed, seen)...), nil
 }
 
+// WHY: a system's example paths, and the powers its graph gives each
+// package on its own. A graph is read alone: a call one system makes and
+// one the other makes join in no path.
 type read struct {
 	infos []info
+	own   map[[2]string]string
 	err   error
 }
 
@@ -111,24 +119,47 @@ type read struct {
 //go:embed safe.cm
 var safe string
 
-func analyse(ctx context.Context, dir, goos string) read {
-	out, err := run.Run(ctx, run.Cmd{
-		Dir:   dir,
-		Argv:  []string{"capslock", "-goos", goos, "-packages", "./...", "-output", "json", "-capability_map", "/dev/stdin"},
-		Stdin: strings.NewReader(safe),
-	})
+// WHY: capslock's json gives a path a function and power, with the line
+// of each call; its graph gives every call on any path, without.
+func analyse(ctx context.Context, p Program, goos string) read {
+	var r report
+	out, err := output(ctx, query{p.Dir, goos, "json"})
+	if err == nil && json.Unmarshal(out, &r) != nil {
+		err = &Unreadable{"capslock's report isn't JSON"}
+	}
+	if err == nil {
+		out, err = output(ctx, query{p.Dir, goos, "graph"})
+	}
 	if err != nil {
 		return read{err: err}
 	}
-	var r report
-	if out.Code != 0 || json.Unmarshal(out.Stdout, &r) != nil {
-		abs, aerr := filepath.Abs(dir)
-		if aerr != nil {
-			abs = dir
-		}
-		return read{err: &Unreadable{reason(mapLog.ReplaceAllString(string(out.Stderr), ""), abs)}}
+	return read{infos: r.CapabilityInfo, own: readGraph(p.Module, out).own()}
+}
+
+// WHY: one run of capslock on the module's directory, for a system, in
+// an output mode.
+type query struct {
+	dir, goos, output string
+}
+
+func output(ctx context.Context, q query) ([]byte, error) {
+	out, err := run.Run(ctx, run.Cmd{
+		Dir:   q.dir,
+		Argv:  []string{"capslock", "-goos", q.goos, "-packages", "./...", "-output", q.output, "-capability_map", "/dev/stdin"},
+		Stdin: strings.NewReader(safe),
+	})
+	if err == nil && out.Code != 0 {
+		err = unreadable(q.dir, out.Stderr)
 	}
-	return read{infos: r.CapabilityInfo}
+	return out.Stdout, err
+}
+
+func unreadable(dir string, stderr []byte) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return &Unreadable{reason(mapLog.ReplaceAllString(string(stderr), ""), abs)}
 }
 
 // WHY: capslock gives one example call path per function and power, in no

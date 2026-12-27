@@ -15,14 +15,19 @@ import (
 const module = "example.com/app"
 
 // WHY: the fake capslock keeps the capability map it is given in
-// <system>.map of FAKE_CAPSLOCK, then prints, for the system -goos names,
-// the JSON in <system>.json, or else <system>.err on stderr and exits 1.
-// chmod makes it executable, as the proofs' fake gh is: gosec holds Go's
-// own file modes to 0600.
+// <system>.map of FAKE_CAPSLOCK, then prints, for the system -goos names
+// and the output -output names, <system>.<output> of FAKE_CAPSLOCK: an
+// empty graph when only the JSON is there, or else <system>.err on stderr,
+// and exits 1. chmod makes it executable, as the proofs' fake gh is: gosec
+// holds Go's own file modes to 0600.
 const fakeCapslock = `#!/bin/sh
 [ "$7" = -capability_map ] && cat "$8" > "$FAKE_CAPSLOCK/$2.map"
-if [ -f "$FAKE_CAPSLOCK/$2.json" ]; then
-	cat "$FAKE_CAPSLOCK/$2.json"
+if [ -f "$FAKE_CAPSLOCK/$2.$6" ]; then
+	cat "$FAKE_CAPSLOCK/$2.$6"
+	exit 0
+fi
+if [ "$6" = graph ] && [ -f "$FAKE_CAPSLOCK/$2.json" ]; then
+	printf 'digraph {\n}\n'
 	exit 0
 fi
 cat "$FAKE_CAPSLOCK/$2.err" >&2
@@ -165,5 +170,52 @@ func TestOwnLeavesAPowerThatComesBackIntoTheModuleToItsCode(t *testing.T) {
 	safe, serr := os.ReadFile("safe.cm")
 	if err != nil || serr != nil || string(given) != string(safe) || !strings.Contains(string(safe), "func (*strings.Replacer).Replace CAPABILITY_SAFE") {
 		t.Errorf("capslock read the map %q, %v; want safe.cm, %v", given, err, serr)
+	}
+}
+
+// WHY: capslock's json gives one path a function and power, the shortest,
+// which may come back into the module while a longer one never does: the
+// graph holds every path. A power only the graph shows stands at the
+// package's directory, line 0. Each system's graph is read alone: a call
+// one makes and a call the other makes join in no path.
+func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
+	fakeAnswers(t, map[string]string{
+		"linux.json": `{"capabilityInfo": [
+			{"packageDir": "example.com/app/internal/page", "capabilityName": "FILES", "path": [
+				{"package": "example.com/app/internal/page"},
+				{"package": "strings", "site": {"filename": "", "line": ""}},
+				{"package": "example.com/app/internal/backup", "site": {"filename": "iter.go", "line": "28"}},
+				{"package": "os", "site": {"filename": "backup.go", "line": "16"}}]},
+			{"packageDir": "example.com/app/internal/backup", "capabilityName": "FILES", "path": [
+				{"package": "example.com/app/internal/backup"},
+				{"package": "os", "site": {"filename": "backup.go", "line": "16"}}]}]}`,
+		"linux.graph": `digraph {
+	"example.com/app/internal/page.Layout" -> "strings.Lines$1"
+	"strings.Lines$1" -> "example.com/app/internal/backup.Read$1"
+	"example.com/app/internal/backup.Read$1" -> "os.ReadFile"
+	"os.ReadFile" -> "FILES"
+	"example.com/app/internal/page.Layout" -> "text/template.ParseFiles"
+	"text/template.ParseFiles" -> "(*text/template.Template).parseFiles[string]"
+	"(*text/template.Template).parseFiles[string]" -> "os.ReadFile"
+	"(*example.com/app/internal/list.T).Load" -> "(*example.com/app/internal/store.S).Get"
+	"(*example.com/app/internal/store.S).Get" -> "(struct{io.Reader; io.Closer}).Close"
+	"(struct{io.Reader; io.Closer}).Close" -> "FILES"
+	"example.com/app.main" -> "net.Dial"
+	"net.Dial" -> "NETWORK"
+	"example.com/app/internal/mixed.F" -> "example.com/lib.G"
+}
+`,
+		"windows.json":  `{"capabilityInfo": []}`,
+		"windows.graph": "digraph {\n\t\"example.com/lib.G\" -> \"EXEC\"\n}\n",
+	})
+	got, err := capslock.Own(t.Context(), capslock.Program{Dir: t.TempDir(), Module: module, Systems: []string{"linux", "windows"}})
+	want := []capslock.Capability{
+		{Dir: "internal/backup", Name: "FILES", File: "internal/backup/backup.go", Line: 16, Via: "os"},
+		{Dir: ".", Name: "NETWORK", File: ".", Via: "net"},
+		{Dir: "internal/page", Name: "FILES", File: "internal/page", Via: "text/template"},
+		{Dir: "internal/store", Name: "FILES", File: "internal/store"},
+	}
+	if diff := cmp.Diff(want, got); err != nil || diff != "" {
+		t.Errorf("Own = %v (-want +got):\n%s", err, diff)
 	}
 }
