@@ -30,6 +30,7 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 		want   string
 	}{
 		{caseNamed(t, "m5-only-tests"), "git push -u origin feat/x", 2, "Oldest is reached by tests only"},
+		{caseNamed(t, "m5-only-tests"), `git commit -m "wip; git push origin feat/x"`, 0, ""},
 		{trialCase{name: "no change"}, "gh stack submit --auto", 0, ""},
 	} {
 		dir := changeOf(t, c.change)
@@ -42,13 +43,26 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 }
 
 // WHY: the plugin asks rumblestrip before each command the agent runs. A gesture
-// past Rumblestrip is refused before it reaches the platform, and a commit
-// waits until it holds no secret: one committed stays in the history,
-// where only a rewrite removes it.
+// past Rumblestrip is refused before it reaches the platform, read as the
+// shell reads the line, and a line the shell can't parse is refused. A
+// commit waits until it holds no secret: one committed stays in the
+// history, where only a rewrite removes it.
 func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) {
 	dir := changeOf(t, trialCase{name: "no change"})
-	if out, code := hookRun(t, bash(t, dir, "git -C . push origin main"), "pre-tool"); code != 2 || !strings.Contains(out, "through a pull request only") {
-		t.Errorf("a push to main: exit %d\n%s", code, out)
+	for line, want := range map[string]string{
+		"git -C . push origin main":                     "through a pull request only",
+		"git push origin HEAD:refs/heads/main":          "through a pull request only",
+		"env git push -f":                               "a force push rewrites",
+		"sh -c 'git commit -nm wip'":                    "a commit runs its hooks",
+		"git push 'origin":                              "can't parse",
+		"git -c core.hooksPath=/dev/null commit -m wip": "instead of moving them",
+		"git push --no-verify":                          "a push runs its hooks",
+		"git -c alias.p='push -f' p":                    "a git alias hides",
+		"bash <<EOF\ngit push -f\nEOF":                  "a force push rewrites",
+	} {
+		if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, want) {
+			t.Errorf("%s: exit %d\n%s", line, code, out)
+		}
 	}
 	if out, code := hookRun(t, bash(t, dir, "git commit -m notes"), "pre-tool"); code != 0 {
 		t.Fatalf("a commit with nothing wrong staged: exit %d\n%s", code, out)

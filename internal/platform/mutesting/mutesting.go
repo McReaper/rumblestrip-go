@@ -27,9 +27,8 @@ type Mutant struct {
 	Mutator string
 	Wrote   string
 	Killed  bool
-	// DropsErrorReturn: the mutant only removes the return that passes
-	// the error on in an `if err != nil` block (ErrCheck), or the return of
-	// the nil check right after it on a value the same call returned.
+	// DropsErrorReturn: the mutant only removes the return of a block
+	// LeftOut returns.
 	DropsErrorReturn bool
 }
 

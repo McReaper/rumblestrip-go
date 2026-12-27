@@ -33,3 +33,10 @@ golangci/forbidigo internal/notes/internal/domain/clock.go:13 use of `os\.Lookup
 golangci/forbidigo internal/notes/internal/domain/clock.go:14 use of `os\.Environ` forbidden because "M10: the domain and pkg/ take configurat
 golangci/forbidigo internal/notes/internal/domain/clock.go:18 use of `time\.Since` forbidden because "M10: the domain and pkg/ take the time as
 golangci/forbidigo internal/notes/internal/domain/clock.go:18 use of `time\.Until` forbidden because "M10: the domain and pkg/ take the time as
+# system.go reads the system's files: time zones, the local zone, mime types and certificates. A test may: system_test.go passes. So may code outside the domain: m10case/system.go passes.
+golangci/forbidigo internal/notes/internal/domain/system.go:10 use of `time\.LoadLocation` forbidden because "M10: the domain and pkg/ don't read the system's files
+golangci/forbidigo internal/notes/internal/domain/system.go:18 use of `mime\.TypeByExtension` forbidden because "M10: the domain and pkg/ don't read the system's files
+golangci/forbidigo internal/notes/internal/domain/system.go:22 use of `x509\.SystemCertPool` forbidden because "M10: the domain and pkg/ don't read the system's files
+golangci/forbidigo internal/notes/internal/domain/system.go:26 use of `mime\.ExtensionsByType` forbidden because "M10: the domain and pkg/ don't read the system's files
+golangci/forbidigo internal/notes/internal/domain/system.go:30 use of `time\.Local` forbidden because "M10: the domain and pkg/ don't read the system's files
+golangci/forbidigo internal/notes/internal/domain/system.go:34 use of `at\.Local` forbidden because "M10: the domain and pkg/ don't read the system's files
