@@ -82,11 +82,8 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 func sizeAndSpacedName(t *testing.T) {
 	t.Helper()
 	dir := changeOf(t, caseNamed(t, "guard-size"))
-	if err := os.WriteFile(filepath.Join(dir, "check all.sh"), []byte("#!/bin/sh\n# shellcheck disable=SC2086\necho $1\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	gitIn(t, dir, "add", "-A")
-	gitIn(t, dir, "commit", "-q", "-m", "a suppression in a file whose name holds a space")
+	// WHY: Rumblestrip's own guard reads this line: the marker is cut in two.
+	commitFile(t, dir, map[string]string{"check all.sh": "#!/bin/sh\n# shell" + "check disable=SC2086\necho $1\n"})
 	summaryDir := t.TempDir()
 	out, _ := runRumblestrip(t, dir, "check", "--base", "base", "--pull-request", "--only", "guard", "--github", "--summary", summaryDir)
 	if want := "::error file=check all.sh,line=2,title=Guard::a finding is fixed, not silenced: remove the suppression and fix what it hid\n"; !strings.Contains(out, want) {
