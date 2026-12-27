@@ -37,8 +37,7 @@ func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 	return ToolChanges(lists.Base, lists.Head), nil
 }
 
-// ListTools lists each program's MCP tools at base and in the working tree
-// at dir, as a client would: it runs the change's code, so holds no token.
+// ListTools lists the MCP tools at base and at dir: it runs their code.
 func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil || !touchesTools(d) {
@@ -47,8 +46,7 @@ func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	return listTools(ctx, dir, d)
 }
 
-// WHY: the sheet's job holds a token the change's code must never read: a
-// job without one hands it the lists, and no list is tools unread.
+// WHY: a job with no token hands the sheet's the lists; none is unread.
 func readLists(file string) (Lists, error) {
 	data, err := files.ReadIn(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
@@ -89,8 +87,7 @@ func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
 }
 
 // ToolChanges returns what a change does to each server's tools, all the
-// owner's. WHY: a program left unbuilt fails the tests; what no check can
-// read, an answerless server or an unbuilt base, waits for the owner.
+// owner's, as is what no check can read, an unbuilt base say.
 func ToolChanges(before, after []Server) []Finding {
 	dirs := map[string]bool{}
 	for _, s := range slices.Concat(before, after) {
