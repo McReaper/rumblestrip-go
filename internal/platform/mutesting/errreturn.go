@@ -9,15 +9,28 @@ import (
 	"strings"
 )
 
-// ErrCheck reports whether s is `if err != nil`, that condition alone,
-// with no else and one return in its block.
+// LeftOut returns the `if` statements of f whose block runs only when a
+// call fails: an `if err != nil` whose one return passes the error on, as
+// is or wrapped in words, and the nil check right after it on a value the
+// same call returned.
 //
-// WHY: such a block runs only when a call fails (ADR 4). The spec's reach
-// leaves every one out. Mutation leaves one out only when its return
-// passes the error on, as is or wrapped in words. A rule in the
-// condition, like `tooMany(n) || err != nil`, is behaviour for both.
-func ErrCheck(s *ast.IfStmt) bool {
-	return errCheck(s) != nil
+// WHY: only a failing call runs such a block, or nothing does: nilaway
+// asks for the nil check (ADR 4). Mutation and the spec's reach both
+// leave these out, and no others. A return that decides, like a sentinel
+// error or nil, is behaviour for both, as is a rule in the condition,
+// like `tooMany(n) || err != nil`.
+func LeftOut(f *ast.File) []*ast.IfStmt {
+	var out []*ast.IfStmt
+	ast.Inspect(f, func(n ast.Node) bool {
+		list := statements(n)
+		for i := range list {
+			if s := leftOut(list[:i+1]); s != nil {
+				out = append(out, s)
+			}
+		}
+		return true
+	})
+	return out
 }
 
 func errCheck(s *ast.IfStmt) *ast.ReturnStmt {
@@ -31,15 +44,9 @@ func errCheck(s *ast.IfStmt) *ast.ReturnStmt {
 // mutant at the first line it changed: the return's, not the if's.
 func droppableReturns(fset *token.FileSet, f *ast.File) map[int]bool {
 	lines := map[int]bool{}
-	ast.Inspect(f, func(n ast.Node) bool {
-		list := statements(n)
-		for i := range list {
-			if r := leftOut(list[:i+1]); r != nil {
-				lines[fset.Position(r.Pos()).Line] = true
-			}
-		}
-		return true
-	})
+	for _, s := range LeftOut(f) {
+		lines[fset.Position(s.Body.List[0].Pos()).Line] = true
+	}
 	return lines
 }
 
@@ -61,14 +68,14 @@ func statements(n ast.Node) []ast.Stmt {
 	return nil
 }
 
-// WHY: two returns are left out when they end a list: the error's, and
+// WHY: two checks are left out when they end a list: the error's, and
 // the nil check's right after it.
-func leftOut(list []ast.Stmt) *ast.ReturnStmt {
+func leftOut(list []ast.Stmt) *ast.IfStmt {
 	s, ok := list[len(list)-1].(*ast.IfStmt)
 	if !ok || !errReturn(s) && !nilAfterError(list[:len(list)-1], s) {
 		return nil
 	}
-	return soleReturn(s)
+	return s
 }
 
 // WHY: a return that passes the error on, as is or wrapped in words.

@@ -1,5 +1,6 @@
 @@
  	"context"
++	"encoding/json"
 +	"errors"
  	"fmt"
 +	"strings"
@@ -16,4 +17,17 @@
 +	if _, err := domain.ParseNoteID(string(n.ID)); err != nil {
 +		return Out{}, err
 +	}
++	data, err := json.Marshal(n)
++	if err != nil {
++		return Out{}, fmt.Errorf("add a note: %w", err)
++	}
++	if data == nil {
++		return Out{}, errors.New("add a note: the note encodes to nothing")
++	}
++	if _, err := domain.ParseTitle(string(n.Title)); err != nil {
++		return Out{}, ErrNotFound
++	}
  	if err := a.store.Save(ctx, n); err != nil {
+@@
++
++var ErrNotFound = errors.New("add a note: no note has this title")
