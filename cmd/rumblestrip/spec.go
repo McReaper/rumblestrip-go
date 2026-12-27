@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
@@ -40,7 +39,7 @@ func runSpec(ctx context.Context, out io.Writer, o specOptions) error {
 		return fmt.Errorf("spec: %w", err)
 	}
 	if o.asJSON {
-		err = writeSpecJSON(out, fs)
+		err = writeJSON(out, fs, nil)
 	} else {
 		_, err = io.WriteString(out, specReport(fs))
 	}
@@ -55,23 +54,9 @@ func runSpec(ctx context.Context, out io.Writer, o specOptions) error {
 
 func specReport(fs []spec.Finding) string {
 	var b strings.Builder
-	for _, l := range spec.Lines(fs) {
-		b.WriteString(l + "\n")
+	for _, f := range fs {
+		b.WriteString(f.String() + "\n")
 	}
 	fmt.Fprintf(&b, "rumblestrip spec: %d findings\n", len(fs))
 	return b.String()
-}
-
-func writeSpecJSON(out io.Writer, fs []spec.Finding) error {
-	type row struct {
-		Rule    string `json:"rule"`
-		File    string `json:"file"`
-		Line    int    `json:"line"`
-		Message string `json:"message"`
-	}
-	rows := make([]row, 0, len(fs))
-	for _, f := range fs {
-		rows = append(rows, row(f))
-	}
-	return json.NewEncoder(out).Encode(rows)
 }

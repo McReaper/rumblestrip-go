@@ -3,8 +3,9 @@ package check
 import (
 	"context"
 	"errors"
-	"fmt"
+	"strconv"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gomod"
 )
 
@@ -21,7 +22,7 @@ func tidyGate(ctx context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	lines := make([]string, 0, len(changes))
+	fs := make([]finding.Finding, 0, len(changes))
 	for _, c := range changes {
 		line, what := c.Line, "removes this line"
 		switch {
@@ -30,7 +31,7 @@ func tidyGate(ctx context.Context, o Options) Result {
 		case c.Added:
 			what = "adds a line below this one"
 		}
-		lines = append(lines, fmt.Sprintf("%s:%d: tidy: M8: go mod tidy %s: %q", c.File, line, what, c.Text))
+		fs = append(fs, finding.Finding{Rule: "tidy", Criterion: "M8", File: c.File, Line: line, Subject: "go mod tidy " + what + ": " + strconv.Quote(c.Text)})
 	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
 }

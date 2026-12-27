@@ -2,10 +2,10 @@ package check
 
 import (
 	"context"
-	"fmt"
 	"path"
 	"slices"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/psscriptanalyzer"
 )
 
@@ -24,9 +24,9 @@ func psscriptanalyzerGate(ctx context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	lines := make([]string, 0, len(fs))
+	out := make([]finding.Finding, 0, len(fs))
 	for _, f := range fs {
-		lines = append(lines, fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message))
+		out = append(out, finding.Finding{Rule: f.Rule, File: f.File, Line: f.Line, Subject: f.Message})
 	}
-	return found(lines)
+	return Result{Findings: unique(out)}
 }

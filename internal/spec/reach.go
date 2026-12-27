@@ -119,22 +119,23 @@ func unreached(root *os.Root, blocks []block, added map[string][]int) ([]Finding
 		}
 		c := changedFile{path: f, added: added[f], errs: errorChecks(f, src)}
 		for _, line := range c.unreached(blocks) {
-			out = append(out, Finding{"spec-unreached", f, line, c.message(line)})
+			out = append(out, Finding{Rule: "spec-unreached", Criterion: "T2", File: f, Line: line, Subject: unreachedSubject, Fix: c.fix(line)})
 		}
 	}
 	return out, nil
 }
 
 const (
-	unreachedText = "T2: no scenario reaches this, so the owner never approved what it does: give it a scenario, a change to the spec they approve, or remove it"
-	wrapHint      = ". If it only passes the error on, return err or wrap it with %w. Move any call in the wrap above the check. The spec and mutation leave that out"
+	unreachedSubject = "no scenario reaches this, so the owner never approved what it does"
+	unreachedFix     = "give it a scenario, a change to the spec they approve, or remove it"
+	wrapHint         = ". If it only passes the error on, return err or wrap it with %w. Move any call in the wrap above the check. The spec and mutation leave that out"
 )
 
-func (c changedFile) message(line int) string {
+func (c changedFile) fix(line int) string {
 	if in(c.errs.carriers, line) {
-		return unreachedText + wrapHint
+		return unreachedFix + wrapHint
 	}
-	return unreachedText
+	return unreachedFix
 }
 
 // WHY: a line a reached block also holds ran, and a line of a block

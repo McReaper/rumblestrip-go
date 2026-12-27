@@ -11,6 +11,7 @@ package initrepo
 
 import (
 	"bytes"
+	"cmp"
 	"embed"
 	"encoding/json"
 	"errors"
@@ -37,14 +38,16 @@ type Version = pin.Version
 // Options say what the files name: the Rumblestrip version, the owner's login,
 // the owner's address the agent's commits name them co-author by, the
 // login of the updates App's bot, <slug>[bot], whose pull requests the
-// merge check takes as updates, and the Client ID of the App the agent
-// acts as, when there is one.
+// merge check takes as updates, the Client ID of the App the agent acts
+// as, when there is one, and the default branch, which the settings deny
+// a force push to: main when empty.
 type Options struct {
 	Version    Version
 	Owner      string
 	OwnerEmail string
 	UpdatesBot string
 	ClientID   string
+	Branch     string
 }
 
 // File is one file of the repository: its path from the root, its content.
@@ -60,6 +63,9 @@ func Files(o Options) ([]File, error) {
 	}
 	if !botLogin.MatchString(o.UpdatesBot) {
 		return nil, fmt.Errorf("rumblestrip init: %q is no App's bot (<slug>[bot]): it needs the updates App's", o.UpdatesBot)
+	}
+	if !branchName.MatchString(cmp.Or(o.Branch, "main")) {
+		return nil, fmt.Errorf("rumblestrip init: the default branch %q can't be written in a deny rule: name it with letters, digits, ., _, - and /", o.Branch)
 	}
 	out, err := renderAll(o, append(workflowFiles(),
 		file{".github/CODEOWNERS", "CODEOWNERS"},
@@ -93,12 +99,13 @@ type templateData struct {
 	Owner      string
 	OwnerEmail string
 	UpdatesBot string
+	Branch     string
 	Harness    []string
 	Free       []string
 }
 
 func renderAll(o Options, fs []file) ([]File, error) {
-	data := templateData{o.Version, o.Owner, o.OwnerEmail, o.UpdatesBot, codeOwned(), codeFree()}
+	data := templateData{o.Version, o.Owner, o.OwnerEmail, o.UpdatesBot, cmp.Or(o.Branch, "main"), codeOwned(), codeFree()}
 	var out []File
 	for _, f := range fs {
 		content, err := render(f.from, data)
@@ -264,6 +271,7 @@ var (
 	updatesBotLine = regexp.MustCompile(`(?m)^      updates-bot: (\S+)$`)
 	anyPin         = regexp.MustCompile(`@[0-9a-f]{40}(?: # \S+)?`)
 	botLogin       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\[bot\]$`)
+	branchName     = regexp.MustCompile(`^[A-Za-z0-9._/-]+$`)
 )
 
 var errNoPin = errors.New("rumblestrip.yml pins no rumblestrip commit and release (rumblestrip-check.yml@<commit> # <tag>)")
