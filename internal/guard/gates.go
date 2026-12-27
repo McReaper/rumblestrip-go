@@ -32,10 +32,10 @@ func gateChanges(ctx context.Context, dir string, d Diff) ([]Finding, error) {
 	if i < 0 {
 		return nil, nil
 	}
-	before, err := gatesAt(ctx, dir, d.Base)
+	before, err := GatesAt(ctx, dir, d.Base)
 	var after map[string]string
 	if err == nil {
-		after, err = gatesIn(dir)
+		after, err = GatesIn(dir)
 	}
 	if errors.Is(err, errNotJSON) {
 		return nil, nil
@@ -63,11 +63,11 @@ func movedGates(f File, before, after map[string]string) []Finding {
 		var subject string
 		switch {
 		case off && !wasOff:
-			subject = "the " + codeSpan(id) + " check turns off, because " + codeSpan(why)
+			subject = "the " + CodeSpan(id) + " check turns off, because " + CodeSpan(why)
 		case wasOff && !off:
-			subject = "the " + codeSpan(id) + " check turns back on"
+			subject = "the " + CodeSpan(id) + " check turns back on"
 		case why != was:
-			subject = "the " + codeSpan(id) + " check stays off, now because " + codeSpan(why)
+			subject = "the " + CodeSpan(id) + " check stays off, now because " + CodeSpan(why)
 		default:
 			continue
 		}
@@ -80,7 +80,7 @@ func movedGates(f File, before, after map[string]string) []Finding {
 // in a code span, a mention, a link or an HTML comment stays text. Its
 // fence is longer than any run of backticks inside, and a line break,
 // or any control character, becomes a space; the words stop at 300 runes.
-func codeSpan(s string) string {
+func CodeSpan(s string) string {
 	s = strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
 			return ' '
@@ -120,7 +120,7 @@ func gateLine(f File, id string, off bool) int {
 
 // WHY: the merge base's file is what the change starts from: a gate main
 // turned off since stays off, merged or not.
-func gatesAt(ctx context.Context, dir, base string) (map[string]string, error) {
+func GatesAt(ctx context.Context, dir, base string) (map[string]string, error) {
 	listed, err := git.Run(ctx, dir, "ls-tree", "--name-only", base, "--", GatesFile)
 	if err != nil || strings.TrimSpace(listed) == "" {
 		return nil, err
@@ -132,7 +132,7 @@ func gatesAt(ctx context.Context, dir, base string) (map[string]string, error) {
 	return parseGates([]byte(data))
 }
 
-func gatesIn(dir string) (map[string]string, error) {
+func GatesIn(dir string) (map[string]string, error) {
 	root, err := os.OpenRoot(dir)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", dir, err)

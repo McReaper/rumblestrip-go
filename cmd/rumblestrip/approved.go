@@ -11,24 +11,37 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
+// WHY: the pull request, and where its approved commits' trees go, if
+// anywhere.
+type approvedOptions struct {
+	pr    approved.PullRequest
+	trees string
+}
+
 func approvedCommand(out io.Writer) *cobra.Command {
-	var pr approved.PullRequest
+	var o approvedOptions
 	cmd := leaf("approved", "Print the commits of a pull request the owner approved since they last requested changes, one a line (CI's)", func(cmd *cobra.Command) error {
-		return runApproved(cmd, out, pr)
+		return runApproved(cmd, out, o)
 	})
-	cmd.Flags().StringVar(&pr.Repo, "repo", "", "the pull request's repository, owner/name")
-	cmd.Flags().IntVar(&pr.Number, "pr", 0, "the pull request's number")
-	cmd.Flags().StringVar(&pr.Owner, "owner", "", "the owner's GitHub login, whose reviews alone count")
+	cmd.Flags().StringVar(&o.pr.Repo, "repo", "", "the pull request's repository, owner/name")
+	cmd.Flags().IntVar(&o.pr.Number, "pr", 0, "the pull request's number")
+	cmd.Flags().StringVar(&o.pr.Owner, "owner", "", "the owner's GitHub login, whose reviews alone count")
+	cmd.Flags().StringVar(&o.trees, "trees", "", "write each commit's tree in this directory, as rumblestrip review --approved-trees reads them")
 	return cmd
 }
 
-// WHY: the commits go to stdout, which CI reads. GitHub answers 5xx now
-// and then.
-func runApproved(cmd *cobra.Command, out io.Writer, pr approved.PullRequest) error {
+// WHY: the commits go to stdout, which CI reads, and the notices to
+// stderr, which the run's log shows. GitHub answers 5xx now and then.
+func runApproved(cmd *cobra.Command, out io.Writer, o approvedOptions) error {
+	pr := o.pr
 	if pr.Repo == "" || pr.Number <= 0 || pr.Owner == "" {
 		return fmt.Errorf("approved: name the pull request with --repo owner/name, --pr number and --owner login")
 	}
-	commits, err := approved.Commits(cmd.Context(), ghapi.Retrying{API: ghapi.GH{}}, pr)
+	api := ghapi.Retrying{API: ghapi.GH{}}
+	commits, err := approved.Commits(cmd.Context(), api, pr)
+	if err == nil && o.trees != "" {
+		err = approved.Trees{API: api, Repo: pr.Repo, Dir: o.trees, Notice: cmd.ErrOrStderr()}.Write(cmd.Context(), commits)
+	}
 	if err != nil || len(commits) == 0 {
 		return err
 	}

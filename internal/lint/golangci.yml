@@ -190,6 +190,8 @@ linters:
           msg: "M10: the domain and pkg/ never wait on the clock; return, and let the caller wait"
         - pattern: ^os\.(Getenv|LookupEnv|Environ)$
           msg: "M10: the domain and pkg/ take configuration as arguments"
+        - pattern: ^(time\.(LoadLocation|Local|Time\.Local)|mime\.(TypeByExtension|ExtensionsByType)|x509\.SystemCertPool)$
+          msg: "M10: the domain and pkg/ don't read the system's files; take the location, the type or the pool as an argument"
         - pattern: ^panic$
           msg: "M7/M11: return an error; a panic is for a broken invariant only, in platform code"
         - pattern: ^recover$
@@ -274,6 +276,15 @@ linters:
       - path: _test\.go
         linters: [forbidigo]
         text: "^use of `(time\\.(Now|Since|Until|Sleep|After|AfterFunc|Tick|NewTicker|NewTimer)|os\\.(Getenv|LookupEnv|Environ))`"
+      # So are the system's files, and a test may read them. The finding
+      # names a method by its receiver, as in start.Local, so these match
+      # the message, not the code.
+      - path-except: (^|/)internal/[^/]+/internal/domain/|^pkg/
+        linters: [forbidigo]
+        text: "M10: the domain and pkg/ don't read the system's files"
+      - path: _test\.go
+        linters: [forbidigo]
+        text: "M10: the domain and pkg/ don't read the system's files"
       # Only main exits.
       - path: (^|/)cmd/[^/]+/main\.go$
         linters: [forbidigo]

@@ -2,8 +2,12 @@ package mutesting_test
 
 import (
 	"encoding/json"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -145,6 +149,34 @@ func TestANilCheckRightAfterTheErrorsIsMarked(t *testing.T) {
 			t.Errorf("%s: DropsErrorReturn = %v, want %v", c.name, got, c.drops)
 		}
 	}
+}
+
+// WHY: the spec's finding on such a check says how to only pass the
+// error on. A check that passes it on, or answers without it, is not one.
+func TestAnErrorCheckThatHandsTheErrorBackWithMoreCarriesIt(t *testing.T) {
+	verb := "package a\n\nfunc save() error {\n\terr := write()\n\tif err != nil {\n\t\treturn fmt.Errorf(\"save: %v\", err)\n\t}\n\treturn nil\n}\n"
+	for src, want := range map[string][]int{checks: {32, 35, 38, 41}, verb: {5}} {
+		if got := carriers(t, src); !slices.Equal(got, want) {
+			t.Errorf("CarriesErr holds at lines %v, want %v", got, want)
+		}
+	}
+}
+
+func carriers(t *testing.T, src string) []int {
+	t.Helper()
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "a.go", src, parser.SkipObjectResolution)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines []int
+	ast.Inspect(f, func(n ast.Node) bool {
+		if s, ok := n.(*ast.IfStmt); ok && mutesting.CarriesErr(s) {
+			lines = append(lines, fset.Position(s.Pos()).Line)
+		}
+		return true
+	})
+	return lines
 }
 
 func escapedIn(t *testing.T, c withSource) mutesting.Mutant {

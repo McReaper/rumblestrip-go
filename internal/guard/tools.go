@@ -37,8 +37,7 @@ func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 	return ToolChanges(lists.Base, lists.Head), nil
 }
 
-// ListTools lists each program's MCP tools at base and in the working tree
-// at dir, as a client would: it runs the change's code, so holds no token.
+// ListTools lists the MCP tools at base and at dir: it runs their code.
 func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil || !touchesTools(d) {
@@ -47,8 +46,7 @@ func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	return listTools(ctx, dir, d)
 }
 
-// WHY: the sheet's job holds a token the change's code must never read: a
-// job without one hands it the lists, and no list is tools unread.
+// WHY: a job with no token hands the sheet's the lists; none is unread.
 func readLists(file string) (Lists, error) {
 	data, err := files.ReadIn(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
@@ -89,8 +87,7 @@ func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
 }
 
 // ToolChanges returns what a change does to each server's tools, all the
-// owner's. WHY: a program left unbuilt fails the tests; what no check can
-// read, an answerless server or an unbuilt base, waits for the owner.
+// owner's, as is what no check can read, an unbuilt base say.
 func ToolChanges(before, after []Server) []Finding {
 	dirs := map[string]bool{}
 	for _, s := range slices.Concat(before, after) {
@@ -114,7 +111,7 @@ func ToolChanges(before, after []Server) []Finding {
 
 func unreadTools(program, reason string) Finding {
 	of := map[bool]string{true: " of " + program}[program != ""]
-	return Finding{"protected-tools", program, 0, "E5: the MCP tools" + of + " can't be read (" + codeSpan(reason) + "): so the owner approves the change before merge"}
+	return Finding{"protected-tools", program, 0, "E5: the MCP tools" + of + " can't be read (" + CodeSpan(reason) + "): so the owner approves the change before merge"}
 }
 
 // WHY: a program that serves no tool on one side lists none there.
@@ -142,9 +139,9 @@ func toolDiffs(program string, before, after []mcp.Tool) []Finding {
 		a, isTool := now[name]
 		switch {
 		case !wasTool:
-			phrases = append(phrases, "a new tool, "+codeSpan(name))
+			phrases = append(phrases, "a new tool, "+CodeSpan(name))
 		case !isTool:
-			phrases = append(phrases, "the "+codeSpan(name)+" tool is removed")
+			phrases = append(phrases, "the "+CodeSpan(name)+" tool is removed")
 		default:
 			phrases = append(phrases, toolChange(name, b, a)...)
 		}
@@ -171,7 +168,7 @@ func keys[V any](a, b map[string]V) []string {
 }
 
 func toolChange(name string, b, a mcp.Tool) []string {
-	name = codeSpan(name)
+	name = CodeSpan(name)
 	out := argumentChanges("the "+name+" tool", b.InputSchema, a.InputSchema)
 	if canonical(withoutArguments(b.InputSchema)) != canonical(withoutArguments(a.InputSchema)) {
 		out = append(out, "the "+name+" tool's arguments change what they accept")
@@ -192,7 +189,7 @@ func argumentChanges(tool string, b, a map[string]any) []string {
 	for _, arg := range keys(bp, ap) {
 		bs, had := bp[arg]
 		as, has := ap[arg]
-		name := codeSpan(arg)
+		name := CodeSpan(arg)
 		switch {
 		case !had && ar[arg]:
 			out = append(out, tool+" gains a required argument "+name)
