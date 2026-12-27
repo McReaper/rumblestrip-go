@@ -17,8 +17,8 @@ const (
 
 func power(subject string) []guard.Finding {
 	return []guard.Finding{{
-		Rule: "protected-capability", File: "infra/http.go", Line: 6,
-		Message: "T2: infra can now " + subject + ": a new power over the world outside the program, so the owner approves it before merge",
+		Rule: "protected-capability", Criterion: "T2", File: "infra/http.go", Line: 6, Subject: "infra can now " + subject,
+		Fix: "a new power over the world outside the program, so the owner approves it before merge",
 	}}
 }
 
@@ -64,8 +64,8 @@ func TestAnApprovedCommitGitCantFindLeavesAPowerToTheFiles(t *testing.T) {
 
 func apiBreak(what string) guard.Finding {
 	return guard.Finding{
-		Rule: "protected-api", File: "pkg/slug",
-		Message: "E5: an incompatible change to the library's API, " + what + ": every program that imports it breaks; the owner approves it",
+		Rule: "protected-api", Criterion: "E5", File: "pkg/slug", Subject: "an incompatible change to the library's API, " + what,
+		Fix: "every program that imports it breaks; the owner approves it",
 	}
 }
 

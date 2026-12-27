@@ -64,18 +64,12 @@ func guardGate(ctx context.Context, o Options) Result {
 		r.Findings = append(r.Findings, finding.Finding{Rule: "gates", File: OffFile, Subject: err.Error()})
 	}
 	for _, f := range all {
-		if f.NeedsApproval() {
-			r.Notes = append(r.Notes, read([]string{guardLine(f)})...)
+		if guard.NeedsApproval(f) {
+			r.Notes = append(r.Notes, f)
 		}
 	}
-	for _, f := range guard.Blocking(all, o.PullRequest) {
-		r.Findings = append(r.Findings, read([]string{guardLine(f)})...)
-	}
+	r.Findings = append(r.Findings, guard.Blocking(all, o.PullRequest)...)
 	return r
-}
-
-func guardLine(f guard.Finding) string {
-	return fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message)
 }
 
 func titleGate(_ context.Context, o Options) Result {

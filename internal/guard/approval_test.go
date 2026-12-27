@@ -150,7 +150,7 @@ func TestNoApprovalCoversTheSizeOrABrokenRule(t *testing.T) {
 func TestOnlyAnApprovalOfHeadCoversAToolsChange(t *testing.T) {
 	r := newRepo(t)
 	r.commit(map[string]string{"cmd/notes/main.go": "package main\n"})
-	fs := []guard.Finding{{Rule: "protected-tools", File: "cmd/notes", Message: "E5: a new tool, find_notes: the owner approves it"}}
+	fs := []guard.Finding{{Rule: "protected-tools", File: "cmd/notes", Criterion: "E5", Subject: "a new tool, find_notes", Fix: "the owner approves it"}}
 	if got := r.covered(fs, guard.Approval{Trees: r.approved()}); len(got) != 0 {
 		t.Errorf("an approved tree covered %v, want none", got)
 	}

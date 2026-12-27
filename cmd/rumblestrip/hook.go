@@ -243,8 +243,8 @@ func bypassLines(ctx context.Context, dir string) []string {
 	}
 	var lines []string
 	for _, f := range guard.Check(d) {
-		if !f.NeedsApproval() && !f.PullRequestOnly() {
-			lines = append(lines, fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message))
+		if !guard.NeedsApproval(f) && !guard.PullRequestOnly(f) {
+			lines = append(lines, f.String())
 		}
 	}
 	return lines

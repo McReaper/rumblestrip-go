@@ -111,7 +111,7 @@ func ToolChanges(before, after []Server) []Finding {
 
 func unreadTools(program, reason string) Finding {
 	of := map[bool]string{true: " of " + program}[program != ""]
-	return Finding{"protected-tools", program, 0, "E5: the MCP tools" + of + " can't be read (" + CodeSpan(reason) + "): so the owner approves the change before merge"}
+	return Finding{Rule: "protected-tools", Criterion: "E5", File: program, Subject: "the MCP tools" + of + " can't be read (" + CodeSpan(reason) + ")", Fix: "so the owner approves the change before merge"}
 }
 
 // WHY: a program that serves no tool on one side lists none there.
@@ -148,7 +148,10 @@ func toolDiffs(program string, before, after []mcp.Tool) []Finding {
 	}
 	out := make([]Finding, 0, len(phrases))
 	for _, what := range phrases {
-		out = append(out, Finding{"protected-tools", program, 0, "E5: " + what + ": an agent calls a tool by its name and arguments and trusts its result and its effect, so the owner approves a change to them before merge"})
+		out = append(out, Finding{
+			Rule: "protected-tools", Criterion: "E5", File: program, Subject: what,
+			Fix: "an agent calls a tool by its name and arguments and trusts its result and its effect, so the owner approves a change to them before merge",
+		})
 	}
 	return append(out, wordChanges(program, old, now)...)
 }

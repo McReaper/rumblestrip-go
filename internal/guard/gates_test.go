@@ -19,10 +19,10 @@ func gateFindings(t *testing.T, r repo) []string {
 	}
 	var out []string
 	for _, f := range fs {
-		if !f.NeedsApproval() {
+		if !guard.NeedsApproval(f) {
 			t.Errorf("a change to the gates breaks a rule: %+v", f)
 		}
-		out = append(out, fmt.Sprintf("%s %s:%d %s", f.Rule, f.File, f.Line, f.Subject()))
+		out = append(out, fmt.Sprintf("%s %s:%d %s", f.Rule, f.File, f.Line, f.Subject))
 	}
 	return out
 }
