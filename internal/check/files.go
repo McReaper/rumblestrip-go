@@ -16,6 +16,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -82,13 +83,27 @@ func zizmorGate(ctx context.Context, o Options) Result {
 	if out.Code != 0 && (out.Code < 11 || out.Code > 14) {
 		return failed(fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr))))
 	}
-	var lines []string
+	var fs []finding.Finding
 	for l := range strings.Lines(string(out.Stdout)) {
-		if m := zizmorLine.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
-			lines = append(lines, fmt.Sprintf("%s:%s: %s: %s", m[1], m[2], m[3], m[4]))
+		if f, ok := zizmorFinding(strings.TrimSpace(l)); ok {
+			fs = append(fs, f)
 		}
 	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
+}
+
+// WHY: zizmor's annotation names the file, the line and the audit; one
+// whose line doesn't read is kept whole, at no line.
+func zizmorFinding(l string) (finding.Finding, bool) {
+	m := zizmorLine.FindStringSubmatch(l)
+	if m == nil {
+		return finding.Finding{}, false
+	}
+	line, ok := number(m[2])
+	if !ok {
+		return finding.Finding{Line: finding.NoLine, Subject: l}, true
+	}
+	return finding.Finding{Rule: m[3], File: m[1], Line: line, Subject: m[4]}, true
 }
 
 // WHY: a .shellcheckrc of the repository's could turn a check off, so
@@ -147,17 +162,17 @@ func ignoreEOF(err error) error {
 // WHY: the change's commits, then what isn't committed yet, staged or not:
 // the agent runs rumblestrip check before it commits.
 func gitleaksGate(ctx context.Context, o Options) Result {
-	var lines []string
+	var fs []finding.Finding
 	for _, scope := range [][]string{{"--log-opts=" + o.Base + "..HEAD"}, {"--pre-commit"}, {"--pre-commit", "--staged"}} {
 		leaks, err := gitleaks.Scan(ctx, o.Dir, scope...)
 		if err != nil {
 			return failed(err)
 		}
 		for _, l := range leaks {
-			lines = append(lines, fmt.Sprintf("%s:%d: %s: %s", l.File, l.Line, l.Rule, l.Description))
+			fs = append(fs, criterionOf(finding.Finding{Rule: l.Rule, File: l.File, Line: l.Line, Subject: l.Description}))
 		}
 	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
 }
 
 // WHY: Rumblestrip's workflows are the files an app keeps; once a Rumblestrip version
@@ -176,7 +191,7 @@ func filesGate(_ context.Context, o Options) Result {
 	}
 	want, err := initrepo.WorkflowsFor(current)
 	if err != nil {
-		return found([]string{".github/workflows/rumblestrip.yml:1: rumblestrip-files: T2: " + err.Error()})
+		return Result{Findings: []finding.Finding{ownFile(".github/workflows/rumblestrip.yml", err.Error())}}
 	}
 	lines, err := differing(o.Dir, want)
 	if err != nil {
@@ -190,31 +205,41 @@ func filesGate(_ context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	return found(slices.Concat(lines, settings, renovate))
+	return Result{Findings: unique(slices.Concat(lines, settings, renovate))}
 }
 
-func differing(dir string, want []initrepo.File) ([]string, error) {
-	var lines []string
+// WHY: a file Rumblestrip writes is checked whole: its finding sits on its
+// first line, and says why in one sentence.
+func ownFile(file, why string) finding.Finding {
+	return finding.Finding{Rule: "rumblestrip-files", Criterion: "T2", File: file, Line: 1, Subject: why}
+}
+
+const (
+	noFile   = "this Rumblestrip version writes it and the repository has none: run rumblestrip init, which writes it"
+	notAsOwn = "it differs from the one this Rumblestrip version writes: delete it and run rumblestrip init, which writes it again"
+)
+
+func differing(dir string, want []initrepo.File) ([]finding.Finding, error) {
+	var out []finding.Finding
 	for _, f := range want {
 		have, err := files.ReadIn(dir, f.Path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
-			lines = append(lines, f.Path+":1: rumblestrip-files: T2: this Rumblestrip version writes it and the repository has none: run rumblestrip init, which writes it")
+			out = append(out, ownFile(f.Path, noFile))
 		case err != nil:
 			return nil, err
 		case !bytes.Equal(have, f.Content):
-			lines = append(lines, f.Path+":1: rumblestrip-files: T2: it differs from the one this Rumblestrip version writes: delete it and run rumblestrip init, which writes it again")
+			out = append(out, ownFile(f.Path, notAsOwn))
 		}
 	}
-	return lines, nil
+	return out, nil
 }
 
-func pluginPinned(dir string, rumblestripYML []byte) ([]string, error) {
-	const at = initrepo.SettingsFile + ":1: rumblestrip-files: T2: "
+func pluginPinned(dir string, rumblestripYML []byte) ([]finding.Finding, error) {
 	settings, err := files.ReadIn(dir, initrepo.SettingsFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return []string{at + "this Rumblestrip version writes it and the repository has none: run rumblestrip init, which writes it"}, nil
+		return []finding.Finding{ownFile(initrepo.SettingsFile, noFile)}, nil
 	case err != nil:
 		return nil, err
 	}
@@ -223,13 +248,13 @@ func pluginPinned(dir string, rumblestripYML []byte) ([]string, error) {
 		return nil, err
 	}
 	if why := initrepo.PluginWhy(settings, v); why != "" {
-		return []string{at + why}, nil
+		return []finding.Finding{ownFile(initrepo.SettingsFile, why)}, nil
 	}
 	return nil, nil
 }
 
 // WHY: without renovate.json, Renovate moves nothing; doctor says so.
-func renovateMoves(dir string) ([]string, error) {
+func renovateMoves(dir string) ([]finding.Finding, error) {
 	config, err := files.ReadIn(dir, initrepo.RenovateFile)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -238,7 +263,7 @@ func renovateMoves(dir string) ([]string, error) {
 		return nil, err
 	}
 	if why := initrepo.RenovateWhy(config); why != "" {
-		return []string{initrepo.RenovateFile + ":1: rumblestrip-files: T2: " + why}, nil
+		return []finding.Finding{ownFile(initrepo.RenovateFile, why)}, nil
 	}
 	return nil, nil
 }
