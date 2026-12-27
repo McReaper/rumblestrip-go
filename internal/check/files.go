@@ -85,11 +85,25 @@ func zizmorGate(ctx context.Context, o Options) Result {
 	}
 	var fs []finding.Finding
 	for l := range strings.Lines(string(out.Stdout)) {
-		if m := zizmorLine.FindStringSubmatch(strings.TrimSpace(l)); m != nil {
-			fs = append(fs, finding.Finding{Rule: m[3], File: m[1], Line: number(m[2]), Subject: m[4]})
+		if f, ok := zizmorFinding(strings.TrimSpace(l)); ok {
+			fs = append(fs, f)
 		}
 	}
 	return Result{Findings: unique(fs)}
+}
+
+// WHY: zizmor's annotation names the file, the line and the audit; one
+// whose line doesn't read is kept whole, at no line.
+func zizmorFinding(l string) (finding.Finding, bool) {
+	m := zizmorLine.FindStringSubmatch(l)
+	if m == nil {
+		return finding.Finding{}, false
+	}
+	line, ok := number(m[2])
+	if !ok {
+		return finding.Finding{Line: finding.NoLine, Subject: l}, true
+	}
+	return finding.Finding{Rule: m[3], File: m[1], Line: line, Subject: m[4]}, true
 }
 
 // WHY: a .shellcheckrc of the repository's could turn a check off, so
