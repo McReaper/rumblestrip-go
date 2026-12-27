@@ -30,6 +30,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/launch"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
@@ -94,7 +95,7 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 		return err
 	}
 	if o.asJSON {
-		err = writeJSON(out, findings)
+		err = writeJSON(out, findings, guard.NeedsApproval)
 	} else {
 		err = o.report(out, findings, len(d.Files))
 	}
@@ -141,17 +142,24 @@ func section(b *strings.Builder, title string, fs []guard.Finding) {
 	}
 }
 
-func writeJSON(out io.Writer, findings []guard.Finding) error {
+// WHY: every command's --json lists its findings alike; the guard's say
+// too whether each waits for the owner, which approval tells.
+func writeJSON(out io.Writer, findings []finding.Finding, approval func(finding.Finding) bool) error {
 	type row struct {
 		Rule          string `json:"rule"`
 		File          string `json:"file"`
 		Line          int    `json:"line"`
 		Message       string `json:"message"`
-		NeedsApproval bool   `json:"needs_approval"`
+		NeedsApproval *bool  `json:"needs_approval,omitempty"`
 	}
 	rows := make([]row, 0, len(findings))
 	for _, f := range findings {
-		rows = append(rows, row{Rule: f.Rule, File: f.File, Line: f.Line, Message: f.Message(), NeedsApproval: guard.NeedsApproval(f)})
+		r := row{Rule: f.Rule, File: f.File, Line: f.Line, Message: f.Message()}
+		if approval != nil {
+			needs := approval(f)
+			r.NeedsApproval = &needs
+		}
+		rows = append(rows, r)
 	}
 	if err := json.NewEncoder(out).Encode(rows); err != nil {
 		return fmt.Errorf("print findings: %w", err)
