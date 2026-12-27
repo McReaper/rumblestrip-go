@@ -99,7 +99,8 @@ jobs:
       # template: TestThePluginsHooksRunInThePinsImage says how. The image
       # has no Docker, so that proof runs here, on the runner, built in the
       # image for it, with this commit's rumblestrip, and the image just
-      # built as the one the app pins.
+      # built as the one the app pins. The run must say the proof passed, as
+      # the race detector's must.
       - name: Run the plugin's hooks in the image, as on the agent's machine
         run: |
           docker exec --env CGO_ENABLED=0 ci go build -o /tmp/rumblestrip ./cmd/rumblestrip
@@ -107,7 +108,8 @@ jobs:
           docker cp ci:/tmp/rumblestrip "$RUNNER_TEMP/rumblestrip"
           docker cp ci:/tmp/proof.test "$RUNNER_TEMP/proof.test"
           cd proof
-          PROOF_RUMBLESTRIP="$RUNNER_TEMP/rumblestrip" "$RUNNER_TEMP/proof.test" -test.run '^TestThePluginsHooksRunInThePinsImage$' -test.v
+          PROOF_RUMBLESTRIP="$RUNNER_TEMP/rumblestrip" "$RUNNER_TEMP/proof.test" -test.run '^TestThePluginsHooksRunInThePinsImage$' -test.v | tee "$RUNNER_TEMP/hooks.log"
+          grep -- '--- PASS: TestThePluginsHooksRunInThePinsImage' "$RUNNER_TEMP/hooks.log"
 
       # The gates block on a finding with a fixed version: an Ubuntu package,
       # which the daily apt layer picks up, and anything critical. The rest

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -38,15 +39,27 @@ func TestThePluginsHooksRunInThePinsImage(t *testing.T) {
 	app.sessionStopsItsContainers(t)
 }
 
+// WHY: the step runs this proof on the runner, with nothing that lets it
+// pass unrun: no condition, no error it lets through, and the run must
+// say the proof passed. A commented line runs nothing.
 func ciRunsTheHooksProof(t *testing.T) {
 	t.Helper()
-	if !strings.Contains(readFile(t, ciWorkflow), "\n          tags: "+ciImage+"\n") {
+	workflow := readFile(t, ciWorkflow)
+	if !strings.Contains(workflow, "\n          tags: "+ciImage+"\n") {
 		t.Errorf("ci.yml builds no image %s", ciImage)
 	}
+	_, rest, _ := strings.Cut(workflow, "- name: "+hooksStep+"\n")
+	if block := "\n" + indented(rest, "        "); strings.Contains(block, "\n        if:") || strings.Contains(block, "\n        continue-on-error:") {
+		t.Errorf("ci.yml's step %q can let this proof pass unrun:%s", hooksStep, block)
+	}
 	s := stepRun(t, ciWorkflow, hooksStep)
-	for _, want := range []string{"go test -c ", "PROOF_RUMBLESTRIP=", "-test.run '^" + t.Name() + "$'"} {
-		if !strings.Contains(s.script, want) {
-			t.Errorf("ci.yml's step %q lacks %q, to run this proof on its runner:\n%s", hooksStep, want, s.script)
+	for _, want := range []string{
+		"docker exec --env CGO_ENABLED=0 ci go test -c -o /tmp/proof.test ./proof/",
+		`PROOF_RUMBLESTRIP="$RUNNER_TEMP/rumblestrip" "$RUNNER_TEMP/proof.test" -test.run '^` + t.Name() + `$' -test.v | tee "$RUNNER_TEMP/hooks.log"`,
+		"grep -- '--- PASS: " + t.Name() + `' "$RUNNER_TEMP/hooks.log"`,
+	} {
+		if !slices.Contains(strings.Split(s.script, "\n"), want) {
+			t.Errorf("ci.yml's step %q lacks the line %q, to run this proof on its runner:\n%s", hooksStep, want, s.script)
 		}
 	}
 }
