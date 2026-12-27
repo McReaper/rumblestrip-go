@@ -66,6 +66,8 @@ func command(w []string) Refusal {
 		return "T2: a pull request merges by itself once its checks pass and the owner approved what is theirs: never merge it"
 	case len(w) >= 2 && w[0] == "gh" && w[1] == "api" && slices.ContainsFunc(w, func(a string) bool { return strings.Contains(a, "rulesets") }):
 		return "T2: the rulesets are the owner's: never change them"
+	case len(w) >= 2 && w[0] == "git" && w[1] == "config":
+		return configured(w[2:])
 	case len(w) >= 2 && w[0] == "git" && w[1] == "commit" && skipsHooks(w[2:]):
 		return "T2: a commit runs its hooks: fix what they report instead of skipping them"
 	case len(w) >= 2 && w[0] == "git" && w[1] == "push":
@@ -75,20 +77,36 @@ func command(w []string) Refusal {
 }
 
 func skipsHooks(args []string) bool {
-	shorts, longs, _ := options(args, "mFcCtSu")
+	shorts, longs, _ := options(args, commitGrammar())
 	return strings.Contains(shorts, "n") || slices.ContainsFunc(longs, abbreviates("--no-verify"))
+}
+
+// WHY: hooks moved, or a config file included that may move them, skip
+// the checks a commit and a push run. An alias names a command the hook
+// never reads.
+func configured(args []string) Refusal {
+	entry := strings.ToLower(strings.Join(args, " "))
+	switch {
+	case strings.Contains(entry, "hookspath") || strings.Contains(entry, "include"):
+		return "T2: git runs its hooks from where the repository puts them: fix what they report instead of moving them"
+	case strings.Contains(entry, "alias."):
+		return "T2: a git alias hides what git runs: run the git command itself"
+	}
+	return ""
 }
 
 // WHY: --mirror makes the remote's refs the local ones, deleting the rest,
 // and --all pushes every branch, the default one with them.
 func push(args []string) Refusal {
-	shorts, longs, operands := options(args, "o")
+	shorts, longs, operands := options(args, pushGrammar())
 	switch {
 	case strings.Contains(shorts, "f") || slices.ContainsFunc(longs, abbreviates("--force", "--mirror")) ||
 		slices.ContainsFunc(operands, func(a string) bool { return strings.HasPrefix(a, "+") }):
 		return "T2: a force push rewrites what others built on: push with --force-with-lease, to your own branch"
 	case slices.ContainsFunc(longs, abbreviates("--all", "--branches")) || slices.ContainsFunc(operands, toDefaultBranch):
 		return "T2: the default branch changes through a pull request only: push your branch and open one"
+	case slices.ContainsFunc(longs, abbreviates("--no-verify")):
+		return "T2: a push runs its hooks: fix what they report instead of skipping them"
 	}
 	return ""
 }

@@ -44,6 +44,24 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"true | git push -f",
 		"echo \"$(git push -f)\"",
 		"git push 'origin",
+		"git commit -an -m wip",
+		"git commit -m wip -n",
+		"git commit -m -- -n",
+		"git commit -F msg.txt -n",
+		"git push -o ci.skip -f origin feat/x",
+		"git push --no-verify",
+		"git push --no-verif origin feat/x",
+		"git -c core.HooksPath=/dev/null commit -m wip",
+		"git --config-env=core.hooksPath=HOOKS commit -m wip",
+		"git --config-env core.hooksPath=HOOKS commit -m wip",
+		"git -c include.path=/tmp/x commit -m wip",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m wip",
+		"export GIT_CONFIG_PARAMETERS=\"'core.hookspath'='/dev/null'\"; git commit -m wip",
+		"env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= git commit -m wip",
+		"git config core.hooksPath /dev/null",
+		"git -c alias.p='push --force' p",
+		"git -c alias.ci=commit ci -m wip",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f' git p",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -67,6 +85,12 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"git push -o ci.skip origin feat/x",
 		"git push -u origin \"$(git branch --show-current)\"",
 		"echo 'git push -f'",
+		"git commit -m -n",
+		"git commit --message -n",
+		"git push -o -f origin feat/x",
+		"git push --push-option -f origin feat/x",
+		"git -c user.name=x commit -m wip",
+		"git config user.email x@example.com",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); r != "" {
 			t.Errorf("%q refused: %s", line, r)

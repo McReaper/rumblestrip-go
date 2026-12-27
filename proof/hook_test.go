@@ -50,11 +50,14 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) {
 	dir := changeOf(t, trialCase{name: "no change"})
 	for line, want := range map[string]string{
-		"git -C . push origin main":            "through a pull request only",
-		"git push origin HEAD:refs/heads/main": "through a pull request only",
-		"env git push -f":                      "a force push rewrites",
-		"sh -c 'git commit -nm wip'":           "a commit runs its hooks",
-		"git push 'origin":                     "can't parse",
+		"git -C . push origin main":                     "through a pull request only",
+		"git push origin HEAD:refs/heads/main":          "through a pull request only",
+		"env git push -f":                               "a force push rewrites",
+		"sh -c 'git commit -nm wip'":                    "a commit runs its hooks",
+		"git push 'origin":                              "can't parse",
+		"git -c core.hooksPath=/dev/null commit -m wip": "instead of moving them",
+		"git push --no-verify":                          "a push runs its hooks",
+		"git -c alias.p='push -f' p":                    "a git alias hides",
 	} {
 		if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, want) {
 			t.Errorf("%s: exit %d\n%s", line, code, out)

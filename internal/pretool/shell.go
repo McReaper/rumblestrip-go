@@ -21,14 +21,30 @@ func commands(line string) ([][]string, error) {
 	}
 	var out [][]string
 	syntax.Walk(f, func(n syntax.Node) bool {
-		if c, ok := n.(*syntax.CallExpr); ok && len(c.Args) > 0 && err == nil {
+		if err == nil {
 			var found [][]string
-			found, err = runs(words(c.Args))
+			found, err = node(n)
 			out = append(out, found...)
 		}
 		return true
 	})
 	return out, err
+}
+
+// WHY: an assignment, before a command or exported, can hand git config
+// entries through its environment.
+func node(n syntax.Node) ([][]string, error) {
+	switch n := n.(type) {
+	case *syntax.CallExpr:
+		if len(n.Args) > 0 {
+			return runs(words(n.Args))
+		}
+	case *syntax.Assign:
+		if n.Name != nil && n.Value != nil {
+			return configs([]string{n.Name.Value + "=" + literal(n.Value.Parts, false)}), nil
+		}
+	}
+	return nil, nil
 }
 
 func words(args []*syntax.Word) []string {
@@ -70,22 +86,23 @@ func unescape(s string, quoted bool) string {
 	return b.String()
 }
 
-// WHY: a program reads as its name alone, git after its own options. A
-// wrapper such as env or exec runs another program after options of its
-// own, some with a value: that program is the first the hook reads. A
-// shell given -c runs the commands of its script, eval those of its words.
+// WHY: a program reads as its name alone. A wrapper such as env or exec
+// runs another program after options and assignments of its own, some with
+// a value: that program is the first the hook reads. A shell given -c runs
+// the commands of its script, eval those of its words.
 func runs(w []string) ([][]string, error) {
 	name := program(w[0])
 	i := slices.IndexFunc(w[1:], judged)
 	switch {
 	case isWrapper(name) && i >= 0:
-		return runs(w[i+1:])
+		found, err := runs(w[i+1:])
+		return append(configs(w[1:i+1]), found...), err
 	case isShell(name) && slices.ContainsFunc(w[1:], runsAScript):
 		return script(w[1:])
 	case name == "eval":
 		return commands(strings.Join(w[1:], " "))
 	case name == "git":
-		return [][]string{withoutGitOptions(w)}, nil
+		return git(w[1:]), nil
 	}
 	return [][]string{append([]string{name}, w[1:]...)}, nil
 }
@@ -130,31 +147,74 @@ func script(args []string) ([][]string, error) {
 	return out, nil
 }
 
-// WHY: git's own options come before its command, some with a value.
-func withoutGitOptions(w []string) []string {
-	i := 1
-	for i < len(w) && strings.HasPrefix(w[i], "-") {
-		if slices.Contains([]string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}, w[i]) {
+// WHY: git's own options come before its command, some with a value in
+// the next word. -c and --config-env set a config entry, as git config
+// does, so each reads as one.
+func git(args []string) [][]string {
+	var out [][]string
+	i := 0
+	for ; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+		name, value, joined := strings.Cut(args[i], "=")
+		if !joined && i+1 < len(args) && slices.Contains([]string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}, name) {
 			i++
+			value = args[i]
 		}
-		i++
+		if name == "-c" || name == "--config-env" {
+			out = append(out, []string{"git", "config", value})
+		}
 	}
-	return append([]string{"git"}, w[min(i, len(w)):]...)
+	return append(out, append([]string{"git"}, args[i:]...))
 }
 
-// WHY: git reads -fu as -f -u, and a short option in valued takes the rest
-// of its word as its value, as -m does in -mfix. A value in the next word
-// reads as an operand or an option: a refusal at worst, never a miss. After
-// --, every word is an operand.
-func options(args []string, valued string) (shorts string, longs, operands []string) {
-	for i, a := range args {
+// WHY: git reads config entries from GIT_CONFIG_PARAMETERS and
+// GIT_CONFIG_KEY_<n> as from -c, so each such assignment reads as git
+// config.
+func configs(words []string) [][]string {
+	var out [][]string
+	for _, w := range words {
+		if name, value, ok := strings.Cut(w, "="); ok && strings.HasPrefix(name, "GIT_CONFIG") {
+			out = append(out, []string{"git", "config", value})
+		}
+	}
+	return out
+}
+
+// WHY: a git command's short options that take a value take the rest of
+// their word, as -m does in -mfix, and the next word when nothing is left,
+// but for those that take it attached only. A long option in longs takes
+// the next word. Only options whose value git requires are listed: a value
+// not consumed reads as an operand or an option, a refusal at worst, never
+// a miss.
+type grammar struct {
+	valued, attached string
+	longs            []string
+}
+
+func commitGrammar() grammar {
+	return grammar{"mFcCt", "Su", []string{
+		"--file", "--author", "--date", "--message", "--reedit-message", "--reuse-message", "--fixup",
+		"--squash", "--trailer", "--template", "--cleanup", "--pathspec-from-file",
+	}}
+}
+
+func pushGrammar() grammar {
+	return grammar{"o", "", []string{"--repo", "--recurse-submodules", "--receive-pack", "--exec", "--push-option"}}
+}
+
+// WHY: git reads -fu as -f -u. After --, every word is an operand.
+func options(args []string, g grammar) (shorts string, longs, operands []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
 		switch {
 		case a == "--":
 			return shorts, longs, append(operands, args[i+1:]...)
 		case strings.HasPrefix(a, "--"):
 			longs = append(longs, a)
+			i += g.takesNext(a)
 		case strings.HasPrefix(a, "-") && len(a) > 1:
-			shorts += flags(a[1:], valued)
+			set, next := g.flags(a[1:])
+			shorts += set
+			i += next
 		default:
 			operands = append(operands, a)
 		}
@@ -162,11 +222,22 @@ func options(args []string, valued string) (shorts string, longs, operands []str
 	return shorts, longs, operands
 }
 
-func flags(cluster, valued string) string {
-	if i := strings.IndexAny(cluster, valued); i >= 0 {
-		return cluster[:i]
+func (g grammar) takesNext(long string) int {
+	if slices.Contains(g.longs, long) {
+		return 1
 	}
-	return cluster
+	return 0
+}
+
+func (g grammar) flags(cluster string) (set string, next int) {
+	j := strings.IndexAny(cluster, g.valued+g.attached)
+	switch {
+	case j < 0:
+		return cluster, 0
+	case j == len(cluster)-1 && strings.IndexByte(g.valued, cluster[j]) >= 0:
+		return cluster[:j], 1
+	}
+	return cluster[:j], 0
 }
 
 // WHY: git takes a long option by any prefix no other shares, and refuses
