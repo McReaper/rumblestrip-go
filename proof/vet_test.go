@@ -141,7 +141,7 @@ func vetOf(t *testing.T, dir, pkg string) map[string][]string {
 	got := map[string][]string{}
 	for _, r := range rscheck.Package(t.Context(), rscheck.Options{Dir: dir}, pkg) {
 		if goos, vet := strings.CutPrefix(r.ID, "rumblestrip-vet-"); vet {
-			got[goos] = r.Findings
+			got[goos] = logLines(r.Findings)
 		}
 		if strings.HasPrefix(r.ID, "rumblestrip-vet-") && r.Err != nil {
 			t.Fatalf("%s on %s: %v", r.Gate, pkg, r.Err)

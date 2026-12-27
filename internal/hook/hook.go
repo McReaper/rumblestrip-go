@@ -101,7 +101,7 @@ func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
 // commit of what the merge check refuses outright, or a push the check,
 // run with defaults, fails. It says nothing when the call may run.
 func PreTool(ctx context.Context, h Input, defaults check.Options) string {
-	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}))
+	r := string(pretool.Check(toolOf(ctx, h)))
 	if h.unresolved != nil && pretool.Edits(h.ToolName) {
 		r = "T2: where this edit writes can't be told from the host's path (" + h.unresolved.Error() + "), so it may be the owner's: edit the file by its plain path"
 	}
@@ -115,6 +115,16 @@ func PreTool(ctx context.Context, h Input, defaults check.Options) string {
 		return ""
 	}
 	return "rumblestrip: " + r + "\n"
+}
+
+// WHY: a push mustn't write origin's default branch, which git names as
+// the checks take it, asked only for a line that pushes.
+func toolOf(ctx context.Context, h Input) pretool.Tool {
+	t := pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}
+	if h.ToolName == "Bash" && pretool.Pushes(h.ToolInput.Command) {
+		t.DefaultBranch = strings.TrimPrefix(launch.Base(ctx, h.Cwd, ""), "origin/")
+	}
+	return t
 }
 
 // PostEdit is what the hook after an edit of a Go file tells the agent:
@@ -202,8 +212,8 @@ func bypassLines(ctx context.Context, dir string) []string {
 	}
 	var lines []string
 	for _, f := range guard.Check(d) {
-		if !f.NeedsApproval() && !f.PullRequestOnly() {
-			lines = append(lines, fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message))
+		if !guard.NeedsApproval(f) && !guard.PullRequestOnly(f) {
+			lines = append(lines, f.String())
 		}
 	}
 	return lines

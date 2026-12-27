@@ -17,6 +17,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
@@ -32,7 +33,7 @@ type Options struct {
 	// when it is set.
 	Title string
 	// PullRequest says Base is the pull request's own, as in CI: the rules
-	// that judge a pull request run (see guard.Finding.PullRequestOnly).
+	// that judge a pull request run (see guard.PullRequestOnly).
 	PullRequest bool
 	// Only names the gates to run by their ID; empty runs every one.
 	Only []string
@@ -52,8 +53,8 @@ type Result struct {
 	Gate     string
 	Title    string
 	Purpose  string
-	Findings []string
-	Notes    []string
+	Findings []finding.Finding
+	Notes    []finding.Finding
 	Err      error
 	// Off says why the owner turned the gate off: it didn't run.
 	Off string
@@ -220,9 +221,11 @@ func failed(err error) Result {
 	return Result{Err: err}
 }
 
-func found(lines []string) Result {
-	slices.Sort(lines)
-	return Result{Findings: slices.Compact(lines)}
+// WHY: the log lists a gate's findings in the order of their lines, each
+// once: a per-system gate finds most things on every system.
+func unique(fs []finding.Finding) []finding.Finding {
+	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.String(), b.String()) })
+	return slices.CompactFunc(fs, func(a, b finding.Finding) bool { return a.String() == b.String() })
 }
 
 func rel(dir, file string) string {
@@ -235,8 +238,4 @@ func rel(dir, file string) string {
 type at struct {
 	file string
 	line int
-}
-
-func position(dir string, p at, msg string) string {
-	return fmt.Sprintf("%s:%d: %s", rel(dir, p.file), p.line, msg)
 }

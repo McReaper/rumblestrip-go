@@ -38,7 +38,7 @@ type Approval struct {
 // only an approval of HEAD, the tool the owner read, covers it.
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
-		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !f.NeedsApproval() }), nil
+		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !NeedsApproval(f) }), nil
 	}
 	if len(a.Trees) == 0 {
 		return nil, nil
@@ -49,7 +49,7 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	}
 	var out, again []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() || f.File == "" || f.Rule == "protected-tools" {
+		if !NeedsApproval(f) || f.File == "" || f.Rule == "protected-tools" {
 			continue
 		}
 		if readsTheProgram(f) {

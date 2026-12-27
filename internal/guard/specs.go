@@ -35,8 +35,10 @@ func specChanges(ctx context.Context, dir, base string) ([]Finding, error) {
 	}
 	out := make([]Finding, 0, len(cs))
 	for _, c := range cs {
-		out = append(out, Finding{"protected-spec", c.File, c.Line, fmt.Sprintf(
-			"T2: the spec changes, scenario %q %s: the owner approves the spec; building a scenario, removing its @wip tag, is free", c.Name, c.Kind)})
+		out = append(out, Finding{
+			Rule: "protected-spec", Criterion: "T2", File: c.File, Line: c.Line, Subject: fmt.Sprintf("the spec changes, scenario %q %s", c.Name, c.Kind),
+			Fix: "the owner approves the spec; building a scenario, removing its @wip tag, is free",
+		})
 	}
 	return out, nil
 }
@@ -62,6 +64,8 @@ func specAlone(d Diff, spec []Finding) []Finding {
 	if len(outside) > 1 {
 		others = fmt.Sprintf(" and %d other files", len(outside)-1)
 	}
-	return []Finding{{"spec-alone", outside[0], 0, fmt.Sprintf(
-		"T3: the spec changes, and so does %s%s: the owner reads a pull request that changes the spec, so it changes nothing else; put the spec and its steps on a branch of their own, below this one in a stack", outside[0], others)}}
+	return []Finding{{
+		Rule: "spec-alone", Criterion: "T3", File: outside[0], Subject: "the spec changes, and so does " + outside[0] + others,
+		Fix: "the owner reads a pull request that changes the spec, so it changes nothing else; put the spec and its steps on a branch of their own, below this one in a stack",
+	}}
 }

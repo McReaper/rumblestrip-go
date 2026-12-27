@@ -17,8 +17,8 @@ func testHooks(f File) []Finding {
 			continue
 		}
 		out = append(out, Finding{
-			"bypass-testmain", f.Path, l.N,
-			"T2: a TestMain or init in a test runs before every test of the package and can skip them all: remove it; the one TestMain allowed is func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }",
+			Rule: "bypass-testmain", Criterion: "T2", File: f.Path, Line: l.N, Subject: "a TestMain or init in a test runs before every test of the package and can skip them all",
+			Fix: "remove it; the one TestMain allowed is func TestMain(m *testing.M) { goleak.VerifyTestMain(m) }",
 		})
 	}
 	return out
