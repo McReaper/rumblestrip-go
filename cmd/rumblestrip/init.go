@@ -61,13 +61,13 @@ func runInit(ctx context.Context, out io.Writer, o initOptions) error {
 		return err
 	}
 	o.clientID = app.ClientID
-	if o.updatesBot, err = botOf(ctx, updates); err != nil {
+	if o.updatesBot, err = initrepo.BotOf(ctx, updates); err != nil {
 		return err
 	}
 	if err := writeFiles(ctx, out, o); err != nil {
 		return err
 	}
-	return protectOncePushed(ctx, out, initGitHubOptions{repo: repo, clientID: app.ClientID, key: app.Key, updates: *updates})
+	return initrepo.ProtectOncePushed(ctx, out, initrepo.GitHub{Repo: repo, Merge: ghapp.App{ClientID: app.ClientID, Key: app.Key}, Updates: *updates})
 }
 
 type initTarget struct {
@@ -84,7 +84,7 @@ func installedApps(ctx context.Context, out io.Writer, t initTarget) (app, updat
 	if err := initrepo.AwaitInstallation(ctx, out, initrepo.Target{App: app, Repo: t.repo}); err != nil {
 		return nil, nil, err
 	}
-	if updates, err = updatesApp(t.o.updates); err != nil {
+	if updates, err = initrepo.UpdatesApp(t.o.updates); err != nil {
 		return nil, nil, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	return app, updates, initrepo.AwaitInstallation(ctx, out, initrepo.Target{App: updates, Repo: t.repo})
@@ -175,114 +175,14 @@ func initReport(r initrepo.Report) string {
 	return b.String()
 }
 
-type initGitHubOptions struct {
-	repo     string
-	clientID string
-	key      string
-	updates  ghapp.App
-}
-
 func initGitHubCommand(out io.Writer) *cobra.Command {
-	o := initGitHubOptions{clientID: os.Getenv("RUMBLESTRIP_APP_CLIENT_ID"), key: os.Getenv("RUMBLESTRIP_APP_KEY")}
+	o := initrepo.GitHub{Merge: ghapp.App{ClientID: os.Getenv("RUMBLESTRIP_APP_CLIENT_ID"), Key: os.Getenv("RUMBLESTRIP_APP_KEY")}}
 	cmd := leaf("github", "As the owner: the rulesets that make Rumblestrip's checks the arbiter, merged branches deleted, immutable releases, the App Rumblestrip merges as, the App Renovate runs as", func(cmd *cobra.Command) error {
-		return runInitGitHub(cmd.Context(), out, o)
+		return initrepo.SetUpGitHub(cmd.Context(), out, o)
 	})
-	cmd.Flags().StringVar(&o.repo, "repo", "", "the repository, OWNER/REPO (default: the one origin names)")
-	cmd.Flags().StringVar(&o.clientID, "client-id", o.clientID, "the Client ID of the GitHub App Rumblestrip merges as (default: the one "+ghapp.RepoFile+" names; RUMBLESTRIP_APP_CLIENT_ID)")
-	cmd.Flags().StringVar(&o.key, "key", o.key, "that App's private key file (default: the one this machine keeps for it; RUMBLESTRIP_APP_KEY)")
-	updatesFlags(cmd, &o.updates)
+	cmd.Flags().StringVar(&o.Repo, "repo", "", "the repository, OWNER/REPO (default: the one origin names)")
+	cmd.Flags().StringVar(&o.Merge.ClientID, "client-id", o.Merge.ClientID, "the Client ID of the GitHub App Rumblestrip merges as (default: the one "+ghapp.RepoFile+" names; RUMBLESTRIP_APP_CLIENT_ID)")
+	cmd.Flags().StringVar(&o.Merge.Key, "key", o.Merge.Key, "that App's private key file (default: the one this machine keeps for it; RUMBLESTRIP_APP_KEY)")
+	updatesFlags(cmd, &o.Updates)
 	return cmd
-}
-
-// WHY: both Apps are checked before anything changes, so a repository is
-// never left with Rumblestrip's rules and no App to merge or update as.
-func runInitGitHub(ctx context.Context, out io.Writer, o initGitHubOptions) error {
-	apps, err := githubApps(ctx, o)
-	if err != nil {
-		return err
-	}
-	lines, err := initrepo.Protect(ctx, initrepo.GH{}, apps.merge.Repo)
-	if err == nil {
-		lines, err = giveApps(ctx, lines, apps)
-	}
-	for _, l := range lines {
-		if _, werr := fmt.Fprintln(out, l); werr != nil {
-			return errors.Join(err, werr)
-		}
-	}
-	return err
-}
-
-type repoApps struct {
-	merge, updates initrepo.InstalledApp
-	updatesKey     string
-}
-
-func githubApps(ctx context.Context, o initGitHubOptions) (repoApps, error) {
-	var err error
-	if o.repo == "" {
-		if o.repo, err = git.OriginRepo(ctx, "."); err != nil {
-			return repoApps{}, fmt.Errorf("rumblestrip init github: which repository: run it in its clone, or name it with --repo OWNER/REPO: %w", err)
-		}
-	}
-	merge, err := installed(ctx, o.repo, appCall{&ghapp.App{ClientID: o.clientID, Key: o.key}, "Rumblestrip merges as a GitHub App", "the App"})
-	if err != nil {
-		return repoApps{}, err
-	}
-	updates, err := installedUpdatesApp(ctx, o.repo, o.updates)
-	return repoApps{merge, updates, o.updates.Key}, err
-}
-
-func giveApps(ctx context.Context, lines []string, apps repoApps) ([]string, error) {
-	more, err := initrepo.GiveApp(ctx, initrepo.GH{}, apps.merge)
-	lines = append(lines, more...)
-	if err != nil {
-		return lines, err
-	}
-	more, err = initrepo.GiveUpdatesApp(ctx, initrepo.GH{}, apps.updates)
-	if err == nil {
-		more = append(more, keyReminder(apps.updatesKey))
-	}
-	return append(lines, more...), err
-}
-
-type appCall struct {
-	app  *ghapp.App
-	does string
-	name string
-}
-
-func installed(ctx context.Context, repo string, c appCall) (initrepo.InstalledApp, error) {
-	jwt, err := c.app.JWT(ctx)
-	if err != nil {
-		return initrepo.InstalledApp{}, fmt.Errorf("rumblestrip init github: %s: %w", c.does, err)
-	}
-	inst, err := ghapp.NewClient().RepoInstallation(ctx, jwt, repo)
-	if err != nil {
-		return initrepo.InstalledApp{}, fmt.Errorf("rumblestrip init github: is %s installed on %s? %w", c.name, repo, err)
-	}
-	key, err := ghapp.KeyFile(c.app.Key)
-	if err != nil {
-		return initrepo.InstalledApp{}, fmt.Errorf("rumblestrip init github: %w", err)
-	}
-	return initrepo.InstalledApp{Repo: repo, ClientID: c.app.ClientID, Key: key, Installation: inst}, nil
-}
-
-// WHY: GitHub's rules take a change to the default branch only through a
-// pull request: set before the owner pushes Rumblestrip's files, they
-// would hold that push. init sets them once the workflow is there.
-func protectOncePushed(ctx context.Context, out io.Writer, o initGitHubOptions) error {
-	pushed, err := initrepo.Pushed(ctx, initrepo.GH{}, o.repo)
-	if err != nil {
-		return err
-	}
-	if !pushed {
-		_, err := io.WriteString(out, "\nCommit and push these files to the default branch, then run rumblestrip init again: it sets the rules GitHub enforces once they are there.\n")
-		return err
-	}
-	if err := runInitGitHub(ctx, out, o); err != nil {
-		return err
-	}
-	_, err = io.WriteString(out, "\nRumblestrip is set up here. In Claude Code, run /rumblestrip:setup once, then ask for a feature.\n")
-	return err
 }

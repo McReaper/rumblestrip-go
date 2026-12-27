@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
@@ -38,4 +39,14 @@ Then run rumblestrip init in each of them: it names the App in %s, and there
 the agent's gh acts as it.
 `, app.Slug, ghapp.RepoFile)
 	return err
+}
+
+// WHY: the owner's one updates App, installed on each app, is the App
+// Renovate runs as there; each init command that needs it takes it the
+// same way.
+func updatesFlags(cmd *cobra.Command, o *ghapp.App) {
+	o.ClientID, o.Key = os.Getenv("RENOVATE_APP_CLIENT_ID"), os.Getenv("RENOVATE_APP_KEY")
+	flags := cmd.Flags()
+	flags.StringVar(&o.ClientID, "updates-client-id", o.ClientID, "the Client ID of the updates App Renovate runs as (RENOVATE_APP_CLIENT_ID)")
+	flags.StringVar(&o.Key, "updates-key", o.Key, "that App's private key file, of which init keeps no copy (RENOVATE_APP_KEY)")
 }
