@@ -22,7 +22,7 @@ type initOptions struct {
 	ownerEmail string
 	version    string
 	clientID   string
-	app        initAppOptions
+	app        initrepo.NewApp
 	updates    ghapp.App
 	updatesBot string
 }
@@ -37,8 +37,8 @@ func initCommand(out io.Writer) *cobra.Command {
 	flags.StringVar(&o.version, "version", "", "the Rumblestrip release to pin, a tag (default: this binary's own version)")
 	flags.StringVar(&o.ownerEmail, "owner-email", "", "the owner's address the agent's commits name them co-author by (default: their GitHub no-reply address)")
 	flags.StringVar(&o.clientID, "client-id", os.Getenv("RUMBLESTRIP_APP_CLIENT_ID"), "the Client ID of the App the agent acts as here (default: the one "+ghapp.RepoFile+" names, or whose key this machine keeps; RUMBLESTRIP_APP_CLIENT_ID)")
-	flags.StringVar(&o.app.name, "app-name", "", "the name of the App init creates when there is none, unique on GitHub (default: <owner>-agent)")
-	flags.StringVar(&o.app.org, "org", "", "create that App for this organization rather than your account")
+	flags.StringVar(&o.app.Name, "app-name", "", "the name of the App init creates when there is none, unique on GitHub (default: <owner>-agent)")
+	flags.StringVar(&o.app.Org, "org", "", "create that App for this organization rather than your account")
 	updatesFlags(cmd, &o.updates)
 	cmd.AddCommand(initGitHubCommand(out), initAppCommand(out))
 	return cmd
@@ -78,16 +78,16 @@ type initTarget struct {
 // WHY: GitHub installs an App on a repository only from the owner's
 // browser: init waits for the agent's App, then for the updates App.
 func installedApps(ctx context.Context, out io.Writer, t initTarget) (app, updates *ghapp.App, err error) {
-	if app, err = agentApp(ctx, out, t.o); err != nil {
+	if app, err = initrepo.AgentApp(ctx, out, initrepo.Agent{ClientID: t.o.clientID, Owner: t.o.owner, New: t.o.app}); err != nil {
 		return nil, nil, err
 	}
-	if err := awaitInstallation(ctx, out, installTarget{app, t.repo}); err != nil {
+	if err := initrepo.AwaitInstallation(ctx, out, initrepo.Target{App: app, Repo: t.repo}); err != nil {
 		return nil, nil, err
 	}
 	if updates, err = updatesApp(t.o.updates); err != nil {
 		return nil, nil, fmt.Errorf("rumblestrip init: %w", err)
 	}
-	return app, updates, awaitInstallation(ctx, out, installTarget{updates, t.repo})
+	return app, updates, initrepo.AwaitInstallation(ctx, out, initrepo.Target{App: updates, Repo: t.repo})
 }
 
 func writeFiles(ctx context.Context, out io.Writer, o initOptions) error {
@@ -127,27 +127,6 @@ func pinned(ctx context.Context, tag string) (initrepo.Version, error) {
 		return initrepo.Version{}, fmt.Errorf("rumblestrip init: %w", err)
 	}
 	return initrepo.Version{Tag: tag, Commit: commit}, nil
-}
-
-// WHY: one App acting in every repository of its owner is the usual setup:
-// the App the repository already names stays, and otherwise the one whose
-// key this machine keeps is the one. With several, the owner says which.
-func appToName(ctx context.Context, given string) (string, error) {
-	if given != "" {
-		return given, nil
-	}
-	if id, err := ghapp.NamedApp(ctx); err == nil || !errors.Is(err, ghapp.ErrNoApp) {
-		return id, err
-	}
-	config, err := os.UserConfigDir()
-	if err != nil {
-		return "", fmt.Errorf("the App's key: %w", err)
-	}
-	ids, err := ghapp.MachineApps(config)
-	if err != nil || len(ids) < 2 {
-		return strings.Join(ids, ""), err
-	}
-	return "", fmt.Errorf("this machine keeps the keys of several Apps, %s: name the one the agent acts as here with --client-id", strings.Join(ids, ", "))
 }
 
 // WHY: GitHub credits a commit to the account its address belongs to; the
@@ -287,4 +266,23 @@ func installed(ctx context.Context, repo string, c appCall) (initrepo.InstalledA
 		return initrepo.InstalledApp{}, fmt.Errorf("rumblestrip init github: %w", err)
 	}
 	return initrepo.InstalledApp{Repo: repo, ClientID: c.app.ClientID, Key: key, Installation: inst}, nil
+}
+
+// WHY: GitHub's rules take a change to the default branch only through a
+// pull request: set before the owner pushes Rumblestrip's files, they
+// would hold that push. init sets them once the workflow is there.
+func protectOncePushed(ctx context.Context, out io.Writer, o initGitHubOptions) error {
+	pushed, err := initrepo.Pushed(ctx, initrepo.GH{}, o.repo)
+	if err != nil {
+		return err
+	}
+	if !pushed {
+		_, err := io.WriteString(out, "\nCommit and push these files to the default branch, then run rumblestrip init again: it sets the rules GitHub enforces once they are there.\n")
+		return err
+	}
+	if err := runInitGitHub(ctx, out, o); err != nil {
+		return err
+	}
+	_, err = io.WriteString(out, "\nRumblestrip is set up here. In Claude Code, run /rumblestrip:setup once, then ask for a feature.\n")
+	return err
 }
