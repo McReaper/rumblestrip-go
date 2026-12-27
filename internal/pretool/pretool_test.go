@@ -3,6 +3,7 @@ package pretool_test
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/pretool"
@@ -73,6 +74,62 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"bash -c -o pipefail 'git push -f'",
 		"timeout -s KILL 5 git push -f",
 		"sudo -u bob git push -f",
+		"alias p='git push -f'; p",
+		"alias g=git\ng push -f",
+		"git config --global alias.p 'push -f'; git p",
+		"git -c remote.origin.push=+HEAD:main push",
+		"git config remote.origin.mirror true",
+		"GIT_CONFIG_PARAMETERS=\"'remote.origin.push'='+HEAD:main'\" git push",
+		"GIT_CONFIG_GLOBAL=/tmp/cfg git push",
+		"env GIT_CONFIG_SYSTEM=/tmp/cfg git commit -m wip",
+		"export GIT_CONFIG_GLOBAL=/tmp/cfg",
+		"gh pr -R o/r merge 12",
+		"gh stack merge",
+		"gh api -X PUT repos/o/r/pulls/12/merge",
+		"gh api --method PUT /repos/{owner}/{repo}/pulls/12/merge",
+		"gh api repos/o/r/merges -f base=main -f head=feat/x",
+		"gh api graphql -f query='mutation { mergePullRequest(input: {pullRequestId: \"x\"}) { clientMutationId } }'",
+		"gh api -X PATCH repos/o/r/git/refs/heads/main -f sha=abc -F force=true",
+		"gh alias set m 'pr merge'",
+		"gh repo sync --force",
+		"gh repo sync o/r -b main --force",
+		"hub push -f",
+		"hub -C . push origin main",
+		"hub api -X PUT repos/o/r/pulls/12/merge",
+		"git merge --no-verify feat/x",
+		"git merge --no-veri feat/x",
+		"git pull --no-verify",
+		"find . -exec git push -f \\;",
+		"find . -name x -execdir sh -c 'git push -f' ';'",
+		"find . -exec git push origin {} +",
+		"ssh-agent git push -f",
+		"ssh-agent -t 60 git push -f",
+		"script -c 'git push -f'",
+		"script -qc 'git push -f' /dev/null",
+		"script --command='git push -f'",
+		"script --comm 'git push -f'",
+		"sh -c \"$(echo git push -f)\"",
+		"bash -c \"$CMD\"",
+		"eval \"$cmd\"",
+		"$g push -f",
+		"\"$GIT\" push -f",
+		"$(which git) push -f",
+		"git $sub -f",
+		"git -$o push",
+		"git -c \"$kv\" commit -m wip",
+		"git config \"$key\" /dev/null",
+		"git push $F",
+		"git push origin \"$BRANCH\"",
+		"git push -u origin \"$(git branch --show-current)\"",
+		"git commit \"$F\" -m wip",
+		"git merge \"$opt\" feat/x",
+		"gh api \"repos/o/r/pulls/$N/merge\" -X PUT",
+		"gh \"$cmd\" merge 12",
+		"echo -f | xargs git push",
+		"git push origin {main,feat/x}",
+		"git push origin ma{in,}",
+		"git push $'-\\x66'",
+		"bash <<EOF\n$CMD\nEOF",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -94,7 +151,6 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"git commit -m \"$(cat <<'EOF'\nfeat: export\n\nNo git push -f; git commit -n.\nEOF\n)\"",
 		"git push origin --delete feat/old",
 		"git push -o ci.skip origin feat/x",
-		"git push -u origin \"$(git branch --show-current)\"",
 		"echo 'git push -f'",
 		"git commit -m -n",
 		"git commit --message -n",
@@ -111,9 +167,76 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"bash -c 'echo \"$1\"' _ \"it's\"",
 		"timeout 5 echo git push -f",
 		"env -i HOME=/tmp echo git push -f",
+		"git status",
+		"git diff \"$base\"...HEAD",
+		"git log --oneline \"$(git merge-base HEAD origin/main)\"..HEAD",
+		"git add \"$f\" *.go",
+		"git commit --message=\"$(cat msg.txt)\"",
+		"git commit -am \"fix: $what\"",
+		"git push -o \"$opt\" origin feat/x",
+		"git -C \"$dir\" status",
+		"git config user.name \"$NAME\"",
+		"git merge --no-ff feat/x",
+		"git pull --rebase origin main",
+		"git branch --merged | xargs git branch -d",
+		"find . -name '*.go' -exec gofmt -l {} +",
+		"alias ll='ls -l'",
+		"\"$(go env GOPATH)/bin/golangci-lint\" run ./...",
+		"gh pr view 12 --json mergeable",
+		"gh pr create --title 'gh pr merge' --body 'git push -f; alias p=git'",
+		"gh api repos/{owner}/{repo}/pulls --jq '.[].number'",
+		"gh repo sync",
+		"git commit -m 'alias p=\"git push -f\"; gh api -X PUT repos/o/r/pulls/1/merge; $g push'",
+		"ssh-agent -s",
+		"git push origin HEAD:trunk",
+		"git push -u origin HEAD",
+		"gh pr create --title 'feat: export' --body \"$(cat <<'EOF'\n## Summary\nNo gh pr merge.\nEOF\n)\"",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); r != "" {
 			t.Errorf("%q refused: %s", line, r)
+		}
+	}
+}
+
+// WHY: an app's default branch may be another than main, trunk here: a
+// push to it is refused by the name git gives, and to main and master
+// still.
+func TestAPushToTheDefaultBranchIsRefusedWhateverItsName(t *testing.T) {
+	for line, refused := range map[string]bool{
+		"git push origin trunk":                       true,
+		"git push origin HEAD:trunk":                  true,
+		"git push origin HEAD:refs/heads/trunk":       true,
+		"git push --force-with-lease origin trunk":    true,
+		"git push origin --delete trunk":              true,
+		"git push origin main":                        true,
+		"git push origin master":                      true,
+		"git push -u origin feat/trunk":               false,
+		"git push --force-with-lease origin feat/x":   false,
+		"git commit -m 'never git push origin trunk'": false,
+	} {
+		r := pretool.Check(pretool.Tool{Name: "Bash", Command: line, DefaultBranch: "trunk"})
+		if (r != "") != refused {
+			t.Errorf("%q on a trunk repository: refused %q, want refused %v", line, r, refused)
+		}
+	}
+}
+
+// WHY: the agent is told what to do instead, and each gesture its own way.
+func TestARefusalSaysWhatToDoInstead(t *testing.T) {
+	for line, want := range map[string]string{
+		"alias p='git push -f'; p":                   "an alias hides",
+		"$g push -f":                                 "built at run time",
+		"git push origin \"$BRANCH\"":                "built at run time",
+		"find . -exec git push -f \\;":               "a force push rewrites",
+		"gh api -X PUT repos/o/r/pulls/12/merge":     "never merge it",
+		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":        "another config file",
+		"git -c remote.origin.push=+HEAD:main push":  "push refspec",
+		"git merge --no-verify feat/x":               "a merge runs its hooks",
+		"gh repo sync --force":                       "a forced sync",
+		"gh api -X PATCH repos/o/r/git/refs/heads/x": "push with git",
+	} {
+		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); !strings.Contains(string(r), want) {
+			t.Errorf("%q: refused %q, want %q", line, r, want)
 		}
 	}
 }
@@ -139,6 +262,7 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 		"sh -c 'go test ./... && git push'":                      true,
 		"git push 'origin":                                       true,
 		"bash <<<'git push'":                                     true,
+		"hub push -u origin feat/export":                         true,
 		"cat <<EOF\ngit push\nEOF":                               false,
 	} {
 		if got := pretool.Pushes(line); got != pushes {

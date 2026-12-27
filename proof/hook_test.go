@@ -59,6 +59,13 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		"git push --no-verify":                          "a push runs its hooks",
 		"git -c alias.p='push -f' p":                    "a git alias hides",
 		"bash <<EOF\ngit push -f\nEOF":                  "a force push rewrites",
+		"alias p='git push -f'; p":                      "an alias hides",
+		"git push origin \"$BRANCH\"":                   "built at run time",
+		"find . -exec git push -f \\;":                  "a force push rewrites",
+		"gh api -X PUT repos/o/r/pulls/12/merge":        "never merge it",
+		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":           "another config file",
+		"git -c remote.origin.push=+HEAD:main push":     "push refspec",
+		"git merge --no-verify feat/x":                  "a merge runs its hooks",
 	} {
 		if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, want) {
 			t.Errorf("%s: exit %d\n%s", line, code, out)
@@ -95,6 +102,27 @@ func TestTheHooksJudgeAChangeAgainstOriginsDefaultBranch(t *testing.T) {
 		out, code := hookRun(t, bash(t, dir, "git commit -m more"), "pre-tool")
 		if code != 2 || !strings.Contains(out, "fix these before you commit") || !strings.Contains(out, "suppress.go:8: bypass-suppression") {
 			t.Errorf("a commit with a bypass, on a branch of trunk %s names: exit %d\n%s", named, code, out)
+		}
+	}
+}
+
+// WHY: an app's default branch may be another than main: the hook refuses
+// a push to trunk here, named by the launcher in the image, as git on the
+// host reads it, or otherwise by origin/HEAD.
+func TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName(t *testing.T) {
+	dir := changeOf(t, trialCase{name: "no change"})
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/trunk", "base")
+	for _, named := range []string{"the launcher", "origin/HEAD"} {
+		if named == "the launcher" {
+			t.Setenv("RUMBLESTRIP_DEFAULT_BRANCH", "origin/trunk")
+		} else {
+			t.Setenv("RUMBLESTRIP_DEFAULT_BRANCH", "")
+			gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+		}
+		for _, line := range []string{"git push origin trunk", "git -C . push origin HEAD:refs/heads/trunk"} {
+			if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, "through a pull request only") {
+				t.Errorf("%s, trunk named by %s: exit %d\n%s", line, named, code, out)
+			}
 		}
 	}
 }

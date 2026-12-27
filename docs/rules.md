@@ -93,18 +93,16 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
 - **The plugin guards the agent's machine.**
   - The `pre-tool` hook refuses:
-    - merging, and pushing to the default branch;
+    - merging, pushing to the default branch, changing a ruleset;
     - a force push without a lease;
-    - skipping git's hooks, setting `core.hooksPath` or `alias.*`;
-    - changing a ruleset;
+    - skipping git's hooks, aliases, other config files, push refspecs;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
-    - unparseable lines;
+    - lines unparseable or built at run time;
     - a commit with a staged secret.
   - `post-edit` lints each edited package. `pre-tool` runs the full check before each push.
-  - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse all else.
-  - `.claude/settings.json` holds the deny rules. `docs/managed-settings.json` puts them where the agent can't undo them.
-  - All this only slows the agent: GitHub's rules hold.
-  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
+  - Before `rumblestrip setup`, the hooks refuse all else.
+  - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` where the agent can't undo them.
+  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
@@ -357,6 +355,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 - **Code bent to fit a wrong scenario:** the `new-feature` skill fixes the scenario instead.
 - **A unit test weakened with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
+- **What the hook can't read:** a script file, earlier git config, a bare `git push`. CI and the ruleset judge it.
 
 ## Principles
 
