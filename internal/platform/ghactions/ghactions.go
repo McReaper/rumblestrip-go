@@ -63,16 +63,16 @@ func Outputs(values ...Output) (string, error) {
 func AppendSummary(file, text string) (err error) {
 	root, err := os.OpenRoot(filepath.Dir(file))
 	if err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
+		return fmt.Errorf("the run's summary: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	f, err := root.OpenFile(filepath.Base(file), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
+		return fmt.Errorf("the run's summary: %w", err)
 	}
 	defer func() { err = errors.Join(err, f.Close()) }()
 	if _, err := io.WriteString(f, text); err != nil {
-		return fmt.Errorf("ci: the run's summary: %w", err)
+		return fmt.Errorf("the run's summary: %w", err)
 	}
 	return nil
 }

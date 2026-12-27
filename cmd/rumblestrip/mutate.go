@@ -6,14 +6,10 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
-	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/mutate"
-	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/spf13/cobra"
 )
 
@@ -50,64 +46,15 @@ func runMutate(ctx context.Context, out io.Writer, o mutateOptions) error {
 		return fmt.Errorf("mutate: %w", err)
 	}
 	if o.github {
-		if err := check.ReportGitHub(out, o.summary, []check.Result{mutationResult(r, o)}); err != nil {
+		if err := check.ReportGitHub(out, o.summary, []check.Result{r.Result(o.min)}); err != nil {
 			return err
 		}
 	}
-	if _, err := io.WriteString(out, mutateReport(r, o)); err != nil {
+	if _, err := io.WriteString(out, r.Log(o.base, o.min)); err != nil {
 		return fmt.Errorf("print the mutants: %w", err)
 	}
 	if r.Score < o.min {
 		return errFindings
 	}
 	return nil
-}
-
-// WHY: on GitHub, mutation is one more check: a lived mutant is a finding
-// at its line, which the owner reads as the change the tests missed.
-func mutationResult(r mutate.Report, o mutateOptions) check.Result {
-	gate := ci.Mutation()
-	res := check.Result{
-		ID: gate.ID, Gate: gate.ID, Title: gate.Title,
-		Purpose: fmt.Sprintf("The tests catch the changes made to the lines the pull request added: %.0f%% of them at least.", 100*o.min),
-	}
-	if r.Score >= o.min {
-		return res
-	}
-	for _, m := range r.Mutants {
-		if m.Killed {
-			continue
-		}
-		change := "removes this code"
-		if m.Wrote != "" {
-			change = "makes it " + "`" + m.Wrote + "`"
-		}
-		res.Findings = append(res.Findings, finding.Finding{File: m.File, Line: m.Line, Subject: "the tests still pass when a change " + change + " (" + m.Mutator + ")"})
-	}
-	return res
-}
-
-func mutateReport(r mutate.Report, o mutateOptions) string {
-	var b strings.Builder
-	killed := 0
-	for _, m := range r.Mutants {
-		if m.Killed {
-			killed++
-			continue
-		}
-		wrote := m.Wrote
-		if wrote == "" {
-			wrote = "(code removed)"
-		}
-		fmt.Fprintf(&b, "%s:%d: lived: %s: %s\n", m.File, m.Line, m.Mutator, wrote)
-	}
-	fmt.Fprintf(&b, "rumblestrip mutate: the tests killed %d of the %d mutants of the lines changed since %s: %.0f%%, %.0f%% needed\n",
-		killed, len(r.Mutants), o.base, 100*r.Score, 100*o.min)
-	if r.ErrorReturns > 0 {
-		fmt.Fprintf(&b, "rumblestrip mutate: %d more only drop an error's return, not counted: the compiler and errcheck refuse a dropped error\n", r.ErrorReturns)
-	}
-	for _, p := range r.Excluded {
-		fmt.Fprintf(&b, "rumblestrip mutate: %s not mutated: none of its Go files builds on %s\n", p, runtime.GOOS)
-	}
-	return b.String()
 }
