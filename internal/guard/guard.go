@@ -44,15 +44,16 @@ type Change struct {
 }
 
 // Run reads c and returns it with every rule it breaks: Check's, and what
-// it does to the spec, its steps, the libraries' API, the program's powers
-// over the world and its MCP tools, which need the repository to read.
+// it does to the gates the owner turned off, the spec, its steps, the
+// libraries' API, the program's powers over the world and its MCP tools,
+// which need the repository to read.
 func Run(ctx context.Context, c Change) (Diff, []Finding, error) {
 	dir, base := c.Dir, c.Base
 	d, err := Read(ctx, dir, base)
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	out, err := checkTree(dir, d)
+	out, err := checkTree(ctx, dir, d)
 	if err != nil {
 		return Diff{}, nil, err
 	}

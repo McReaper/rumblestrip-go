@@ -19,6 +19,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 )
 
@@ -303,10 +304,10 @@ func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 	}
 	review := all["review"]
 	if !strings.Contains(review, `-f context="`+approvalStatus+`"`) || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") ||
-		!strings.Contains(review, `rumblestrip review --base "origin/$BASE"`) || !strings.Contains(review, `--tools "$RUNNER_TEMP/tools.json" "$@"`) {
+		!strings.Contains(review, `rumblestrip review --base "origin/$BASE"`) || !strings.Contains(review, `--tools "$RUNNER_TEMP/tools/tools.json" "$@"`) {
 		t.Errorf("the review sheet's job doesn't post %q, runs the change's code, or reads the tools from no list:\n%s", approvalStatus, review)
 	}
-	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    outputs:") || !strings.Contains(tools, "--list-tools") {
+	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    steps:") || !strings.Contains(tools, "--list-tools") {
 		t.Errorf("the MCP tools job lists no tools, or with more than a read-only token:\n%s", tools)
 	}
 }
@@ -410,6 +411,25 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 				t.Errorf("the session's end hook, matching %q, runs on %s: %t", end[0].Matcher, reason, !runs)
 			}
 		}
+	}
+}
+
+// WHY: the owner asks the agent to turn a gate off or back on, so the
+// settings let it edit the gates file, and deny the other files Rumblestrip
+// keeps in .rumblestrip/. The pre-tool hook refuses any other file there.
+func TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile(t *testing.T) {
+	var project claudeSettings
+	if err := json.Unmarshal([]byte(initFiles(t)[".claude/settings.json"]), &project); err != nil {
+		t.Fatal(err)
+	}
+	var denied []string
+	for _, rule := range project.Permissions.Deny {
+		if f, ok := strings.CutPrefix(rule, "Edit(./.rumblestrip/"); ok {
+			denied = append(denied, ".rumblestrip/"+strings.TrimSuffix(f, ")"))
+		}
+	}
+	if want := []string{ghapp.RepoFile, staledocs.File}; !slices.Equal(denied, want) {
+		t.Errorf("the settings deny editing %q in .rumblestrip/, want %q and never %s", denied, want, guard.GatesFile)
 	}
 }
 

@@ -27,9 +27,8 @@ type Lists struct {
 	Unread string   `json:"unread,omitempty"`
 }
 
-// Servers builds each program of the module at dir that serves MCP tools,
-// starts it as an agent's client would, with its mcp command, and asks it
-// for its tools.
+// Servers builds each program of the module at dir serving MCP tools, and
+// asks its mcp command for its tools, as an agent's client would.
 func Servers(ctx context.Context, dir string) (out []Server, err error) {
 	progs, err := gobuild.Programs(ctx, dir)
 	if err != nil || !slices.ContainsFunc(progs, func(p gobuild.Program) bool { return p.MCP }) {

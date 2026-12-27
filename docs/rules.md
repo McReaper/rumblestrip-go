@@ -97,13 +97,13 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a force push without a lease;
     - skipping a commit's hooks;
     - changing a ruleset;
-    - editing `.git/`, `.github/`, `.rumblestrip/` or `.claude/`;
+    - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
     - a commit with a staged secret.
-  - `post-edit` lints each package the agent edits, and `pre-tool` runs the full check before each push.
-  - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse every command and edit but setup.
+  - `post-edit` lints each edited package, and `pre-tool` runs the full check before each push.
+  - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse everything but setup.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
   - All this only slows the agent: GitHub's rules hold.
-  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
+  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
@@ -113,7 +113,7 @@ Drift (C1): the owner can't read what the agent writes.
 
 - **The owner reads the spec and a short sheet, not the diff.**
   - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change of the owner's, a new dependency with its license.
-  - Proof: `t2-review-sheet`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
+  - Proof: `t2-review-sheet`, `guard-gates-off`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
   - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
 - **A run says what failed without its log.**
@@ -293,8 +293,8 @@ Proof: `e4-typed-ids`, `e4-glossary`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The guard compares each server's tools with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing. Descriptions show as information.
-- **Libraries.** apidiff compares the API with the base. An incompatible change is the owner's.
+- **MCP tools.** The guard compares each server's tools with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing. Descriptions show as information. A server can lie.
+- **Libraries.** An incompatible change, as apidiff reads it, is the owner's.
 
 Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
 

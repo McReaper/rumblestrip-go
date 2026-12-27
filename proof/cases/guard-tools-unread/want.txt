@@ -1,3 +1,3 @@
 # E5: the program's mcp command stops before it serves: the tools it lists can't be compared, so the owner approves.
 !isolated
-guard/protected-tools cmd/notes:0 ^E5: the MCP tools of cmd/notes can't be read \(it stopped before it listed them: exit 2; it said .*the server is closed for the day.*\): so the owner approves the change before merge$
+guard/protected-tools cmd/notes:0 ^E5: the MCP tools of cmd/notes can't be read \(`it stopped before it listed them: exit 2; it said .*the server is closed for the day.*`\): so the owner approves the change before merge$

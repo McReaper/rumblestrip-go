@@ -18,7 +18,7 @@ You decide what the app does. The agent decides how, and Rumblestrip checks it. 
 
 Under **For you**, the comment lists what you approve, the spec's scenarios first.
 
-**The label** `human-review` marks the pull requests waiting for you: filter by it.
+**The label** `human-review` marks the pull requests waiting for you.
 
 **The checks**, at the bottom: one per check (Tests, Spec, Lint…); **Check**, which passes once they all do; and **Rumblestrip / Owner approval**, which waits for you. The run's summary lists every check with what it checks, then what each failing one found.
 
@@ -39,7 +39,7 @@ Besides the spec, these are yours:
 
 Everything else, the tests included, the checks judge.
 
-To turn a check off, ask the agent. The change to `.rumblestrip/gates.json` waits for your approval, and the summary shows the check as off.
+To turn a check off or on, ask the agent. It changes `.rumblestrip/gates.json` in a pull request that waits for you. The comment says which check and why.
 
 ## When something is stuck
 
