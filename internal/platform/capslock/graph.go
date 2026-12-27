@@ -8,9 +8,11 @@ import (
 )
 
 // WHY: capslock's graph is a call a line, "caller" -> "callee", and
-// "function" -> "POWER" for a function that has the power itself.
+// "function" -> "POWER" for a function that has the power itself. It
+// quotes a name by escaping its double quotes alone: a backslash a
+// struct tag holds stays as it is.
 var (
-	graphEdge = regexp.MustCompile(`(?m)^\t"((?:[^"\\]|\\.)*)" -> "((?:[^"\\]|\\.)*)"$`)
+	graphEdge = regexp.MustCompile(`^\t"((?:\\"|[^"])*)" -> "((?:\\"|[^"])*)"$`)
 	powerName = regexp.MustCompile(`^[A-Z_]+(/[A-Z_]+)*$`)
 )
 
@@ -23,18 +25,28 @@ type graph struct {
 	callers map[string][]string
 }
 
-func readGraph(module string, dot []byte) graph {
+// WHY: a call left out could hide a power, so a graph cut short, or a
+// line that reads as no call, leaves the module unread.
+func readGraph(module string, dot []byte) (graph, error) {
+	lines := strings.Split(strings.TrimSuffix(string(dot), "\n"), "\n")
+	if len(lines) < 2 || lines[0] != "digraph {" || lines[len(lines)-1] != "}" {
+		return graph{}, &Unreadable{"capslock's graph is cut short"}
+	}
 	g := graph{module: module, callers: map[string][]string{}}
-	for _, m := range graphEdge.FindAllSubmatch(dot, -1) {
+	for _, line := range lines[1 : len(lines)-1] {
+		m := graphEdge.FindStringSubmatch(line)
+		if m == nil {
+			return graph{}, &Unreadable{"capslock's graph holds a line that is no call: " + line}
+		}
 		e := [2]string{unquote(m[1]), unquote(m[2])}
 		g.edges = append(g.edges, e)
 		g.callers[e[1]] = append(g.callers[e[1]], e[0])
 	}
-	return g
+	return g, nil
 }
 
-func unquote(b []byte) string {
-	return strings.ReplaceAll(string(b), `\"`, `"`)
+func unquote(s string) string {
+	return strings.ReplaceAll(s, `\"`, `"`)
 }
 
 // WHY: a package has a power on its own when one of its functions calls
@@ -52,10 +64,13 @@ func (g graph) own() map[[2]string]string {
 	return own
 }
 
+// WHY: a function of the module has the power on its own through a call
+// to one outside it that reaches it, or by its own code, like a
+// conversion of an unsafe.Pointer, which comes through no package.
 func (g graph) reach(own map[[2]string]string, power string) {
 	outside := g.outside(power)
 	for _, e := range g.edges {
-		if outside[e[1]] && g.inModule(e[0]) {
+		if g.inModule(e[0]) && (outside[e[1]] || e[1] == power) {
 			keep(own, [2]string{packageOf(e[0]), power}, packageOf(e[1]))
 		}
 	}
@@ -77,9 +92,10 @@ func (g graph) outside(power string) map[string]bool {
 }
 
 // WHY: of the packages a power comes through, the first in order names
-// it, so the same code reads the same.
+// it, so the same code reads the same; one the code holds itself, through
+// none, names it last.
 func keep(own map[[2]string]string, k [2]string, via string) {
-	if had, ok := own[k]; !ok || via < had {
+	if had, ok := own[k]; !ok || via != "" && (had == "" || via < had) {
 		own[k] = via
 	}
 }

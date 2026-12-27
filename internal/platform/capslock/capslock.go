@@ -130,10 +130,14 @@ func analyse(ctx context.Context, p Program, goos string) read {
 	if err == nil {
 		out, err = output(ctx, query{p.Dir, goos, "graph"})
 	}
+	var g graph
+	if err == nil {
+		g, err = readGraph(p.Module, out)
+	}
 	if err != nil {
 		return read{err: err}
 	}
-	return read{infos: r.CapabilityInfo, own: readGraph(p.Module, out).own()}
+	return read{infos: r.CapabilityInfo, own: g.own()}
 }
 
 // WHY: one run of capslock on the module's directory, for a system, in

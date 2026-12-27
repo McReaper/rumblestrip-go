@@ -177,7 +177,9 @@ func TestOwnLeavesAPowerThatComesBackIntoTheModuleToItsCode(t *testing.T) {
 // which may come back into the module while a longer one never does: the
 // graph holds every path. A power only the graph shows stands at the
 // package's directory, line 0. Each system's graph is read alone: a call
-// one makes and a call the other makes join in no path.
+// one makes and a call the other makes join in no path. A name holding a
+// struct tag keeps its backslashes, and a function that holds a power by
+// its own code has it.
 func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	fakeAnswers(t, map[string]string{
 		"linux.json": `{"capabilityInfo": [
@@ -203,6 +205,10 @@ func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	"example.com/app.main" -> "net.Dial"
 	"net.Dial" -> "NETWORK"
 	"example.com/app/internal/mixed.F" -> "example.com/lib.G"
+	"example.com/app/internal/fetch.Name" -> "example.com/app/internal/fetch.first[struct{Name string \"json:\\"name\\"\"}]"
+	"example.com/app/internal/fetch.first[struct{Name string \"json:\\"name\\"\"}]" -> "net/http.Get"
+	"net/http.Get" -> "NETWORK"
+	"example.com/app/internal/raw.Text" -> "UNSAFE_POINTER"
 }
 `,
 		"windows.json":  `{"capabilityInfo": []}`,
@@ -212,10 +218,24 @@ func TestOwnKeepsAPowerALongerPathBringsWithoutComingBack(t *testing.T) {
 	want := []capslock.Capability{
 		{Dir: "internal/backup", Name: "FILES", File: "internal/backup/backup.go", Line: 16, Via: "os"},
 		{Dir: ".", Name: "NETWORK", File: ".", Via: "net"},
+		{Dir: "internal/fetch", Name: "NETWORK", File: "internal/fetch", Via: "net/http"},
 		{Dir: "internal/page", Name: "FILES", File: "internal/page", Via: "text/template"},
+		{Dir: "internal/raw", Name: "UNSAFE_POINTER", File: "internal/raw"},
 		{Dir: "internal/store", Name: "FILES", File: "internal/store"},
 	}
 	if diff := cmp.Diff(want, got); err != nil || diff != "" {
 		t.Errorf("Own = %v (-want +got):\n%s", err, diff)
+	}
+}
+
+// WHY: a call the guard can't read could hide a power: a graph cut short,
+// empty, or with a line that reads as no call leaves the module unread.
+func TestOwnLeavesAGraphItCantReadUnread(t *testing.T) {
+	for _, dot := range []string{"", "digraph {\n\t\"a.F\" -> \"b.G\"\n", "digraph {\n\ta.F -> NETWORK\n}\n"} {
+		fakeAnswers(t, map[string]string{"linux.json": `{"capabilityInfo": []}`, "linux.graph": dot})
+		caps, err := capslock.Own(t.Context(), capslock.Program{Dir: t.TempDir(), Module: module, Systems: []string{"linux"}})
+		if _, ok := errors.AsType[*capslock.Unreadable](err); !ok {
+			t.Errorf("Own with the graph %q = %v, %v; want it unreadable", dot, caps, err)
+		}
 	}
 }
