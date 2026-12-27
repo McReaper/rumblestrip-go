@@ -20,6 +20,7 @@ func pullRequestGuard(t *testing.T, dir string) (string, int) {
 // request's own base: locally, a branch holds the branches below it in
 // its stack, so its commits and its check go on.
 func TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack(t *testing.T) {
+	parallel(t)
 	big := changeOf(t, caseNamed(t, "guard-size"))
 	if out, code := guardRun(t, big); code != 0 || !strings.Contains(out, "Blocking: fix these") || strings.Contains(out, "Needs the owner's approval") {
 		t.Errorf("locally, the size is the agent's, not the owner's: exit %d\n%s", code, out)
@@ -42,6 +43,7 @@ func TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack(t *testing.
 // in no module. The base's go.mod names it. The renamed trial builds no
 // more, so its powers are the owner's to read: a note, which fails nothing.
 func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, trialCase{name: "rumblestrip", uncommitted: true})
 	commitTree(t, dir, map[string]string{"go.mod": withModule(t, dir, "github.com/McReaper/rumblestrip-go")})
 	gitIn(t, dir, "branch", "-f", "base")
@@ -64,6 +66,7 @@ func TestRumblestripCountsItsOwnLinesInNoModule(t *testing.T) {
 // renames itself Rumblestrip and hides its code in template/ is judged as
 // an app, and the rename is the owner's.
 func TestAnAppRenamedRumblestripIsStillJudgedAsAnApp(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, trialCase{name: "spoof", uncommitted: true})
 	commitTree(t, dir, map[string]string{
 		"go.mod":                         withModule(t, dir, "github.com/McReaper/rumblestrip-go"),

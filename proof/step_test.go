@@ -110,6 +110,10 @@ func envOf(text, indent string) map[string]string {
 
 var envLine = regexp.MustCompile(`^([A-Za-z_][A-Za-z0-9_]*): (.*)\n?$`)
 
+// WHY: the step's rumblestrip is the one the proofs built, which the
+// proof gives as RUMBLESTRIP, as a step's is its image's.
+const builtRumblestrip = `rumblestrip() { "$RUMBLESTRIP" "$@"; }` + "\n"
+
 // WHY: the fakes the step calls, defined before it, and GitHub as its gh
 // answers it.
 func (s workflowStep) with(fake string, gh github) workflowStep {

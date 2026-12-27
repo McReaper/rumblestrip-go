@@ -74,7 +74,7 @@ func hookCommand() *cobra.Command {
 		RunE:  postEditHook,
 	}, &cobra.Command{
 		Use:   "pre-tool",
-		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to main, a force push, skipping hooks, editing CI or settings), and a push the check fails",
+		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to the default branch, a force push, skipping hooks, editing CI or settings), and a push the check fails",
 		Args:  cobra.NoArgs,
 		RunE:  preToolHook,
 	})
@@ -123,7 +123,7 @@ func preToolHook(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}))
+	r := string(pretool.Check(toolOf(cmd.Context(), h)))
 	if h.unresolved != nil && pretool.Edits(h.ToolName) {
 		r = "T2: where this edit writes can't be told from the host's path (" + h.unresolved.Error() + "), so it may be the owner's: edit the file by its plain path"
 	}
@@ -140,6 +140,16 @@ func preToolHook(cmd *cobra.Command, _ []string) error {
 		return fmt.Errorf("write the hook's refusal: %w", err)
 	}
 	return exitCode(2)
+}
+
+// WHY: a push mustn't write origin's default branch, which git names as
+// the checks take it, asked only for a line that pushes.
+func toolOf(ctx context.Context, h hookInput) pretool.Tool {
+	t := pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}
+	if h.ToolName == "Bash" && pretool.Pushes(h.ToolInput.Command) {
+		t.DefaultBranch = strings.TrimPrefix(baseOf(ctx, h.Cwd, ""), "origin/")
+	}
+	return t
 }
 
 func postEditHook(cmd *cobra.Command, _ []string) error {

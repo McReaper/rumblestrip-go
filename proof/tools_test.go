@@ -348,15 +348,3 @@ func runIn(t *testing.T, p place, argv ...string) []byte {
 	t.Fatalf("%s %v: %v\n%s%s", name, args, err, out, stderrOf(err))
 	return nil
 }
-
-func atoi(t *testing.T, s string) int {
-	t.Helper()
-	n := 0
-	for _, r := range s {
-		if r < '0' || r > '9' {
-			t.Fatalf("%q is not a line number", s)
-		}
-		n = n*10 + int(r-'0')
-	}
-	return n
-}

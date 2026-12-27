@@ -21,6 +21,7 @@ func TestVetReportsEveryCase(t *testing.T) {
 }
 
 func TestEveryAnalyzerHasACase(t *testing.T) {
+	parallel(t)
 	proven := map[string]bool{}
 	for _, c := range loadCases(t) {
 		for _, w := range c.wants {
