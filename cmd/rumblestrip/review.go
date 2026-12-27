@@ -12,6 +12,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/version"
@@ -96,7 +97,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
-	o.base = baseOf(ctx, dir, o.base)
+	o.base = launch.Base(ctx, dir, o.base)
 	s, err := review.Build(ctx, guard.Change{Dir: dir, Base: o.base, ToolsFile: o.tools})
 	if err != nil {
 		return review.Sheet{}, err

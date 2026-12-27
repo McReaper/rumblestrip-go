@@ -7,6 +7,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/loosened"
 )
 
@@ -30,7 +31,7 @@ func loosenedCommand(out io.Writer) *cobra.Command {
 // WHY: what it lists fails nothing (ADR 12): only a change it can't read
 // does.
 func runLoosened(ctx context.Context, out io.Writer, o loosenedOptions) error {
-	o.base = baseOf(ctx, ".", o.base)
+	o.base = launch.Base(ctx, ".", o.base)
 	items, err := loosened.List(ctx, ".", o.base)
 	if err != nil {
 		return err

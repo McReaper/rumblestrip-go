@@ -30,6 +30,20 @@ var ErrNoPin = errors.New("pins no Rumblestrip version: the owner runs rumblestr
 // origin's default branch, as git on the host names it.
 const DefaultBranchEnv = "RUMBLESTRIP_DEFAULT_BRANCH"
 
+// Base is the branch the change in the checkout at dir goes into: base,
+// or origin's default branch when it names none (see Branch).
+func Base(ctx context.Context, dir, base string) string {
+	return git.Base(ctx, dir, Branch(base))
+}
+
+// Branch is base, or when it names none, origin's default branch as the
+// launcher gave it, if it did.
+//
+// WHY: in Rumblestrip's image, the plugin's launcher names origin's
+// default branch, as git on the host reads it, with the user's
+// credentials, which git in the image lacks to ask a private origin.
+func Branch(base string) string { return cmp.Or(base, os.Getenv(DefaultBranchEnv)) }
+
 // Repo is the checkout a command runs in, as the launcher needs it.
 type Repo struct {
 	Root     string // the checkout's top level, as git names it
