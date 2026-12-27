@@ -150,10 +150,6 @@ func siteOf(p []step) string {
 // WHY: the path starts in the package; the first step that leaves it says
 // whether the power is the package's own, through the standard library or
 // a third-party package, or inherited from another package of the module.
-// A path that comes back into the module, through a callback or an
-// iterator's loop body, is that code's power: its own path reports it,
-// at its own call, and capslock's call graph links every callback of a
-// type to every call of that type, the package's or not.
 func own(module string, i info) (Capability, bool) {
 	pkg := i.PackageDir
 	dir, ok := strings.CutPrefix(pkg, module+"/")
@@ -164,6 +160,10 @@ func own(module string, i info) (Capability, bool) {
 		if s.Package == pkg {
 			continue
 		}
+		// WHY: a path that comes back into the module, through a callback
+		// or a loop body, is that code's power, which its own path reports
+		// at its call. capslock links every callback of a type to every
+		// call of that type, the package's or not.
 		if slices.ContainsFunc(i.Path[k+1:], func(s step) bool { return inModule(module, s.Package) }) {
 			return Capability{}, false
 		}
