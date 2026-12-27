@@ -16,6 +16,7 @@ import (
 // it; its commits are the bot's, unsigned, since the user's key can't sign
 // for the bot. The user here signs every commit, through a gpg that fails.
 func TestTheAgentsGitCommitsAndPushesAsTheApp(t *testing.T) {
+	parallel(t)
 	home, repo := t.TempDir(), t.TempDir()
 	global := filepath.Join(home, ".gitconfig")
 	user := "[credential]\n\thelper = \"!f() { echo username=owner; echo password=the-owners; }; f\"\n[user]\n\tname = Owner\n\temail = owner@example.com\n[commit]\n\tgpgsign = true\n[gpg]\n\tprogram = false\n"
@@ -62,6 +63,7 @@ func runAsRepoApp(t *testing.T, repo, config string) string {
 // commits, and the machine keeps its key: a clone with no App named, or a
 // machine without the key, hears what to do, and no key is in git.
 func TestTheAgentActsAsTheAppItsRepositoryNames(t *testing.T) {
+	parallel(t)
 	repo, config := t.TempDir(), t.TempDir()
 	gitIn(t, repo, "init", "-q")
 	if out := runAsRepoApp(t, repo, config); !strings.Contains(out, "this repository names none: the owner runs rumblestrip init") {

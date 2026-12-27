@@ -3,6 +3,7 @@ package proof_test
 import (
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -48,6 +49,7 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 // commit waits until it holds no secret: one committed stays in the
 // history, where only a rewrite removes it.
 func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, trialCase{name: "no change"})
 	for line, want := range map[string]string{
 		"git -C . push origin main":                     "through a pull request only",
@@ -103,6 +105,7 @@ func TestTheHooksJudgeAChangeAgainstOriginsDefaultBranch(t *testing.T) {
 // configures the checks, the hook lets it edit the gates file alone, which
 // the guard then holds for the owner.
 func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o750); err != nil {
 		t.Fatal(err)
@@ -128,6 +131,7 @@ func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.
 // a subdirectory, through a symlink, into git's own directory, whose hooks
 // and settings could silence the checks, or as NotebookEdit names it.
 func TestThePreToolHookJudgesAnEditWhereItWrites(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	for _, d := range []string{".git/hooks", ".github", "sub"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
@@ -226,5 +230,73 @@ func TestThePreToolHookReadsTheHostsPathsAsTheHostDoes(t *testing.T) {
 		if out, code := hookRun(t, string(data), "pre-tool"); (code == 2) != c.refused || code != 0 && code != 2 {
 			t.Errorf("%s of %s from %s on %s: exit %d, want refused %v\n%s", c.tool, c.file, c.cwd, c.host, code, c.refused, out)
 		}
+	}
+}
+
+func hookRun(t *testing.T, input string, args ...string) (string, int) {
+	t.Helper()
+	cmd := exec.CommandContext(t.Context(), built(t), append([]string{"hook"}, args...)...)
+	cmd.Stdin = strings.NewReader(input)
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		return string(out), 0
+	}
+	return string(out), exitCode(err)
+}
+
+func editOf(t *testing.T, file string) string {
+	t.Helper()
+	data, err := json.Marshal(map[string]any{"tool_name": "Edit", "tool_input": map[string]string{"file_path": filepath.ToSlash(file)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// WHY: a rule the agent meets only at the end is learned late; after each
+// edit, the package's findings reach it through the hook's exit code 2.
+func TestThePostEditHookTellsTheAgentWhatItsEditBroke(t *testing.T) {
+	parallel(t)
+	dir := overlay(t, caseNamed(t, "m1-simplicity"))
+	out, code := hookRun(t, editOf(t, filepath.Join(dir, "internal/notes/internal/m1case/m1.go")), "post-edit")
+	if code != 2 || !strings.Contains(out, "cognitive complexity 11") || !strings.Contains(out, "nested 3 deep") {
+		t.Errorf("a broken package: exit %d\n%s", code, out)
+	}
+	clean, err := filepath.Abs(filepath.Join(cleanDir, "internal/notes/internal/add/add.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, code := hookRun(t, editOf(t, clean), "post-edit"); code != 0 || out != "" {
+		t.Errorf("a clean package: exit %d, said %q", code, out)
+	}
+	ahead := filepath.Join(dir, "internal/notes/internal/m1case/ahead_test.go")
+	if err := os.WriteFile(ahead, []byte("package m1case\n\nimport \"testing\"\n\nfunc TestNotWrittenYet(t *testing.T) { NotWrittenYet() }\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, code := hookRun(t, editOf(t, ahead), "post-edit"); code != 0 || out != "" {
+		t.Errorf("a test written ahead of its code: exit %d, said %q; want nothing until the package compiles", code, out)
+	}
+}
+
+// WHY: in Rumblestrip's image, the launcher mounts the repository at
+// RUMBLESTRIP_ROOT, and Claude Code still gives the hooks the host's paths,
+// a Windows one included: a hook that took them as given would check a
+// file that isn't there.
+func TestTheHooksReadTheHostsPathsInTheImage(t *testing.T) {
+	dir := overlay(t, caseNamed(t, "m1-simplicity"))
+	t.Setenv("RUMBLESTRIP_ROOT", dir)
+	for host, file := range map[string]string{
+		`C:\Users\Dev\app`:  `c:\users\dev\app\internal\notes\internal\m1case\m1.go`,
+		"C:/Users/Dev/app/": "/c/Users/Dev/app/internal/notes/internal/m1case/m1.go",
+		"/home/dev/app":     "/home/dev/app/internal/notes/internal/m1case/m1.go",
+	} {
+		t.Setenv("RUMBLESTRIP_HOST_ROOT", host)
+		if out, code := hookRun(t, editOf(t, file), "post-edit"); code != 2 || !strings.Contains(out, "cognitive complexity 11") {
+			t.Errorf("an edit of %s, the repository at %s on the host: exit %d\n%s", file, host, code, out)
+		}
+	}
+	t.Setenv("RUMBLESTRIP_HOST_ROOT", "/home/dev/app")
+	if out, _ := hookRun(t, editOf(t, "/home/dev/application/x.go"), "post-edit"); !strings.Contains(out, filepath.FromSlash("/home/dev/application")) {
+		t.Errorf("a file outside the repository is read elsewhere: %s", out)
 	}
 }

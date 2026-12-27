@@ -8,24 +8,24 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"sync"
 	"testing"
 )
 
 var (
-	bin      string
-	buildErr error
+	bin       string
+	buildErr  error
+	buildOnce sync.Once
 )
 
-// WHY: rumblestrip is built once for the whole run, not per test; a failed
-// build fails every test that needs it, with its output.
+// WHY: rumblestrip is built once for the whole run, by the first proof
+// that runs it, not per test; a failed build fails every test that needs
+// it, with its output. A run that needs none, as on CI's runner, where Go
+// may be missing, builds nothing.
 func TestMain(m *testing.M) {
-	dir, err := os.MkdirTemp("", "rumblestrip-proof-bin")
-	bin, buildErr = dir, err
-	if err == nil {
-		buildErr = build()
-	}
+	bin, buildErr = os.MkdirTemp("", "rumblestrip-proof-bin")
 	m.Run()
-	if err := os.RemoveAll(dir); err != nil {
+	if err := os.RemoveAll(bin); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 	}
 }
@@ -71,6 +71,11 @@ func snapshotOverlay() (string, error) {
 
 func built(t *testing.T) string {
 	t.Helper()
+	buildOnce.Do(func() {
+		if buildErr == nil {
+			buildErr = build()
+		}
+	})
 	if buildErr != nil {
 		t.Fatal(buildErr)
 	}

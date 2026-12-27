@@ -21,6 +21,7 @@ func readDoc(t *testing.T) string {
 var backticked = regexp.MustCompile("`([a-z0-9][a-z0-9-]*)`")
 
 func TestTheDocCitesEveryCaseAndOnlyCasesThatExist(t *testing.T) {
+	parallel(t)
 	doc := readDoc(t)
 	cited := map[string]bool{}
 	for _, m := range backticked.FindAllStringSubmatch(doc, -1) {
@@ -48,6 +49,7 @@ func TestTheDocCitesEveryCaseAndOnlyCasesThatExist(t *testing.T) {
 }
 
 func TestTheDocNamesEveryPinnedTool(t *testing.T) {
+	parallel(t)
 	doc := readDoc(t)
 	data, err := os.ReadFile("../tools.txt")
 	if err != nil {
@@ -80,6 +82,7 @@ var (
 // budget. The owner reads the first four; a maintainer reads the rules,
 // one entry a criterion, and the commits keep how each rule came to be.
 func TestTheHumanDocsStayShort(t *testing.T) {
+	parallel(t)
 	for file, budget := range map[string]int{
 		"../README.md":          650,
 		"../docs/guide.md":      600,
@@ -99,6 +102,7 @@ func TestTheHumanDocsStayShort(t *testing.T) {
 }
 
 func TestTheDocsProofTestsExist(t *testing.T) {
+	parallel(t)
 	doc := readDoc(t)
 	tests := regexp.MustCompile("`(Test[A-Za-z]+)`").FindAllStringSubmatch(doc, -1)
 	src := ""

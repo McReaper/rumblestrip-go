@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"encoding/json"
 	"os"
 	"os/exec"
 	"path"
@@ -19,6 +18,7 @@ import (
 // tools.txt, or a version to the Dockerfile, that no manager reads would
 // stay where it is, and its updates would never come.
 func TestRenovateReadsEveryPinnedTool(t *testing.T) {
+	parallel(t)
 	managers := renovateManagers(t)
 	tools := readFile(t, "../tools.txt")
 	for line := range strings.Lines(tools) {
@@ -51,12 +51,11 @@ func TestRenovateReadsEveryPinnedTool(t *testing.T) {
 // vulnerable version: an update would "fix" the case and the proof would
 // lose its violation.
 func TestRenovateLeavesTheCasesAlone(t *testing.T) {
+	parallel(t)
 	var config struct {
 		IgnorePaths []string `json:"ignorePaths"`
 	}
-	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
-		t.Fatal(err)
-	}
+	readJSON(t, "../renovate.json", &config)
 	if !slices.Contains(config.IgnorePaths, "proof/cases/**") {
 		t.Errorf("renovate.json's ignorePaths %q leave proof/cases/ to Renovate", config.IgnorePaths)
 	}
@@ -103,6 +102,7 @@ type renovateConfig []renovateManager
 // whole. An action's pin runs with the repository's tokens, and a major
 // changes an API, so the owner merges those.
 func TestRenovateMergesOnlyTheModulesAndTheTools(t *testing.T) {
+	parallel(t)
 	var config struct {
 		Automerge    bool `json:"automerge"`
 		PackageRules []struct {
@@ -111,9 +111,7 @@ func TestRenovateMergesOnlyTheModulesAndTheTools(t *testing.T) {
 			Automerge        bool     `json:"automerge"`
 		} `json:"packageRules"`
 	}
-	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
-		t.Fatal(err)
-	}
+	readJSON(t, "../renovate.json", &config)
 	var merged []string
 	for _, r := range config.PackageRules {
 		if r.Automerge {
@@ -138,9 +136,7 @@ func renovateManagers(t *testing.T) renovateConfig {
 			MatchStrings        []string `json:"matchStrings"`
 		} `json:"customManagers"`
 	}
-	if err := json.Unmarshal([]byte(readFile(t, "../renovate.json")), &config); err != nil {
-		t.Fatal(err)
-	}
+	readJSON(t, "../renovate.json", &config)
 	var out renovateConfig
 	for _, m := range config.CustomManagers {
 		var r renovateManager
@@ -188,6 +184,7 @@ func groups(re *regexp.Regexp, match []string) map[string]string {
 // Rumblestrip's Merge merges a green update of the modules, and the owner
 // merges the pins, which change the CI.
 func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
+	parallel(t)
 	var config struct {
 		MinimumReleaseAge    string   `json:"minimumReleaseAge"`
 		InternalChecksFilter string   `json:"internalChecksFilter"`
@@ -201,9 +198,7 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 			Automerge     bool     `json:"automerge"`
 		} `json:"packageRules"`
 	}
-	if err := json.Unmarshal([]byte(initFiles(t)["renovate.json"]), &config); err != nil {
-		t.Fatal(err)
-	}
+	decodeJSON(t, initFiles(t)["renovate.json"], &config)
 	groups := map[string]string{}
 	for _, r := range config.PackageRules {
 		if r.Automerge {
@@ -234,6 +229,7 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 // in what it matched, is init's for the next release, and the merge check
 // takes it as the bot's update.
 func TestTheAppsRenovateMovesThePluginsPinWithTheCallers(t *testing.T) {
+	parallel(t)
 	from := initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}
 	to := initrepo.Version{Tag: "v0.3.0", Commit: strings.Repeat("cd", 20)}
 	app := initFilesAt(t, from)
@@ -267,9 +263,7 @@ func settingsManager(t *testing.T, renovateJSON string) *regexp.Regexp {
 			Datasource          string   `json:"datasourceTemplate"`
 		} `json:"customManagers"`
 	}
-	if err := json.Unmarshal([]byte(renovateJSON), &config); err != nil {
-		t.Fatal(err)
-	}
+	decodeJSON(t, renovateJSON, &config)
 	if len(config.CustomManagers) != 1 || len(config.CustomManagers[0].MatchStrings) != 1 || len(config.CustomManagers[0].ManagerFilePatterns) != 1 {
 		t.Fatalf("the app's renovate.json has custom managers %+v, want one, which reads the settings", config.CustomManagers)
 	}
@@ -297,4 +291,64 @@ func patch(t *testing.T, before, after string) string {
 	}
 	_, hunks, _ := strings.Cut(string(out), "\n@@")
 	return "@@" + hunks
+}
+
+// WHY: an app's Renovate runs every night, from Rumblestrip's workflow at
+// the commit rumblestrip.yml pins, as the owner's updates App: the caller
+// grants nothing and passes that App's secrets alone, and the workflow has
+// GitHub sign the bot's commits, the only ones the merge check takes as an
+// update.
+func TestTheAppsRenovateRunsEveryNightAsTheUpdatesApp(t *testing.T) {
+	parallel(t)
+	caller := "../internal/initrepo/files/rumblestrip-renovate.yml"
+	on, js, _ := strings.Cut(readFile(t, caller), "\njobs:\n")
+	if !strings.Contains(on, "\n  schedule:\n") || strings.Contains(on, "pull_request") || !strings.Contains(on, "\npermissions: {}\n") {
+		t.Errorf("%s runs on more than a schedule, or grants something:\n%s", caller, on)
+	}
+	for _, want := range []string{
+		"uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@{{.Commit}} # {{.Tag}}\n",
+		"      RENOVATE_APP_CLIENT_ID: ${{\"{{\"}} secrets.RENOVATE_APP_CLIENT_ID }}\n",
+		"      RENOVATE_APP_KEY: ${{\"{{\"}} secrets.RENOVATE_APP_KEY }}\n",
+	} {
+		if !strings.Contains(js, want) {
+			t.Errorf("%s lacks %q:\n%s", caller, want, js)
+		}
+	}
+	if strings.Count(js, "secrets.") != 2 || strings.Contains(js, "inherit") || strings.Contains(js, "permissions") {
+		t.Errorf("%s passes more than the updates App's secrets, or grants something:\n%s", caller, js)
+	}
+	renovate := jobs(t, "../.github/workflows/rumblestrip-renovate.yml")["renovate"]
+	for _, want := range []string{
+		"client-id: ${{ secrets.RENOVATE_APP_CLIENT_ID }}\n",
+		"private-key: ${{ secrets.RENOVATE_APP_KEY }}\n",
+		"token: ${{ steps.app.outputs.token }}\n",
+		"RENOVATE_PLATFORM_COMMIT: enabled\n",
+		"RENOVATE_ONBOARDING: \"false\"\n",
+		"RENOVATE_REQUIRE_CONFIG: required\n",
+	} {
+		if !strings.Contains(renovate, want) {
+			t.Errorf("rumblestrip-renovate.yml's job lacks %q", want)
+		}
+	}
+	if strings.Contains(renovate, "github.token") || strings.Contains(renovate, "\n    permissions:") {
+		t.Errorf("rumblestrip-renovate.yml's job acts with the workflow's own token:\n%s", renovate)
+	}
+}
+
+// WHY: no app runs rumblestrip-renovate.yml before a release; Rumblestrip's
+// own renovate.yml runs its steps every night, so a step that breaks
+// breaks here first.
+func TestRumblestripsNightlyRenovateRunsTheAppsSteps(t *testing.T) {
+	parallel(t)
+	steps := func(path string) string {
+		_, body, ok := strings.Cut(jobs(t, path)["renovate"], "\n    steps:\n")
+		if !ok {
+			t.Fatalf("%s's renovate job has no steps", path)
+		}
+		comment := regexp.MustCompile(`(?m)^\s*#.*\n`)
+		return comment.ReplaceAllString(body, "")
+	}
+	if own, apps := steps("../.github/workflows/renovate.yml"), steps("../.github/workflows/rumblestrip-renovate.yml"); own != apps {
+		t.Errorf("renovate.yml's steps differ from rumblestrip-renovate.yml's:\n%s\nwant\n%s", own, apps)
+	}
 }

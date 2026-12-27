@@ -36,6 +36,7 @@ func caseNamed(t *testing.T, name string) trialCase {
 // change fails neither the guard nor CI's Guard gate: it is reported for
 // the owner, whose approval status holds the merge. A bypass fails both.
 func TestGuardLeavesProtectedChangesToTheOwnerAndFailsOnBypasses(t *testing.T) {
+	parallel(t)
 	protected := changeOf(t, caseNamed(t, "guard-protected"))
 	gate := []string{"check", "--only", "guard", "--base", "base", "--pull-request"}
 	for _, c := range []struct {

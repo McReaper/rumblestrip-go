@@ -81,6 +81,7 @@ func markLines(t *testing.T, dir string, marks ...mark) {
 // makes it print "Binary files differ" for a Go file: a scan of git's diff
 // would miss a secret in one, committed or staged.
 func TestTheSecretsCheckReadsPastGitattributes(t *testing.T) {
+	parallel(t)
 	for _, commit := range []bool{true, false} {
 		dir := changeOf(t, caseNamed(t, "guard-nested-attributes"))
 		apply(t, caseNamed(t, "s1-secrets"), dir)
