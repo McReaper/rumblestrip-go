@@ -59,10 +59,10 @@ func judged(dir string, pkgs []*packages.Package) []*packages.Package {
 	})
 }
 
-var criterionFirst = regexp.MustCompile(`(?s)^([A-Z]\d*): (.*)$`)
+var criterionFirst = regexp.MustCompile(`(?s)^([A-Z]\d*(?:/[A-Z]\d*)*): (.*)$`)
 
 // WHY: an analyzer writes its message, and a secret rule its description,
-// as one sentence, the criterion first.
+// as one sentence, the criterion first: one (T2), or several (M3/M7).
 func criterionOf(f finding.Finding) finding.Finding {
 	if m := criterionFirst.FindStringSubmatch(f.Subject); m != nil {
 		f.Criterion, f.Subject = m[1], m[2]
