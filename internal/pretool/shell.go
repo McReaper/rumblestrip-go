@@ -1,6 +1,7 @@
 package pretool
 
 import (
+	"cmp"
 	"path"
 	"regexp"
 	"slices"
@@ -62,7 +63,7 @@ func fed(s *syntax.Stmt) ([][]string, error) {
 			input = append(input, literal(r.Hdoc.Parts, true))
 		}
 	}
-	return commands(strings.Join(input, "\n"))
+	return parse(strings.Join(input, "\n"))
 }
 
 func words(args []*syntax.Word) []string {
@@ -73,21 +74,44 @@ func words(args []*syntax.Word) []string {
 	return out
 }
 
-// WHY: what only the run gives, a variable or a substitution, reads as
-// nothing: the hook judges what the line says, and the platform holds.
+// WHY: what only the run gives, a variable, a substitution or another
+// expansion, reads as unknown, a word no one types and the shell parses
+// as a word: the hook refuses a gesture it can't read whole.
+const unknown = "\ue000"
+
 func literal(parts []syntax.WordPart, quoted bool) string {
 	var b strings.Builder
 	for _, p := range parts {
 		switch p := p.(type) {
 		case *syntax.Lit:
-			b.WriteString(unescape(p.Value, quoted))
+			b.WriteString(lit(p.Value, quoted))
 		case *syntax.SglQuoted:
-			b.WriteString(p.Value)
+			b.WriteString(sglQuoted(p))
 		case *syntax.DblQuoted:
 			b.WriteString(literal(p.Parts, true))
+		default:
+			b.WriteString(unknown)
 		}
 	}
 	return b.String()
+}
+
+var braces = regexp.MustCompile(`(^|[^\\])\{[^{}]*(,|\.\.)[^{}]*\}`)
+
+// WHY: outside quotes, the shell expands {a,b} and {1..3} into words.
+func lit(s string, quoted bool) string {
+	if !quoted && braces.MatchString(s) {
+		return unknown
+	}
+	return unescape(s, quoted)
+}
+
+// WHY: $'…' decodes its escapes, \x2d a dash say, which the hook doesn't.
+func sglQuoted(q *syntax.SglQuoted) string {
+	if q.Dollar && strings.Contains(q.Value, `\`) {
+		return unknown
+	}
+	return q.Value
 }
 
 // WHY: between double quotes, a backslash escapes only $, `, ", \ and a
@@ -104,7 +128,8 @@ func unescape(s string, quoted bool) string {
 }
 
 // WHY: a program reads as its name alone. A shell given -c runs its
-// script, eval its words, a wrapper such as env the program it names.
+// script, eval its words, a wrapper such as env the program it names, and
+// find, script and hub the commands they are given.
 func runs(w []string) ([][]string, error) {
 	if len(w) == 0 {
 		return nil, nil
@@ -112,17 +137,47 @@ func runs(w []string) ([][]string, error) {
 	name := program(w[0])
 	switch {
 	case isWrapper(name):
-		k := 1 + wrapped(w[1:])
-		found, err := runs(w[k:])
-		return append(configs(w[1:k]), found...), err
+		return wrapper(name, w[1:])
 	case isShell(name) && slices.ContainsFunc(w[1:], runsAScript):
 		return script(w[1:])
 	case name == "eval":
-		return commands(strings.Join(w[1:], " "))
+		return parse(strings.Join(w[1:], " "))
 	case name == "git":
 		return git(w[1:]), nil
+	case name == "hub":
+		return hub(w[1:]), nil
+	case name == "find":
+		return execs(w[1:])
+	case name == "script":
+		return scripted(w[1:])
+	case name == "alias":
+		return aliases(w[1:]), nil
 	}
 	return [][]string{append([]string{name}, w[1:]...)}, nil
+}
+
+// WHY: xargs adds the words it reads to the command it runs, which only
+// the run gives.
+func wrapper(name string, args []string) ([][]string, error) {
+	k := wrapped(args)
+	run := args[k:]
+	if name == "xargs" && len(run) > 0 {
+		run = append(slices.Clip(run), unknown)
+	}
+	found, err := runs(run)
+	return append(configs(args[:k]), found...), err
+}
+
+var namesGit = regexp.MustCompile(`\b(git|gh|hub)\b`)
+
+// WHY: in a script only the run completes, what the run gives may hold
+// any syntax: one that names git, gh or hub is refused. The rest reads as
+// written, a program only the run names refused.
+func parse(text string) ([][]string, error) {
+	if strings.Contains(text, unknown) && namesGit.MatchString(text) {
+		return [][]string{{unknown}}, nil
+	}
+	return commands(text)
 }
 
 func program(word string) string {
@@ -153,7 +208,7 @@ func runsAShell(w []string) bool {
 
 func judged(word string) bool {
 	n := program(word)
-	return n == "git" || n == "gh" || n == "eval" || isShell(n) || isWrapper(n)
+	return slices.Contains([]string{"git", "gh", "hub", "eval", "find", "script", "alias"}, n) || isShell(n) || isWrapper(n)
 }
 
 func isShell(name string) bool {
@@ -161,7 +216,7 @@ func isShell(name string) bool {
 }
 
 func isWrapper(name string) bool {
-	return slices.Contains([]string{"env", "command", "exec", "nohup", "nice", "time", "timeout", "sudo", "xargs"}, name)
+	return slices.Contains([]string{"env", "command", "exec", "nohup", "nice", "time", "timeout", "sudo", "doas", "xargs", "ssh-agent", "setsid", "stdbuf", "ionice"}, name)
 }
 
 // WHY: a shell runs a script given -c, alone or with other options: -ec.
@@ -177,18 +232,19 @@ func script(args []string) ([][]string, error) {
 		case slices.Contains([]string{"-o", "+o", "-O", "+O"}, a):
 			i++
 		case !strings.HasPrefix(a, "-") && !strings.HasPrefix(a, "+"):
-			return commands(a)
+			return parse(a)
 		}
 	}
 	return nil, nil
 }
 
 // WHY: git's own options come before its command, some with a value. -c
-// and --config-env set a config key, so each reads as git config.
+// and --config-env set a config key, so each reads as git config. An
+// option only the run names may be any: it reads as the command.
 func git(args []string) [][]string {
 	var out [][]string
 	i := 0
-	for ; i < len(args) && strings.HasPrefix(args[i], "-"); i++ {
+	for ; i < len(args) && option(args[i]); i++ {
 		name, value, joined := strings.Cut(args[i], "=")
 		if !joined && i+1 < len(args) && slices.Contains([]string{"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env", "--attr-source"}, name) {
 			i++
@@ -201,13 +257,24 @@ func git(args []string) [][]string {
 	return append(out, append([]string{"git"}, args[i:]...))
 }
 
+func option(word string) bool {
+	name, _, _ := strings.Cut(word, "=")
+	return strings.HasPrefix(word, "-") && !strings.Contains(name, unknown)
+}
+
 // WHY: git reads config keys from GIT_CONFIG_KEY_<n> and entries from
-// GIT_CONFIG_PARAMETERS as from -c.
+// GIT_CONFIG_PARAMETERS as from -c, and a whole config file from
+// GIT_CONFIG_GLOBAL or GIT_CONFIG_SYSTEM, as it reads an include.
 func configs(words []string) [][]string {
 	var out [][]string
 	for _, w := range words {
-		if name, value, ok := strings.Cut(w, "="); ok && (strings.HasPrefix(name, "GIT_CONFIG_KEY_") || name == "GIT_CONFIG_PARAMETERS") {
+		name, value, ok := strings.Cut(w, "=")
+		switch {
+		case !ok:
+		case strings.HasPrefix(name, "GIT_CONFIG_KEY_") || name == "GIT_CONFIG_PARAMETERS":
 			out = append(out, []string{"git", "config", value})
+		case name == "GIT_CONFIG_GLOBAL" || name == "GIT_CONFIG_SYSTEM":
+			out = append(out, []string{"git", "config", "include.path"})
 		}
 	}
 	return out
@@ -227,17 +294,22 @@ func commitGrammar() grammar {
 		"--fixup --squash --trailer --template --cleanup --pathspec-from-file")}
 }
 
+func mergeGrammar() grammar {
+	return grammar{"mFsX", "S", []string{"--message", "--file", "--strategy", "--strategy-option", "--into-name", "--cleanup"}}
+}
+
 func pushGrammar() grammar {
 	return grammar{"o", "", []string{"--repo", "--recurse-submodules", "--receive-pack", "--exec", "--push-option"}}
 }
 
-// WHY: git reads -fu as -f -u. After --, every word is an operand.
-func options(args []string, g grammar) (shorts string, longs, operands []string) {
+// WHY: git reads -fu as -f -u. After --, every word is an operand: only
+// the free ones, before it, can be options.
+func options(args []string, g grammar) (shorts string, longs, operands, free []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
-			return shorts, longs, append(operands, args[i+1:]...)
+			return shorts, longs, append(slices.Clip(operands), args[i+1:]...), operands
 		case slices.Contains(g.longs, a):
 			longs = append(longs, a)
 			i++
@@ -251,7 +323,7 @@ func options(args []string, g grammar) (shorts string, longs, operands []string)
 			operands = append(operands, a)
 		}
 	}
-	return shorts, longs, operands
+	return shorts, longs, operands, operands
 }
 
 func (g grammar) flags(cluster string) (set string, next int) {
@@ -274,9 +346,11 @@ func abbreviates(longs ...string) func(string) bool {
 }
 
 // WHY: a refspec writes its destination, after the colon or the whole of
-// it, a branch by its short name or under refs/heads/.
-func toDefaultBranch(refspec string) bool {
-	dst := strings.TrimPrefix(refspec[strings.LastIndex(refspec, ":")+1:], "+")
-	dst = strings.TrimPrefix(dst, "refs/heads/")
-	return dst == "main" || dst == "master"
+// it, a branch by its short name, under heads/ or refs/heads/.
+func toDefaultBranch(branch string) func(string) bool {
+	return func(refspec string) bool {
+		dst := strings.TrimPrefix(refspec[strings.LastIndex(refspec, ":")+1:], "+")
+		dst = strings.TrimPrefix(strings.TrimPrefix(dst, "refs/"), "heads/")
+		return slices.Contains([]string{"main", "master", cmp.Or(branch, "main")}, dst)
+	}
 }
