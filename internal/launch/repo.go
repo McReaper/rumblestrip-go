@@ -8,16 +8,17 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"hash/crc32"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
@@ -25,20 +26,25 @@ import (
 // Rumblestrip version.
 var ErrNoPin = errors.New("pins no Rumblestrip version: the owner runs rumblestrip init")
 
+// DefaultBranchEnv is the variable that gives the checks in the image
+// origin's default branch, as git on the host names it.
+const DefaultBranchEnv = "RUMBLESTRIP_DEFAULT_BRANCH"
+
 // Repo is the checkout a command runs in, as the launcher needs it.
 type Repo struct {
 	Root     string // the checkout's top level, as git names it
 	Prefix   string // where the command runs, from Root, ending in /
 	Pin      string // the commit rumblestrip.yml pins
 	Autocrlf string // core.autocrlf here, which git in the image takes too
+	// DefaultBranch is origin's default branch, as git here names it, which
+	// the checks in the image take; empty when git can't tell.
+	DefaultBranch string
 	// Worktree is the git directory of a linked worktree, from the main
 	// checkout's, "worktrees/<name>"; empty in a main checkout.
 	Worktree  string
 	Common    string // the main checkout's git directory, for a worktree
 	Submodule bool   // a submodule's checkout, whose git directory names it by its host path
 }
-
-var pinned = regexp.MustCompile(`rumblestrip-go/\.github/workflows/rumblestrip-check\.yml@([0-9a-f]{40})`)
 
 // Load reads the checkout dir is in.
 func Load(ctx context.Context, dir string) (Repo, error) {
@@ -47,21 +53,30 @@ func Load(ctx context.Context, dir string) (Repo, error) {
 		return Repo{}, errors.New("not in a git repository")
 	}
 	r := Repo{Root: root}
-	m := pinned.FindSubmatch(workflow(root))
-	if m == nil {
+	v, ok := pin.First(workflow(root), "check")
+	if !ok {
 		return Repo{}, fmt.Errorf("%s/.github/workflows/rumblestrip.yml %w", root, ErrNoPin)
 	}
-	r.Pin = string(m[1])
+	r.Pin = v.Commit
 	prefix, err := git.Run(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil {
 		return Repo{}, err
 	}
 	r.Prefix = strings.TrimSpace(prefix)
-	r.Autocrlf = config(ctx, dir, "core.autocrlf")
-	if r.Autocrlf == "" {
-		r.Autocrlf = "false"
-	}
+	r.Autocrlf = cmp.Or(config(ctx, dir, "core.autocrlf"), "false")
+	r.DefaultBranch = defaultBranch(ctx, dir)
 	return r, r.readWorktree(ctx)
+}
+
+// WHY: with no origin/HEAD, git asks origin for its default branch. git in
+// the image has none of the user's credentials to ask a private one, so
+// git here asks.
+func defaultBranch(ctx context.Context, dir string) string {
+	branch, err := git.DefaultBranch(ctx, dir)
+	if err != nil {
+		return ""
+	}
+	return branch
 }
 
 // WHY: a linked worktree's .git is a file naming its git directory, inside
@@ -116,7 +131,7 @@ func config(ctx context.Context, dir, key string) string {
 func (r Repo) Short() string { return r.Pin[:12] }
 
 // Image is Rumblestrip's image of the pin.
-func (r Repo) Image() string { return "ghcr.io/mcreaper/rumblestrip:sha-" + r.Pin }
+func (r Repo) Image() string { return pin.Image(r.Pin) }
 
 // Container names the checkout's container for the pin: one a checkout and
 // a version, whichever session asks.

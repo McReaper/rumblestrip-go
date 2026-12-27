@@ -17,7 +17,7 @@ func specCommand(out io.Writer) *cobra.Command {
 	var o specOptions
 	cmd := leaf("spec", "Prove the spec: each scenario passes alone, fails when a value a Then step expects is altered, and runs every line the change adds to a slice or the domain", func(cmd *cobra.Command) error { return runSpec(cmd.Context(), out, o) })
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
-	cmd.Flags().StringVar(&o.base, "base", "origin/main", "the branch the change goes into")
+	cmd.Flags().StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	return cmd
 }
 
@@ -31,7 +31,7 @@ func runSpec(ctx context.Context, out io.Writer, o specOptions) error {
 	if err != nil {
 		return fmt.Errorf("spec: %w", err)
 	}
-	d, err := guard.Read(ctx, dir, o.base)
+	d, err := guard.Read(ctx, dir, baseOf(ctx, dir, o.base))
 	if err != nil {
 		return fmt.Errorf("spec: %w", err)
 	}

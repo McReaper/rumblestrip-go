@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"golang.org/x/mod/semver"
 )
 
@@ -43,7 +44,7 @@ func PluginPin(settings []byte) (Version, error) {
 		return Version{}, fmt.Errorf("%w (%w)", errNotSettings, err)
 	}
 	m, ok := s.marketplaces["rumblestrip-go"]
-	if !ok || m.Source.Source != "github" || m.Source.Repo != "McReaper/rumblestrip-go" {
+	if !ok || m.Source.Source != "github" || m.Source.Repo != pin.Repository {
 		return Version{}, errNoMarketplace
 	}
 	release := builtWith.FindStringSubmatch(s.attribution.Commit)
@@ -113,7 +114,7 @@ func renovateReads(settings []byte, v Version) string {
 	if !ok || !oursOK || string(settings[have.start:have.end]) != reindented(written[ours.start:ours.end], lineIndent(written, ours.start), lineIndent(settings, have.start)) {
 		return "its marketplace entry isn't laid out as init writes it, so Renovate can't move the pin: run rumblestrip init, which writes it again"
 	}
-	if pin, err := renovatePin(settings); err != nil || pin != v {
+	if got, err := renovatePin(settings); err != nil || got != v {
 		return "Renovate can't read the pin, which it reads only with the marketplaces before the attribution: put extraKnownMarketplaces before attribution"
 	}
 	return ""

@@ -25,7 +25,9 @@ refuse() {
 }
 
 root=$(git rev-parse --show-toplevel 2>/dev/null) || refuse "not in a git repository"
-pin=$(sed -n 's|.*rumblestrip-go/\.github/workflows/rumblestrip-check\.yml@\([0-9a-f]\{40\}\).*|\1|p' "$root/.github/workflows/rumblestrip.yml" 2>/dev/null | head -n 1)
+# The pin's line, as rumblestrip reads it: a uses line of its own, not a
+# comment, with nothing after the release.
+pin=$(sed -n 's|^[[:blank:]]*uses: McReaper/rumblestrip-go/\.github/workflows/rumblestrip-check\.yml@\([0-9a-f]\{40\}\)\([[:blank:]][[:blank:]]*#[[:blank:]]*[^[:space:]][^[:space:]]*\)\{0,1\}[[:space:]]*$|\1|p' "$root/.github/workflows/rumblestrip.yml" 2>/dev/null | head -n 1)
 [ -n "$pin" ] || refuse "$root/.github/workflows/rumblestrip.yml pins no Rumblestrip version: the owner runs rumblestrip init."
 short=$(printf '%.12s' "$pin")
 

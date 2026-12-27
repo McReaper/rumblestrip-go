@@ -14,6 +14,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
@@ -183,10 +184,10 @@ func (f File) pinsOnly(same func(after, was, is string) bool) string {
 
 // WHY: a pin is a uses line: the action, or Rumblestrip's workflow, then
 // its ref, then the version the ref is, as a comment.
-var pin = regexp.MustCompile(`^(\s*(?:- +)?uses: +)([^@\s]+)@[^\s#]+(?: +#.*)?$`)
+var usesLine = regexp.MustCompile(`^(\s*(?:- +)?uses: +)([^@\s]+)@[^\s#]+(?: +#.*)?$`)
 
 func samePin(_, was, is string) bool {
-	w, i := pin.FindStringSubmatch(was), pin.FindStringSubmatch(is)
+	w, i := usesLine.FindStringSubmatch(was), usesLine.FindStringSubmatch(is)
 	return w != nil && i != nil && w[1] == i[1] && w[2] == i[2]
 }
 
@@ -195,7 +196,6 @@ func samePin(_, was, is string) bool {
 // the agent's commits name, which Renovate moves it by. A release is a
 // version alone, so no setting passes for one.
 var (
-	pluginRef = regexp.MustCompile(`"repo": "McReaper/rumblestrip-go", "ref": "[0-9a-f]{40}"`)
 	builtWith = regexp.MustCompile(`Built-with: Rumblestrip v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)? <`)
 	entryKey  = regexp.MustCompile(`^\s*"rumblestrip-go": \{$`)
 )
@@ -205,14 +205,14 @@ var (
 // A ref moves only in Rumblestrip's own marketplace entry, the line after
 // its key, not in another marketplace from the same repository.
 func samePluginPin(after, was, is string) bool {
-	if pluginRef.MatchString(was) && !entryKey.MatchString(after) {
+	if pin.NamesRef(was) && !entryKey.MatchString(after) {
 		return false
 	}
 	return strings.Contains(unpinned(was), "\x00") && unpinned(was) == unpinned(is)
 }
 
 func unpinned(line string) string {
-	return builtWith.ReplaceAllLiteralString(pluginRef.ReplaceAllLiteralString(line, "\x00ref"), "\x00release")
+	return builtWith.ReplaceAllLiteralString(pin.WithoutRef(line, "\x00ref"), "\x00release")
 }
 
 // WHY: in a diff, the lines a change takes out come before those it puts
