@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/registry"
@@ -23,7 +24,7 @@ func main() {
 	}
 	ghcr := registry.GHCR()
 	published := func(ctx context.Context, tag string) (bool, error) {
-		return ghcr.Published(ctx, "mcreaper/rumblestrip", tag)
+		return ghcr.Published(ctx, pin.ImageRepository, tag)
 	}
 	at := func(ctx context.Context) (string, error) {
 		out, err := git.Run(ctx, ".", "rev-parse", "HEAD")

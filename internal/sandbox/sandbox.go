@@ -11,17 +11,17 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
 const (
 	repo   = "McReaper/rumblestrip-sandbox"
-	home   = "repos/McReaper/rumblestrip-go/"
+	home   = "repos/" + pin.Repository + "/"
 	caller = ".github/workflows/rumblestrip.yml"
 )
 
@@ -48,14 +48,10 @@ func (r *Report) wrong(format string, args ...any) {
 	r.Problems = append(r.Problems, fmt.Sprintf(format, args...))
 }
 
-type pin struct {
-	commit, version string
-}
-
 type pullRequest struct {
 	number          int
 	url, head, base string
-	to              pin
+	to              pin.Version
 	run             int64
 }
 
@@ -67,14 +63,14 @@ func (c Check) Run(ctx context.Context, number int) (Report, error) {
 	if err != nil {
 		return r, err
 	}
-	r.saw("The pull request: %s, at %.7s, moves Rumblestrip to %s (%s).", pr.url, pr.head, pr.to.version, pr.to.commit)
-	if err := c.atCandidate(ctx, pr.to.commit); err != nil {
+	r.saw("The pull request: %s, at %.7s, moves Rumblestrip to %s (%s).", pr.url, pr.head, pr.to.Tag, pr.to.Commit)
+	if err := c.atCandidate(ctx, pr.to.Commit); err != nil {
 		return r, err
 	}
-	if err := c.ready(ctx, pr.to.commit); err != nil {
+	if err := c.ready(ctx, pr.to.Commit); err != nil {
 		return r, err
 	}
-	current, err := c.newer(ctx, pr.to.commit)
+	current, err := c.newer(ctx, pr.to.Commit)
 	if err != nil {
 		return r, err
 	}
@@ -83,7 +79,7 @@ func (c Check) Run(ctx context.Context, number int) (Report, error) {
 		return r, err
 	}
 	if len(r.Problems) == 0 {
-		r.saw("Left for the owner: approve and merge %s, then tag %s. GitHub refuses the approval of whoever opened the pull request (#126): if that is the owner, they merge it without one.", pr.url, pr.to.commit)
+		r.saw("Left for the owner: approve and merge %s, then tag %s. GitHub refuses the approval of whoever opened the pull request (#126): if that is the owner, they merge it without one.", pr.url, pr.to.Commit)
 	}
 	return r, nil
 }
@@ -101,10 +97,6 @@ func (c Check) atCandidate(ctx context.Context, commit string) error {
 	}
 	return nil
 }
-
-// WHY: init moves every caller to one Rumblestrip, so the pins the pull
-// request adds name one commit.
-var addedPin = regexp.MustCompile(`(?m)^\+\s*uses: McReaper/rumblestrip-go/\.github/workflows/rumblestrip-[a-z]+\.yml@([0-9a-f]{40}) # (\S+)\s*$`)
 
 func (c Check) pull(ctx context.Context, number int) (pullRequest, error) {
 	var got struct {
@@ -129,17 +121,26 @@ func (c Check) movedTo(ctx context.Context, pr pullRequest) (pullRequest, error)
 	if err := c.get(ctx, fmt.Sprintf("pulls/%d/files?per_page=100", pr.number), &files); err != nil {
 		return pr, err
 	}
-	pins := map[pin]bool{}
+	pins := map[pin.Version]bool{}
 	for _, f := range files {
-		for _, m := range addedPin.FindAllStringSubmatch(f.Patch, -1) {
-			pins[pin{m[1], m[2]}] = true
-		}
+		addedPins(f.Patch, pins)
 	}
 	if len(pins) != 1 {
 		return pr, fmt.Errorf("%s moves Rumblestrip's pins to %d commits, not one: move them with the candidate's rumblestrip init", pr.url, len(pins))
 	}
 	pr.to = slices.Collect(maps.Keys(pins))[0]
 	return pr, nil
+}
+
+// WHY: init moves every caller to one Rumblestrip, so the pins the pull
+// request adds name one commit.
+func addedPins(patch string, pins map[pin.Version]bool) {
+	for l := range strings.Lines(patch) {
+		added, ok := strings.CutPrefix(l, "+")
+		if p, isPin := pin.ReadLine(added); ok && isPin && p.Tag != "" {
+			pins[p] = true
+		}
+	}
 }
 
 // WHY: the gates run in the image ci.yml publishes for a commit of main,
@@ -152,12 +153,12 @@ func (c Check) ready(ctx context.Context, commit string) error {
 	if on != "identical" && on != "behind" {
 		return fmt.Errorf("%.7s isn't on main (GitHub says it is %s of it), and ci.yml publishes Rumblestrip's image for main's commits alone: push it and merge it first", commit, on)
 	}
-	published, err := c.Published(ctx, "sha-"+commit)
+	published, err := c.Published(ctx, pin.ImageTag(commit))
 	switch {
 	case err != nil:
 		return fmt.Errorf("is Rumblestrip's image for %.7s published? %w", commit, err)
 	case !published:
-		return fmt.Errorf("ghcr.io/mcreaper/rumblestrip:sha-%s isn't published yet: main's ci.yml run publishes it once it passes, so wait for it", commit)
+		return fmt.Errorf("%s isn't published yet: main's ci.yml run publishes it once it passes, so wait for it", pin.Image(commit))
 	}
 	return nil
 }

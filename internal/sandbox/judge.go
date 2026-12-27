@@ -139,10 +139,10 @@ func (r *Report) jobs(jobs []job, planned map[string]bool) {
 // WHY: the sheet names the new Rumblestrip the owner approves, and Check's
 // status asks them to approve and merge it.
 func (r *Report) sheet(body string, pr pullRequest) {
-	if strings.Contains(body, "\n- Rumblestrip moves to "+pr.to.version+" (") {
-		r.saw("The review sheet: Rumblestrip moves to %s.", pr.to.version)
+	if strings.Contains(body, "\n- Rumblestrip moves to "+pr.to.Tag+" (") {
+		r.saw("The review sheet: Rumblestrip moves to %s.", pr.to.Tag)
 	} else {
-		r.wrong("the review sheet doesn't say that Rumblestrip moves to %s", pr.to.version)
+		r.wrong("the review sheet doesn't say that Rumblestrip moves to %s", pr.to.Tag)
 	}
 	_, status, _ := strings.Cut(body, review.StatusStart)
 	status, _, _ = strings.Cut(status, review.StatusEnd)
