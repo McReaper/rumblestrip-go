@@ -35,3 +35,12 @@ func TestAPullRequestOnAnotherBranchIsInAStack(t *testing.T) {
 		t.Errorf("GitHub's 403: %v, want GitHub's error", err)
 	}
 }
+
+// WHY: a branch's name may hold a percent sign or a comma, which GitHub
+// would read in the annotation as an escape or a property's end.
+func TestNoStacksAnnotationEscapesTheBranchesNames(t *testing.T) {
+	got := ci.NoStack{Number: 9, Base: "spec/100%", Head: "feat/x"}.Annotation()
+	if want := "::error title=Not in a stack::pull request #9 is on spec/100%25 but in no stack: run gh stack link spec/100%25 feat/x, "; !strings.HasPrefix(got, want) || strings.Count(got, "\n") != 1 {
+		t.Errorf("Annotation = %q, want it to start %q, on one line", got, want)
+	}
+}

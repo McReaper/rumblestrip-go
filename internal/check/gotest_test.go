@@ -69,14 +69,20 @@ func TestTheTestsGateSaysWhichTestFailedWhereAndWhy(t *testing.T) {
 }
 
 // WHY: a package that doesn't build fails with nothing to say: the
-// compiler's errors say why, at their lines.
+// compiler's errors say why, at their lines. A package whose TestMain
+// stops keeps its own reason.
 func TestTheTestsGateSaysWhyAPackageDoesntBuild(t *testing.T) {
 	got := testFindings(t, map[string]string{
 		"go.mod":                         "module example.com/app\n\ngo 1.25\n",
 		"internal/broken/broken.go":      "package broken\n\nfunc F() int { return missing }\n",
 		"internal/broken/broken_test.go": "package broken\n\nimport \"testing\"\n\nfunc TestF(t *testing.T) { F() }\n",
+		"internal/boot/boot_test.go":     failingModule()["internal/boot/boot_test.go"],
 	})
-	if diff := cmp.Diff([]string{"internal/broken/broken.go:3: build: undefined: missing"}, got); diff != "" {
+	want := []string{
+		"internal/boot: the package's tests failed: no database to test against",
+		"internal/broken/broken.go:3: build: undefined: missing",
+	}
+	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("findings (-want +got):\n%s", diff)
 	}
 }

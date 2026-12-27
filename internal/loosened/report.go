@@ -15,7 +15,7 @@ func Lines(items []string, base string, notices bool) string {
 	var b strings.Builder
 	for _, item := range items {
 		if notices {
-			b.WriteString("::notice title=For the owner to read::" + ghactions.Escape(item) + "\n")
+			b.WriteString(ghactions.Command("notice", "For the owner to read", item))
 		}
 		b.WriteString("  " + item + "\n")
 	}

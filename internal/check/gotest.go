@@ -23,18 +23,20 @@ var (
 // finding is each failing test's message, at the line of the check that
 // failed, so the owner's summary and the annotation say what broke.
 func testFindings(dir string, stream []byte) []finding.Finding {
-	r := testRun{dir: dir, module: module(dir), output: map[string][]string{}}
+	r := testRun{dir: dir, module: module(dir), output: map[string][]string{}, explained: map[string]bool{}}
 	for _, e := range gotest.Events(stream) {
 		r.read(e)
 	}
 	return r.findings()
 }
 
+// WHY: explained holds each build the compiler said why it failed.
 type testRun struct {
 	dir, module string
 	output      map[string][]string
 	failed      []gotest.Event
 	built       []finding.Finding
+	explained   map[string]bool
 }
 
 func (r *testRun) read(e gotest.Event) {
@@ -45,6 +47,7 @@ func (r *testRun) read(e gotest.Event) {
 	case "build-output":
 		if f, ok := buildFinding(strings.TrimRight(e.Output, "\n")); ok {
 			r.built = append(r.built, f)
+			r.explained[e.ImportPath] = true
 		}
 	case "fail":
 		r.failed = append(r.failed, e)
@@ -69,8 +72,9 @@ func (r *testRun) findings() []finding.Finding {
 	for _, e := range r.failed {
 		lines := r.messages(e)
 		// WHY: a package that doesn't build fails with nothing to say; the
-		// compiler's errors, above, say why.
-		if len(lines) == 0 && !r.hasFailedChild(e) && (e.Test != "" || len(r.built) == 0) {
+		// compiler's errors, above, say why. Another package's build
+		// failing explains none of its own failure.
+		if len(lines) == 0 && !r.hasFailedChild(e) && (e.FailedBuild == "" || !r.explained[e.FailedBuild]) {
 			lines = []finding.Finding{r.unexplained(e)}
 		}
 		out = append(out, lines...)

@@ -121,7 +121,7 @@ func runCIStack(cmd *cobra.Command, out io.Writer, o stackOptions) error {
 		}
 		return err
 	}
-	if _, err := fmt.Fprintf(out, "::error title=Not in a stack::%v\n", none); err != nil {
+	if _, err := io.WriteString(out, none.Annotation()); err != nil {
 		return err
 	}
 	if err := ghactions.AppendSummary(o.summary, none.Section()); err != nil {
@@ -212,7 +212,7 @@ func runCIMerge(cmd *cobra.Command, out io.Writer, m ci.Merge) error {
 	switch {
 	case errors.As(err, &refused):
 		merged.Status = refused.Status
-		_, err = fmt.Fprintf(out, "::error title=%s::%s\n", refused.Title, refused.Detail)
+		_, err = io.WriteString(out, refused.Annotation())
 	case err == nil:
 		_, err = fmt.Fprintln(out, merged.Log)
 	}

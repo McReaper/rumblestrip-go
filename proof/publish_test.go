@@ -21,7 +21,7 @@ look() {
   n=$(($(cat "$RUNNER_TEMP/looks" 2>/dev/null || echo 0) + 1))
   echo "$n" > "$RUNNER_TEMP/looks"
   if [ "$REGISTRY" = broken ]; then
-    echo "ERROR: failed to authorize: 503 Service Unavailable" >&2
+    printf 'ERROR: failed to authorize: 503 Service Unavailable\n::notice::100%% forged\n' >&2
     return 1
   fi
   [ "$n" -ge "$PUBLISHED_AFTER" ] && return 0
@@ -100,7 +100,7 @@ func create(tag string) string {
 // main's image its version, by the same digest, and latest if it's the
 // newest release: never a pre-release, nor another tag v* matches. A tag made before main's run ended waits for it. One main never
 // published fails, saying so, and a registry's error fails at once, with
-// its words, rather than pass for an image never published.
+// its words, escaped, rather than pass for an image never published.
 func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
 	parallel(t)
 	for _, c := range []publishCase{
@@ -110,7 +110,7 @@ func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
 		{"a tag that's no version", []string{"GITHUB_REF_NAME=vnext"}, 0, []string{create("vnext")}, ""},
 		{"published once main's run ends", []string{"PUBLISHED_AFTER=3"}, 0, []string{"sleep 30", "sleep 30", create("v0.10.0"), create("latest")}, ""},
 		{"never published", []string{"PUBLISHED_AFTER=1000"}, 1, slices.Repeat([]string{"sleep 30"}, 59), "::error::Main never published " + ghcrImage + ":sha-abc"},
-		{"a registry's error", []string{"REGISTRY=broken"}, 1, nil, "::error::The registry didn't say whether it has " + ghcrImage + ":sha-abc: ERROR: failed to authorize: 503"},
+		{"a registry's error", []string{"REGISTRY=broken"}, 1, nil, "::error::The registry didn't say whether it has " + ghcrImage + ":sha-abc: ERROR: failed to authorize: 503 Service Unavailable%0A::notice::100%25 forged\n"},
 		{"a copy as another manifest", []string{"COPY=index"}, 1, []string{create("v0.10.0")}, "::error::" + ghcrImage + ":v0.10.0 serves another manifest than " + ghcrImage + ":sha-abc"},
 	} {
 		publishCalls(t, "Name the image main published", c)
@@ -129,7 +129,7 @@ func TestMainPublishesACommitsImageOnce(t *testing.T) {
 	for _, c := range []publishCase{
 		{"not yet published", []string{"PUBLISHED_AFTER=2"}, 0, append(push, create("main")), ""},
 		{"already published", nil, 0, []string{create("main")}, ""},
-		{"a registry's error", []string{"REGISTRY=broken"}, 1, nil, "::error::The registry didn't say whether it has " + sha + ": ERROR: failed to authorize: 503"},
+		{"a registry's error", []string{"REGISTRY=broken"}, 1, nil, "::error::The registry didn't say whether it has " + sha + ": ERROR: failed to authorize: 503 Service Unavailable%0A::notice::100%25 forged\n"},
 		{"main moved on", []string{"PUBLISHED_AFTER=2", "MAIN_HEAD=def"}, 0, push, ""},
 		{"a copy as another manifest", []string{"COPY=index"}, 1, []string{create("main")}, "::error::" + ghcrImage + ":main serves another manifest than " + sha},
 	} {

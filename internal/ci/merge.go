@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 )
@@ -44,6 +45,11 @@ type Refusal struct {
 
 func (r Refusal) Error() string {
 	return r.Title + ": " + r.Detail
+}
+
+// Annotation is the workflow command that says why in the run's log.
+func (r Refusal) Annotation() string {
+	return ghactions.Command("error", r.Title, r.Detail)
 }
 
 // WHY: the 2026-03-10 API version is the asynchronous merge's.
