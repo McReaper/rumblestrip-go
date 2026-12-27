@@ -37,9 +37,10 @@ func (w want) place() want {
 }
 
 // WHY: "!expect-none <tool>" wants that tool to find nothing, so it is
-// kept whole. A comment or another directive wants nothing.
+// kept whole. A comment or another directive wants nothing. The list is
+// never nil, nor any copy of it, so nilaway sees an index into it is safe.
 func wantsIn(text string) []want {
-	var out []want
+	out := []want{}
 	for l := range strings.Lines(text) {
 		l = strings.TrimSpace(l)
 		if strings.HasPrefix(l, "!expect-none ") {
@@ -78,7 +79,7 @@ func compare(name string, before, after []want) []string {
 
 // WHY: two wants alike pair with two alike, one each.
 func unmatched(before, after []want, key func(want) want) (gone, added []want) {
-	added = slices.Clone(after)
+	added = append([]want{}, after...)
 	for _, w := range before {
 		i := slices.IndexFunc(added, func(n want) bool { return key(n) == key(w) })
 		if i < 0 {
@@ -117,7 +118,9 @@ func sample(pattern string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	re = re.Simplify()
+	if re = re.Simplify(); re == nil {
+		return "", false
+	}
 	s := text(re)
 	first, last := re, re
 	if re.Op == syntax.OpConcat && len(re.Sub) > 0 {
