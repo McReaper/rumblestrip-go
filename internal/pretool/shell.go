@@ -302,14 +302,14 @@ func pushGrammar() grammar {
 	return grammar{"o", "", []string{"--repo", "--recurse-submodules", "--receive-pack", "--exec", "--push-option"}}
 }
 
-// WHY: git reads -fu as -f -u. After --, every word is an operand: the
-// operands before dashed can be options.
-func options(args []string, g grammar) (shorts string, longs, operands []string, dashed int) {
+// WHY: git reads -fu as -f -u. After --, every word is an operand: only
+// the free ones, before it, can be options.
+func options(args []string, g grammar) (shorts string, longs, operands, free []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
-			return shorts, longs, append(operands, args[i+1:]...), len(operands)
+			return shorts, longs, append(slices.Clip(operands), args[i+1:]...), operands
 		case slices.Contains(g.longs, a):
 			longs = append(longs, a)
 			i++
@@ -323,7 +323,7 @@ func options(args []string, g grammar) (shorts string, longs, operands []string,
 			operands = append(operands, a)
 		}
 	}
-	return shorts, longs, operands, len(operands)
+	return shorts, longs, operands, operands
 }
 
 func (g grammar) flags(cluster string) (set string, next int) {
