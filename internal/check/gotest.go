@@ -2,7 +2,6 @@ package check
 
 import (
 	"errors"
-	"fmt"
 	"os"
 	"path"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gotest"
 )
 
@@ -22,7 +22,7 @@ var (
 // WHY: go test's own lines say which package and test failed, not why: a
 // finding is each failing test's message, at the line of the check that
 // failed, so the owner's summary and the annotation say what broke.
-func testFindings(dir string, stream []byte) []string {
+func testFindings(dir string, stream []byte) []finding.Finding {
 	r := testRun{dir: dir, module: module(dir), output: map[string][]string{}}
 	for _, e := range gotest.Events(stream) {
 		r.read(e)
@@ -34,7 +34,7 @@ type testRun struct {
 	dir, module string
 	output      map[string][]string
 	failed      []gotest.Event
-	built       []string
+	built       []finding.Finding
 }
 
 func (r *testRun) read(e gotest.Event) {
@@ -44,43 +44,42 @@ func (r *testRun) read(e gotest.Event) {
 		r.output[key] = append(r.output[key], strings.TrimRight(e.Output, "\n"))
 	case "build-output":
 		if m := buildError.FindStringSubmatch(strings.TrimRight(e.Output, "\n")); m != nil {
-			r.built = append(r.built, fmt.Sprintf("%s:%s: build: %s", filepath.ToSlash(m[1]), m[2], m[3]))
+			r.built = append(r.built, finding.Finding{Rule: "build", File: filepath.ToSlash(m[1]), Line: number(m[2]), Subject: m[3]})
 		}
 	case "fail":
 		r.failed = append(r.failed, e)
 	}
 }
 
-func (r *testRun) findings() []string {
+func (r *testRun) findings() []finding.Finding {
 	out := slices.Clone(r.built)
 	for _, e := range r.failed {
 		lines := r.messages(e)
 		// WHY: a package that doesn't build fails with nothing to say; the
 		// compiler's errors, above, say why.
 		if len(lines) == 0 && !r.hasFailedChild(e) && (e.Test != "" || len(r.built) == 0) {
-			lines = []string{r.unexplained(e)}
+			lines = []finding.Finding{r.unexplained(e)}
 		}
 		out = append(out, lines...)
 	}
 	return out
 }
 
-func (r *testRun) messages(e gotest.Event) []string {
+func (r *testRun) messages(e gotest.Event) []finding.Finding {
 	if e.Test == "" {
 		return nil
 	}
-	var out []string
+	var out []finding.Finding
 	for _, l := range r.output[e.Package+" "+e.Test] {
 		m := testMessage.FindStringSubmatch(l)
 		if m == nil {
 			continue
 		}
-		file := path.Join(r.packageDir(e.Package), m[1])
-		if _, err := os.Stat(filepath.Join(r.dir, filepath.FromSlash(file))); err == nil {
-			out = append(out, fmt.Sprintf("%s:%s: %s: %s", file, m[2], e.Test, m[3]))
-		} else {
-			out = append(out, fmt.Sprintf("%s: %s: %s", r.packageDir(e.Package), e.Test, m[3]))
+		f := finding.Finding{Rule: e.Test, File: path.Join(r.packageDir(e.Package), m[1]), Line: number(m[2]), Subject: m[3]}
+		if _, err := os.Stat(filepath.Join(r.dir, filepath.FromSlash(f.File))); err != nil {
+			f.File, f.Line = r.packageDir(e.Package), finding.NoLine
 		}
+		out = append(out, f)
 	}
 	return out
 }
@@ -93,7 +92,7 @@ func (r *testRun) hasFailedChild(e gotest.Event) bool {
 
 // WHY: a panic, a timeout or a TestMain that exits says nothing at a line;
 // its last words are the reason.
-func (r *testRun) unexplained(e gotest.Event) string {
+func (r *testRun) unexplained(e gotest.Event) finding.Finding {
 	what := "the package's tests"
 	if e.Test != "" {
 		what = e.Test
@@ -104,10 +103,11 @@ func (r *testRun) unexplained(e gotest.Event) string {
 			last = t
 		}
 	}
-	if last == "" {
-		return fmt.Sprintf("%s: %s failed and said nothing", r.packageDir(e.Package), what)
+	f := finding.Finding{File: r.packageDir(e.Package), Line: finding.NoLine, Subject: what + " failed and said nothing"}
+	if last != "" {
+		f.Subject = what + " failed: " + last
 	}
-	return fmt.Sprintf("%s: %s failed: %s", r.packageDir(e.Package), what, last)
+	return f
 }
 
 func (r *testRun) packageDir(pkg string) string {

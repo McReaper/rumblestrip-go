@@ -8,6 +8,7 @@ import (
 	"path"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gobuild"
 	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -18,7 +19,7 @@ import (
 // program is built and run as its users do: a person asks for its help,
 // an agent's client asks an MCP server for its tools. A program that
 // doesn't build is go test's to report.
-func smokeFindings(ctx context.Context, dir string) (out []string, err error) {
+func smokeFindings(ctx context.Context, dir string) (out []finding.Finding, err error) {
 	progs, err := gobuild.Programs(ctx, dir)
 	if err != nil || len(progs) == 0 {
 		return nil, err
@@ -38,7 +39,7 @@ func smokeFindings(ctx context.Context, dir string) (out []string, err error) {
 	return out, nil
 }
 
-func smoke(ctx context.Context, p gobuild.Program, scratch string) ([]string, error) {
+func smoke(ctx context.Context, p gobuild.Program, scratch string) ([]finding.Finding, error) {
 	bin, err := p.Build(ctx, scratch)
 	if err != nil || bin == "" {
 		return nil, err
@@ -47,22 +48,22 @@ func smoke(ctx context.Context, p gobuild.Program, scratch string) ([]string, er
 	if err != nil {
 		return nil, fmt.Errorf("make %s's home: %w", p.Dir, err)
 	}
-	name, out := path.Base(p.Dir), []string{}
+	name, out := path.Base(p.Dir), []finding.Finding{}
+	add := func(subject, fix string) {
+		out = append(out, finding.Finding{Rule: "smoke", Criterion: "M6", File: p.Dir, Subject: name + " " + subject, Fix: fix})
+	}
 	help, err := run.Run(ctx, gobuild.Fresh(home, bin, "--help"))
 	if err != nil || help.Code != 0 {
-		out = append(out, fmt.Sprintf("%s:0: smoke: M6: %s --help %s: the program people run must start and answer; fix what stops it",
-			p.Dir, name, stopped(help, err)))
+		add("--help "+stopped(help, err), "the program people run must start and answer; fix what stops it")
 	}
 	if !p.MCP {
 		return out, nil
 	}
 	switch tools, err := mcp.Tools(ctx, gobuild.Fresh(home, bin, "mcp")); {
 	case err != nil:
-		out = append(out, fmt.Sprintf("%s:0: smoke: M6: %s mcp lists no tools, %s: an agent's client can't use the server; fix what stops it",
-			p.Dir, name, err))
+		add("mcp lists no tools, "+err.Error(), "an agent's client can't use the server; fix what stops it")
 	case len(tools) == 0:
-		out = append(out, fmt.Sprintf("%s:0: smoke: M6: %s mcp serves no tool: an agent finds nothing to call; register the module's tools",
-			p.Dir, name))
+		add("mcp serves no tool", "an agent finds nothing to call; register the module's tools")
 	}
 	return out, nil
 }

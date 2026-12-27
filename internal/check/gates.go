@@ -9,6 +9,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/lint"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
@@ -33,7 +34,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{
 			"golangci-lint", "run", "--config", config, "--allow-parallel-runners", "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
 		}})
-		return ran{out, err}.result(1, out.Stdout)
+		return ran{out, err}.result(1, nonEmpty(out.Stdout))
 	}
 }
 
@@ -60,15 +61,15 @@ func guardGate(ctx context.Context, o Options) Result {
 	}
 	r := Result{}
 	if _, err := TurnedOff(o.Dir); err != nil && o.PullRequest {
-		r.Findings = append(r.Findings, OffFile+":0: gates: "+err.Error())
+		r.Findings = append(r.Findings, finding.Finding{Rule: "gates", File: OffFile, Subject: err.Error()})
 	}
 	for _, f := range all {
 		if f.NeedsApproval() {
-			r.Notes = append(r.Notes, guardLine(f))
+			r.Notes = append(r.Notes, read([]string{guardLine(f)})...)
 		}
 	}
 	for _, f := range guard.Blocking(all, o.PullRequest) {
-		r.Findings = append(r.Findings, guardLine(f))
+		r.Findings = append(r.Findings, read([]string{guardLine(f)})...)
 	}
 	return r
 }
@@ -78,7 +79,7 @@ func guardLine(f guard.Finding) string {
 }
 
 func titleGate(_ context.Context, o Options) Result {
-	return Result{Findings: pr.TitleProblems(o.Title)}
+	return Result{Findings: read(pr.TitleProblems(o.Title))}
 }
 
 func nonEmpty(text []byte) []string {

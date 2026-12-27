@@ -10,9 +10,11 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
@@ -26,16 +28,48 @@ type ran struct {
 	err error
 }
 
-func (r ran) result(findingCode int, text []byte) Result {
+func (r ran) result(findingCode int, lines []string) Result {
 	switch {
 	case r.err != nil:
 		return failed(r.err)
 	case r.out.Code == 0:
 		return Result{}
 	case r.out.Code == findingCode:
-		return found(nonEmpty(text))
+		return found(lines)
 	}
 	return failed(fmt.Errorf("exit %d: %s", r.out.Code, strings.TrimSpace(string(r.out.Stderr))))
+}
+
+var (
+	toolAt    = regexp.MustCompile(`^([^\s:]+):(\d+):(?:(\d+):)? (.*)$`)
+	toolLabel = regexp.MustCompile(`^([a-z][a-z0-9-]*): (?:([A-Z]\d*): )?(.*)$`)
+)
+
+// WHY: a tool writes each finding as a line: where, "file:line:" and the
+// column some add, then what, which some lead with a label of their own, a
+// rule or a level, and Rumblestrip's criterion. The line is read once,
+// where the tool ran.
+func read(lines []string) []finding.Finding {
+	out := make([]finding.Finding, 0, len(lines))
+	for _, l := range lines {
+		f := finding.Finding{Line: finding.NoLine, Subject: l}
+		if m := toolAt.FindStringSubmatch(l); m != nil {
+			f.File, f.Line, f.Column, f.Subject = m[1], number(m[2]), number(m[3]), m[4]
+		}
+		if m := toolLabel.FindStringSubmatch(f.Subject); m != nil {
+			f.Rule, f.Criterion, f.Subject = m[1], m[2], m[3]
+		}
+		out = append(out, f)
+	}
+	return out
+}
+
+func number(s string) int {
+	n, err := strconv.Atoi(s)
+	if err != nil {
+		return 0
+	}
+	return n
 }
 
 // WHY: deadcode follows the calls from main on one system. A function only
@@ -50,26 +84,25 @@ func deadcodeGate(ctx context.Context, o Options) Result {
 		if err == nil && out.Code != 0 {
 			err = fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr)))
 		}
-		return Result{Findings: nonEmpty(out.Stdout), Err: err}
+		return Result{Findings: read(nonEmpty(out.Stdout)), Err: err}
 	})
 	if err != nil {
 		return failed(err)
 	}
-	var lines []string
-	for _, l := range slices.Concat(slices.Collect(maps.Values(dead))...) {
-		if !aliveSomewhere(o.Dir, l, dead) {
-			lines = append(lines, l)
+	var fs []finding.Finding
+	for _, f := range slices.Concat(slices.Collect(maps.Values(dead))...) {
+		if !aliveSomewhere(o.Dir, f, dead) {
+			fs = append(fs, f)
 		}
 	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
 }
 
 // WHY: a system that builds the function's file and doesn't report it
 // calls it.
-func aliveSomewhere(dir, line string, dead map[string][]string) bool {
-	file, _, _ := strings.Cut(line, ":")
-	for goos, lines := range dead {
-		if !slices.Contains(lines, line) && builds(dir, file, goos) {
+func aliveSomewhere(dir string, f finding.Finding, dead map[string][]finding.Finding) bool {
+	for goos, fs := range dead {
+		if !slices.Contains(fs, f) && builds(dir, f.File, goos) {
 			return true
 		}
 	}
@@ -93,14 +126,12 @@ func builds(dir, file, goos string) bool {
 func nilawayGate(ctx context.Context, o Options) Result {
 	lines, err := eachSystem(func(goos string) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{"nilaway", "-pretty-print=false", "./..."}})
-		r := ran{out, err}.result(3, out.Stderr)
-		r.Findings = fromModule(o.Dir, r.Findings)
-		return r
+		return ran{out, err}.result(3, fromModule(o.Dir, nonEmpty(out.Stderr)))
 	})
 	if err != nil {
 		return failed(err)
 	}
-	return found(slices.Concat(slices.Collect(maps.Values(lines))...))
+	return Result{Findings: unique(slices.Concat(slices.Collect(maps.Values(lines))...))}
 }
 
 var goFileAt = regexp.MustCompile(`^(.+?\.go):\d+`)
@@ -122,10 +153,10 @@ func fromModule(dir string, lines []string) []string {
 // WHY: each system's run reads the module apart from the others, so they
 // run at once. eachSystem returns each one's findings by system, or the
 // first error.
-func eachSystem(f func(goos string) Result) (map[string][]string, error) {
+func eachSystem(f func(goos string) Result) (map[string][]finding.Finding, error) {
 	systems := guard.Systems()
 	rs := parallel.Map(systems, len(systems), f)
-	out := map[string][]string{}
+	out := map[string][]finding.Finding{}
 	for i, r := range rs {
 		if r.Err != nil {
 			return nil, fmt.Errorf("%s: %w", systems[i], r.Err)
@@ -141,9 +172,7 @@ func vulnGate(ctx context.Context, o Options) Result {
 		argv = []string{"govulncheck", "-db", o.VulnDB, "./..."}
 	}
 	out, err := run.Command(ctx, o.Dir, argv...)
-	r := ran{out, err}.result(3, out.Stdout)
-	r.Findings = keep(r.Findings, "Vulnerability #")
-	return r
+	return ran{out, err}.result(3, keep(nonEmpty(out.Stdout), "Vulnerability #"))
 }
 
 // WHY: the program people run is judged beside its tests, by Rumblestrip

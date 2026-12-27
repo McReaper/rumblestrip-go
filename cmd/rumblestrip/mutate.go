@@ -12,6 +12,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/mutate"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/spf13/cobra"
 )
 
@@ -80,7 +81,7 @@ func mutationResult(r mutate.Report, o mutateOptions) check.Result {
 		if m.Wrote != "" {
 			change = "makes it " + "`" + m.Wrote + "`"
 		}
-		res.Findings = append(res.Findings, fmt.Sprintf("%s:%d: the tests still pass when a change %s (%s)", m.File, m.Line, change, m.Mutator))
+		res.Findings = append(res.Findings, finding.Finding{File: m.File, Line: m.Line, Subject: "the tests still pass when a change " + change + " (" + m.Mutator + ")"})
 	}
 	return res
 }
