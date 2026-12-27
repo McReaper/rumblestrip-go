@@ -91,9 +91,9 @@ func command(w []string, branch string) Refusal {
 // merge; -n skips them in a commit only. Pathspecs and branches after --
 // can't be options.
 func skips(args []string, g grammar, what string) Refusal {
-	shorts, longs, operands, dashed := options(args, g)
+	shorts, longs, _, free := options(args, g)
 	switch {
-	case builtWords(shorts, longs, operands[:dashed]):
+	case builtWords(shorts, longs, free):
 		return built
 	case what == "commit" && strings.Contains(shorts, "n") || slices.ContainsFunc(longs, abbreviates("--no-verify")):
 		return Refusal("T2: a " + what + " runs its hooks: fix what they report instead of skipping them")
