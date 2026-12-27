@@ -58,14 +58,14 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	changed.Annotations = nil
 	got := subjects(guard.ToolChanges(server(addNote()), server(changed, mcp.Tool{Name: "list_notes"})))
 	want := []string{
-		"the add_note tool's argument description changes what it accepts",
-		"the add_note tool gains a required argument tags",
-		"the add_note tool's argument title becomes optional",
-		"the add_note tool's argument title changes what it accepts",
-		"the add_note tool's arguments change what they accept",
-		"the add_note tool's result changes",
-		"the add_note tool's effect moves from adding only to overwriting or deleting",
-		"a new tool, list_notes",
+		"the `add_note` tool's argument `description` changes what it accepts",
+		"the `add_note` tool gains a required argument `tags`",
+		"the `add_note` tool's argument `title` becomes optional",
+		"the `add_note` tool's argument `title` changes what it accepts",
+		"the `add_note` tool's arguments change what they accept",
+		"the `add_note` tool's result changes",
+		"the `add_note` tool's effect moves from adding only to overwriting or deleting",
+		"a new tool, `list_notes`",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
@@ -76,19 +76,19 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 // with it; one the change leaves unbuilt fails the tests; a base that
 // doesn't build, or a server that answers nothing, hides what changed.
 func TestAServerGoneRemovesItsToolsAndOneThatAnswersNothingIsTheOwners(t *testing.T) {
-	if got := subjects(guard.ToolChanges(server(addNote()), nil)); !cmp.Equal(got, []string{"the add_note tool is removed"}) {
+	if got := subjects(guard.ToolChanges(server(addNote()), nil)); !cmp.Equal(got, []string{"the `add_note` tool is removed"}) {
 		t.Errorf("a server gone: %v", got)
 	}
 	broken := []guard.Server{{Dir: "cmd/notes"}}
 	if got := guard.ToolChanges(server(addNote()), broken); len(got) != 0 {
 		t.Errorf("a program that doesn't build: %v", got)
 	}
-	want := []string{"the MCP tools of cmd/notes can't be read (it doesn't build at the base)"}
+	want := []string{"the MCP tools of cmd/notes can't be read (`it doesn't build at the base`)"}
 	if got := subjects(guard.ToolChanges(broken, server(addNote()))); !cmp.Equal(got, want) {
 		t.Errorf("a base that doesn't build: %v", got)
 	}
 	silent := []guard.Server{{Dir: "cmd/notes", Built: true, Unread: "exit 2"}}
-	want = []string{"the MCP tools of cmd/notes can't be read (exit 2)"}
+	want = []string{"the MCP tools of cmd/notes can't be read (`exit 2`)"}
 	if got := subjects(guard.ToolChanges(server(addNote()), silent)); !cmp.Equal(got, want) {
 		t.Errorf("a server that answers nothing: %v", got)
 	}

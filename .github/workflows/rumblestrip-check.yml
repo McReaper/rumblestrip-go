@@ -239,15 +239,12 @@ jobs:
       options: --user root
     permissions:
       contents: read
-    outputs:
-      tools: ${{ steps.tools.outputs.tools }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
           fetch-depth: 0
       - name: List the tools at the base and the head
-        id: tools
         env:
           BASE: ${{ github.event.pull_request.base.ref }}
         run: |
@@ -255,8 +252,15 @@ jobs:
           if [ -n "$toolchain" ]; then
             export GOTOOLCHAIN="$toolchain"
           fi
-          rumblestrip guard --base "origin/$BASE" --list-tools > "$RUNNER_TEMP/tools.json"
-          echo "tools=$(base64 -w0 < "$RUNNER_TEMP/tools.json")" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/tools"
+          rumblestrip guard --base "origin/$BASE" --list-tools > "$RUNNER_TEMP/tools/tools.json"
+      # A file, of any size, which the run keeps for the sheet's job when
+      # the owner's approval runs it again.
+      - name: Hand the lists to the review sheet's job
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rumblestrip-tools
+          path: ${{ runner.temp }}/tools/tools.json
 
   review:
     # The review sheet, one comment on the pull request updated on each
@@ -323,6 +327,12 @@ jobs:
               echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
+      - name: The MCP tools' lists
+        continue-on-error: true # none reads as tools no one could read
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: rumblestrip-tools
+          path: ${{ runner.temp }}/tools
       - name: Post the review sheet and the owner's approval status
         id: sheet
         env:
@@ -334,13 +344,12 @@ jobs:
           OWNER: ${{ inputs.owner }}
           APPROVED: ${{ steps.approval.outputs.approved || 'false' }}
           UPDATE: ${{ needs.version.outputs.update }}
-          TOOLS: ${{ needs.tools.outputs.tools }}
         run: |
           set -eu
           # The tools' lists, as the MCP tools job read them: none reads as
           # tools no one could read, for the owner.
-          printf '%s' "$TOOLS" | base64 -d > "$RUNNER_TEMP/tools.json" || : > "$RUNNER_TEMP/tools.json"
-          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" --tools "$RUNNER_TEMP/tools.json" "$@"; }
+          mkdir -p "$RUNNER_TEMP/tools" && touch "$RUNNER_TEMP/tools/tools.json"
+          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" --tools "$RUNNER_TEMP/tools/tools.json" "$@"; }
           state=$(review --approval)
           # A bot's dependency update gets a comment and labels only when
           # something of the owner's waits, or waited: the sheet says what.

@@ -2,11 +2,11 @@
 # argument, its title becomes optional, its result gains a field and it may now overwrite; list_notes is renamed
 # find_notes. The descriptions of its arguments change too, which agents read.
 !isolated
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool gains an argument tags: an agent calls a tool by its name and arguments
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool's argument title becomes optional:
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool's argument title changes what it accepts:
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool's argument body changes what it accepts:
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool's result changes:
-guard/protected-tools cmd/notes:0 ^E5: the add_note tool's effect moves from adding only to overwriting or deleting:
-guard/protected-tools cmd/notes:0 ^E5: a new tool, find_notes:
-guard/protected-tools cmd/notes:0 ^E5: the list_notes tool is removed:
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool gains an argument `tags`: an agent calls a tool by its name and arguments
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool's argument `title` becomes optional:
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool's argument `title` changes what it accepts:
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool's argument `body` changes what it accepts:
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool's result changes:
+guard/protected-tools cmd/notes:0 ^E5: the `add_note` tool's effect moves from adding only to overwriting or deleting:
+guard/protected-tools cmd/notes:0 ^E5: a new tool, `find_notes`:
+guard/protected-tools cmd/notes:0 ^E5: the `list_notes` tool is removed:

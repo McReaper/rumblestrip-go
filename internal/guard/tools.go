@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path"
@@ -16,17 +17,17 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 )
 
-// WHY: an agent calls an MCP tool by its name, with the arguments its
-// schema allows, and trusts its result and its effect: a change to any of
-// them breaks the agents that use it, like a library's API break (E5).
+// WHY: an agent calls an MCP tool by its name and arguments, and trusts its
+// result and effect: changing one breaks agents, like an API break (E5).
 func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 	if !touchesTools(d) {
 		return nil, nil
 	}
-	lists, err := readLists(c.ToolsFile)
-	if c.ToolsFile == "" {
-		lists, err = listTools(ctx, c.Dir, d)
+	read := func() (Lists, error) { return listTools(ctx, c.Dir, d) }
+	if c.ToolsFile != "" {
+		read = func() (Lists, error) { return readLists(c.ToolsFile) }
 	}
+	lists, err := read()
 	if err != nil {
 		return nil, err
 	}
@@ -36,9 +37,8 @@ func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 	return ToolChanges(lists.Base, lists.Head), nil
 }
 
-// ListTools lists the MCP tools of each program of the change from base to
-// the working tree at dir, built at the base and the head, as an agent's
-// client would. It runs the change's code: only where no token is at hand.
+// ListTools lists each program's MCP tools at base and in the working tree
+// at dir, as a client would: it runs the change's code, so holds no token.
 func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil || !touchesTools(d) {
@@ -47,12 +47,9 @@ func ListTools(ctx context.Context, dir, base string) (Lists, error) {
 	return listTools(ctx, dir, d)
 }
 
-// WHY: the review sheet's job holds a token the change's code must never
-// read: a job without one hands it the lists, and none is tools unread.
+// WHY: the sheet's job holds a token the change's code must never read: a
+// job without one hands it the lists, and no list is tools unread.
 func readLists(file string) (Lists, error) {
-	if file == "" {
-		return Lists{}, nil
-	}
 	data, err := files.ReadIn(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
 		return Lists{}, fmt.Errorf("read the tools' lists: %w", err)
@@ -64,8 +61,12 @@ func readLists(file string) (Lists, error) {
 	return l, nil
 }
 
+// WHY: a directory with no go.mod builds no program.
 func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
 	mod, err := readGoMod(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Lists{}, nil
+	}
 	if err != nil {
 		return Lists{}, err
 	}
@@ -87,20 +88,16 @@ func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
 	return l, err
 }
 
-// ToolChanges returns what a change does to the tools each server lists,
-// each the owner's to approve.
-//
-// WHY: a program the change leaves unbuilt fails the tests. What no check
-// can read is the owner's, as the powers are: a server that answers no
-// list, or a base that doesn't build.
+// ToolChanges returns what a change does to each server's tools, all the
+// owner's. WHY: a program left unbuilt fails the tests; what no check can
+// read, an answerless server or an unbuilt base, waits for the owner.
 func ToolChanges(before, after []Server) []Finding {
-	var dirs []string
+	dirs := map[string]bool{}
 	for _, s := range slices.Concat(before, after) {
-		dirs = append(dirs, s.Dir)
+		dirs[s.Dir] = true
 	}
-	slices.Sort(dirs)
 	var out []Finding
-	for _, p := range slices.Compact(dirs) {
+	for _, p := range slices.Sorted(maps.Keys(dirs)) {
 		b, a := serverAt(before, p), serverAt(after, p)
 		switch {
 		case !b.Built:
@@ -116,11 +113,8 @@ func ToolChanges(before, after []Server) []Finding {
 }
 
 func unreadTools(program, reason string) Finding {
-	tools := "the MCP tools"
-	if program != "" {
-		tools += " of " + program
-	}
-	return Finding{"protected-tools", program, 0, "E5: " + tools + " can't be read (" + reason + "): so the owner approves the change before merge"}
+	of := map[bool]string{true: " of " + program}[program != ""]
+	return Finding{"protected-tools", program, 0, "E5: the MCP tools" + of + " can't be read (" + codeSpan(reason) + "): so the owner approves the change before merge"}
 }
 
 // WHY: a program that serves no tool on one side lists none there.
@@ -133,8 +127,7 @@ func serverAt(servers []Server, dir string) Server {
 	return Server{Dir: dir, Built: true}
 }
 
-// WHY: a tool comes from the code, its libraries and any file the code
-// embeds: only a test, a doc or the spec changes none.
+// WHY: a tool comes from the code, its libraries or a file they embed.
 func touchesTools(d Diff) bool {
 	return slices.ContainsFunc(d.Files, func(f File) bool {
 		return !isTestFile(f.Path) && path.Ext(f.Path) != ".md" && !strings.HasPrefix(f.Path, specDir)
@@ -149,19 +142,16 @@ func toolDiffs(program string, before, after []mcp.Tool) []Finding {
 		a, isTool := now[name]
 		switch {
 		case !wasTool:
-			phrases = append(phrases, "a new tool, "+name)
+			phrases = append(phrases, "a new tool, "+codeSpan(name))
 		case !isTool:
-			phrases = append(phrases, "the "+name+" tool is removed")
+			phrases = append(phrases, "the "+codeSpan(name)+" tool is removed")
 		default:
 			phrases = append(phrases, toolChange(name, b, a)...)
 		}
 	}
 	out := make([]Finding, 0, len(phrases))
 	for _, what := range phrases {
-		out = append(out, Finding{
-			"protected-tools", program, 0,
-			"E5: " + what + ": an agent calls a tool by its name and arguments and trusts its result and its effect, so the owner approves a change to them before merge",
-		})
+		out = append(out, Finding{"protected-tools", program, 0, "E5: " + what + ": an agent calls a tool by its name and arguments and trusts its result and its effect, so the owner approves a change to them before merge"})
 	}
 	return out
 }
@@ -181,6 +171,7 @@ func keys[V any](a, b map[string]V) []string {
 }
 
 func toolChange(name string, b, a mcp.Tool) []string {
+	name = codeSpan(name)
 	out := argumentChanges("the "+name+" tool", b.InputSchema, a.InputSchema)
 	if canonical(withoutArguments(b.InputSchema)) != canonical(withoutArguments(a.InputSchema)) {
 		out = append(out, "the "+name+" tool's arguments change what they accept")
@@ -201,18 +192,19 @@ func argumentChanges(tool string, b, a map[string]any) []string {
 	for _, arg := range keys(bp, ap) {
 		bs, had := bp[arg]
 		as, has := ap[arg]
+		name := codeSpan(arg)
 		switch {
 		case !had && ar[arg]:
-			out = append(out, tool+" gains a required argument "+arg)
+			out = append(out, tool+" gains a required argument "+name)
 		case !had:
-			out = append(out, tool+" gains an argument "+arg)
+			out = append(out, tool+" gains an argument "+name)
 		case !has:
-			out = append(out, tool+" loses its argument "+arg)
+			out = append(out, tool+" loses its argument "+name)
 		case br[arg] != ar[arg]:
-			out = append(out, tool+"'s argument "+arg+" becomes "+map[bool]string{true: "required", false: "optional"}[ar[arg]])
+			out = append(out, tool+"'s argument "+name+" becomes "+map[bool]string{true: "required", false: "optional"}[ar[arg]])
 		}
 		if had && has && canonical(bs) != canonical(as) {
-			out = append(out, tool+"'s argument "+arg+" changes what it accepts")
+			out = append(out, tool+"'s argument "+name+" changes what it accepts")
 		}
 	}
 	return out
@@ -226,13 +218,10 @@ func properties(schema map[string]any) map[string]any {
 }
 
 func required(schema map[string]any) map[string]bool {
-	list, ok := schema["required"].([]any)
 	out := map[string]bool{}
-	if !ok {
-		return out
-	}
-	for _, e := range list {
-		if name, ok := e.(string); ok {
+	list, ok := schema["required"].([]any)
+	for i := 0; ok && i < len(list); i++ {
+		if name, isName := list[i].(string); isName {
 			out[name] = true
 		}
 	}
@@ -246,8 +235,7 @@ func withoutArguments(schema map[string]any) map[string]any {
 	return out
 }
 
-// WHY: the protocol's defaults: a tool that states nothing may overwrite
-// or delete.
+// WHY: by the protocol's defaults, a tool stating nothing may destroy.
 func effect(t mcp.Tool) string {
 	switch a := t.Annotations; {
 	case a == nil:

@@ -304,10 +304,10 @@ func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 	}
 	review := all["review"]
 	if !strings.Contains(review, `-f context="`+approvalStatus+`"`) || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") ||
-		!strings.Contains(review, `rumblestrip review --base "origin/$BASE"`) || !strings.Contains(review, `--tools "$RUNNER_TEMP/tools.json" "$@"`) {
+		!strings.Contains(review, `rumblestrip review --base "origin/$BASE"`) || !strings.Contains(review, `--tools "$RUNNER_TEMP/tools/tools.json" "$@"`) {
 		t.Errorf("the review sheet's job doesn't post %q, runs the change's code, or reads the tools from no list:\n%s", approvalStatus, review)
 	}
-	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    outputs:") || !strings.Contains(tools, "--list-tools") {
+	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    steps:") || !strings.Contains(tools, "--list-tools") {
 		t.Errorf("the MCP tools job lists no tools, or with more than a read-only token:\n%s", tools)
 	}
 }

@@ -293,8 +293,8 @@ Proof: `e4-typed-ids`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The guard compares the tools each server lists with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing.
-- **Libraries.** apidiff compares the API with the base. An incompatible change is the owner's.
+- **MCP tools.** The guard compares each server's tools with the base's. A tool added or removed, or its arguments, result or effect changed, is the owner's, as is a server that answers nothing. A program can lie about its tools.
+- **Libraries.** An incompatible change, as apidiff reads it, is the owner's.
 
 Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
 

@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
@@ -75,12 +76,20 @@ func movedGates(f File, before, after map[string]string) []Finding {
 	return out
 }
 
-// WHY: the owner reads the file's words on the sheet, which is Markdown:
+// WHY: the owner reads the change's words on the sheet, which is Markdown:
 // in a code span, a mention, a link or an HTML comment stays text. Its
 // fence is longer than any run of backticks inside, and a line break,
-// which would end the sheet's line, becomes a space.
+// or any control character, becomes a space; the words stop at 300 runes.
 func codeSpan(s string) string {
-	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || unicode.In(r, unicode.Zl, unicode.Zp) {
+			return ' '
+		}
+		return r
+	}, s)
+	if r := []rune(s); len(r) > 300 {
+		s = string(r[:300]) + "…"
+	}
 	run, longest := 0, 0
 	for _, r := range s {
 		if r != '`' {
