@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/McReaper/rumblestrip-go/internal/launch"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/spf13/cobra"
 )
@@ -89,7 +90,7 @@ func hostUser() string {
 }
 
 func identity(ctx context.Context) error {
-	_, err := repoBot(ctx, envAppOptions())
+	_, err := ghapp.EnvApp().RepoBot(ctx)
 	return err
 }
 
