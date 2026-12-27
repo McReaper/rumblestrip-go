@@ -92,69 +92,90 @@ func unmatched(before, after []want, key func(want) want) (gone, added []want) {
 }
 
 // WHY: whether a regexp matches every string another matches is costly to
-// decide. A string each matches, built from its syntax, tells most
-// rewrites apart: the new one matches more when it matches the old one's
-// string and the old one doesn't match its.
+// decide. Strings built from each one's syntax tell most rewrites apart:
+// the new one matches more when it matches all the old one's, and the old
+// one misses one of its own.
 func looser(before, after string) bool {
-	b, okBefore := sample(before)
-	a, okAfter := sample(after)
-	return okBefore && okAfter && matches(after, b) && !matches(before, a)
+	b, a := samples(before), samples(after)
+	return len(b) > 0 && len(a) > 0 && matchesAll(after, b) && !matchesAll(before, a)
 }
 
-func matches(pattern, s string) bool {
-	ok, err := regexp.MatchString(pattern, s)
-	return err == nil && ok
+func matchesAll(pattern string, ss []string) bool {
+	re, err := regexp.Compile(pattern)
+	return err == nil && !slices.ContainsFunc(ss, func(s string) bool { return !re.MatchString(s) })
 }
 
-// WHY: around a match that isn't anchored stands any text, and . stands for
-// any rune: neither is likely in a finding's message.
-const (
-	around  = "\x00"
-	anyRune = "\x01"
-)
-
-func sample(pattern string) (string, bool) {
+func samples(pattern string) []string {
 	re, err := syntax.Parse(pattern, syntax.Perl)
 	if err != nil {
-		return "", false
+		return nil
 	}
 	if re = re.Simplify(); re == nil {
-		return "", false
+		return nil
 	}
-	s := text(re)
+	before, after := around(re)
+	out := texts(re)
+	for i := range out {
+		out[i] = before + out[i] + after
+	}
+	return out
+}
+
+// WHY: a line break, which no . matches, stands for the text around a
+// match where it isn't anchored.
+func around(re *syntax.Regexp) (before, after string) {
 	first, last := re, re
 	if re.Op == syntax.OpConcat && len(re.Sub) > 0 {
 		first, last = re.Sub[0], re.Sub[len(re.Sub)-1]
 	}
 	if first.Op != syntax.OpBeginText && first.Op != syntax.OpBeginLine {
-		s = around + s
+		before = "\n"
 	}
 	if last.Op != syntax.OpEndText && last.Op != syntax.OpEndLine {
-		s += around
+		after = "\n"
 	}
-	return s, true
+	return before, after
 }
 
-// WHY: the shortest choice each time: a repetition's fewest, an
-// alternation's first, a class's first rune. Simplify left no counted
-// repetition.
-func text(re *syntax.Regexp) string {
+// WHY: each choice once: every branch of an alternation, a class's first
+// and last rune, a repetition none and once, and \x01 for any rune.
+// Simplify left no counted repetition.
+func texts(re *syntax.Regexp) []string {
 	switch op := re.Op; {
 	case op == syntax.OpLiteral:
-		return string(re.Rune)
-	case op == syntax.OpCharClass:
-		return string(re.Rune[:min(1, len(re.Rune))])
+		return []string{string(re.Rune)}
+	case op == syntax.OpCharClass && len(re.Rune) > 0:
+		return []string{string(re.Rune[0]), string(re.Rune[len(re.Rune)-1])}
 	case op == syntax.OpAnyChar || op == syntax.OpAnyCharNotNL:
-		return anyRune
-	case op == syntax.OpCapture || op == syntax.OpPlus || op == syntax.OpAlternate:
-		return text(re.Sub[0])
-	case op == syntax.OpConcat:
-		var b strings.Builder
-		for _, sub := range re.Sub {
-			b.WriteString(text(sub))
-		}
-		return b.String()
+		return []string{"\x01"}
+	case op == syntax.OpCapture || op == syntax.OpPlus:
+		return texts(re.Sub[0])
+	case op == syntax.OpStar || op == syntax.OpQuest:
+		return append([]string{""}, texts(re.Sub[0])...)
+	case op == syntax.OpAlternate || op == syntax.OpConcat:
+		return combine(re)
 	default:
-		return ""
+		return []string{""}
 	}
+}
+
+// WHY: an alternation takes every branch's choices. A concatenation
+// varies one part at a time, the others at their first choice, so the
+// strings grow with the pattern, not its product.
+func combine(re *syntax.Regexp) []string {
+	choices, first := make([][]string, len(re.Sub)), make([]string, len(re.Sub))
+	for i, sub := range re.Sub {
+		choices[i] = texts(sub)
+		first[i] = choices[i][0]
+	}
+	if re.Op == syntax.OpAlternate {
+		return slices.Concat(choices...)
+	}
+	out := []string{strings.Join(first, "")}
+	for i, cs := range choices {
+		for _, c := range cs[1:] {
+			out = append(out, strings.Join(slices.Concat(first[:i], []string{c}, first[i+1:]), ""))
+		}
+	}
+	return out
 }
