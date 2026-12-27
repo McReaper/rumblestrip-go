@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"maps"
 	"path/filepath"
-	"slices"
-	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
@@ -74,9 +71,9 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	case o.post.on:
 		return o.post.sheet(ctx, out, s)
 	case o.labels:
-		_, err = io.WriteString(out, labelLines(s.Labels()))
+		_, err = io.WriteString(out, review.LabelLines(s.Labels()))
 	case o.asJSON:
-		err = json.NewEncoder(out).Encode(reviewRows(s))
+		err = json.NewEncoder(out).Encode(s.Rows())
 	case o.approval:
 		_, err = io.WriteString(out, string(s.State)+"\n")
 	default:
@@ -127,38 +124,4 @@ func (o postOptions) sheet(ctx context.Context, out io.Writer, s review.Sheet) e
 		return fmt.Errorf("review: %w", err)
 	}
 	return nil
-}
-
-func labelLines(labels map[string]bool) string {
-	var b strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(labels)) {
-		sign := "-"
-		if labels[name] {
-			sign = "+"
-		}
-		b.WriteString(sign + name + "\n")
-	}
-	return b.String()
-}
-
-type reviewRow struct {
-	Section string `json:"section"`
-	File    string `json:"file"`
-	Line    int    `json:"line"`
-	Text    string `json:"text"`
-}
-
-func reviewRows(s review.Sheet) []reviewRow {
-	rows := []reviewRow{}
-	add := func(section string, items []review.Item) {
-		for _, it := range items {
-			rows = append(rows, reviewRow{Section: section, File: it.File, Line: it.Line, Text: it.Text})
-		}
-	}
-	for _, c := range s.Spec {
-		rows = append(rows, reviewRow{Section: "spec-" + string(c.Kind), File: c.File, Line: c.Line, Text: c.Name})
-	}
-	add("approval", s.Approval)
-	add("information", s.Info)
-	return rows
 }

@@ -90,7 +90,7 @@ func appMux(manifest []byte, org string, created chan<- ghapp.Created) http.Hand
 		ex := ghapp.Exchanger{Client: &http.Client{Timeout: 30 * time.Second}, BaseURL: "https://api.github.com"}
 		app, err := ex.Exchange(r.Context(), r.URL.Query().Get("code"))
 		if err != nil {
-			http.Error(w, err.Error(), http.StatusBadGateway)
+			http.Error(w, "rumblestrip init app: "+err.Error(), http.StatusBadGateway)
 			return
 		}
 		select {
