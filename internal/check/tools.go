@@ -35,26 +35,25 @@ func (r ran) result(findingCode int, lines []string) Result {
 	case r.out.Code == 0:
 		return Result{}
 	case r.out.Code == findingCode:
-		return found(lines)
+		return Result{Findings: unique(toolFindings(lines))}
 	}
 	return failed(fmt.Errorf("exit %d: %s", r.out.Code, strings.TrimSpace(string(r.out.Stderr))))
 }
 
 var (
 	toolAt    = regexp.MustCompile(`^([^\s:]+):(\d+):(?:(\d+):)? (.*)$`)
-	toolLabel = regexp.MustCompile(`^([a-z][a-z0-9-]*): (?:([A-Z]\d*): )?(.*)$`)
+	toolLabel = regexp.MustCompile(`^([a-z][a-z0-9-]*): (.*)$`)
 )
 
 // WHY: a tool writes each finding as a line: where, "file:line:" and the
 // column some add, then what, which some lead with a label of their own, a
-// rule or a level, and Rumblestrip's criterion. The line is read once,
-// where the tool ran.
-func read(lines []string) []finding.Finding {
+// rule or a level. The line is read once, where the tool ran.
+func toolFindings(lines []string) []finding.Finding {
 	out := make([]finding.Finding, 0, len(lines))
 	for _, l := range lines {
 		f := located(l)
 		if m := toolLabel.FindStringSubmatch(f.Subject); m != nil {
-			f.Rule, f.Criterion, f.Subject = m[1], m[2], m[3]
+			f.Rule, f.Subject = m[1], m[2]
 		}
 		out = append(out, f)
 	}
@@ -98,7 +97,7 @@ func deadcodeGate(ctx context.Context, o Options) Result {
 		if err == nil && out.Code != 0 {
 			err = fmt.Errorf("exit %d: %s", out.Code, strings.TrimSpace(string(out.Stderr)))
 		}
-		return Result{Findings: read(nonEmpty(out.Stdout)), Err: err}
+		return Result{Findings: toolFindings(nonEmpty(out.Stdout)), Err: err}
 	})
 	if err != nil {
 		return failed(err)

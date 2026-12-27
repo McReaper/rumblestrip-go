@@ -215,10 +215,6 @@ func failed(err error) Result {
 	return Result{Err: err}
 }
 
-func found(lines []string) Result {
-	return Result{Findings: unique(read(lines))}
-}
-
 // WHY: the log lists a gate's findings in the order of their lines, each
 // once: a per-system gate finds most things on every system.
 func unique(fs []finding.Finding) []finding.Finding {
@@ -236,8 +232,4 @@ func rel(dir, file string) string {
 type at struct {
 	file string
 	line int
-}
-
-func position(dir string, p at, msg string) string {
-	return fmt.Sprintf("%s:%d: %s", rel(dir, p.file), p.line, msg)
 }

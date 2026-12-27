@@ -69,7 +69,7 @@ func guardGate(ctx context.Context, o Options) Result {
 }
 
 func titleGate(_ context.Context, o Options) Result {
-	return Result{Findings: read(pr.TitleProblems(o.Title))}
+	return Result{Findings: pr.TitleProblems(o.Title)}
 }
 
 func nonEmpty(text []byte) []string {
