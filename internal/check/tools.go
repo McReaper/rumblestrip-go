@@ -52,10 +52,7 @@ var (
 func read(lines []string) []finding.Finding {
 	out := make([]finding.Finding, 0, len(lines))
 	for _, l := range lines {
-		f := finding.Finding{Line: finding.NoLine, Subject: l}
-		if m := toolAt.FindStringSubmatch(l); m != nil {
-			f.File, f.Line, f.Column, f.Subject = m[1], number(m[2]), number(m[3]), m[4]
-		}
+		f := located(l)
 		if m := toolLabel.FindStringSubmatch(f.Subject); m != nil {
 			f.Rule, f.Criterion, f.Subject = m[1], m[2], m[3]
 		}
@@ -64,12 +61,29 @@ func read(lines []string) []finding.Finding {
 	return out
 }
 
-func number(s string) int {
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		return 0
+// WHY: a line whose place doesn't read, a number past what an int holds,
+// is kept whole at no line, as a line that names no place is.
+func located(l string) finding.Finding {
+	unread := finding.Finding{Line: finding.NoLine, Subject: l}
+	m := toolAt.FindStringSubmatch(l)
+	if m == nil {
+		return unread
 	}
-	return n
+	line, lineOK := number(m[2])
+	column, columnOK := number(m[3])
+	if !lineOK || !columnOK {
+		return unread
+	}
+	return finding.Finding{File: m[1], Line: line, Column: column, Subject: m[4]}
+}
+
+// WHY: a tool that names no column leaves it empty, which reads as 0.
+func number(s string) (int, bool) {
+	if s == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(s)
+	return n, err == nil
 }
 
 // WHY: deadcode follows the calls from main on one system. A function only

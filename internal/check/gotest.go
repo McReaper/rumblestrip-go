@@ -43,12 +43,25 @@ func (r *testRun) read(e gotest.Event) {
 	case "output":
 		r.output[key] = append(r.output[key], strings.TrimRight(e.Output, "\n"))
 	case "build-output":
-		if m := buildError.FindStringSubmatch(strings.TrimRight(e.Output, "\n")); m != nil {
-			r.built = append(r.built, finding.Finding{Rule: "build", File: filepath.ToSlash(m[1]), Line: number(m[2]), Subject: m[3]})
+		if f, ok := buildFinding(strings.TrimRight(e.Output, "\n")); ok {
+			r.built = append(r.built, f)
 		}
 	case "fail":
 		r.failed = append(r.failed, e)
 	}
+}
+
+// WHY: a compiler error whose line doesn't read is kept whole, at no line.
+func buildFinding(text string) (finding.Finding, bool) {
+	m := buildError.FindStringSubmatch(text)
+	if m == nil {
+		return finding.Finding{}, false
+	}
+	line, ok := number(m[2])
+	if !ok {
+		return finding.Finding{Rule: "build", Line: finding.NoLine, Subject: text}, true
+	}
+	return finding.Finding{Rule: "build", File: filepath.ToSlash(m[1]), Line: line, Subject: m[3]}, true
 }
 
 func (r *testRun) findings() []finding.Finding {
@@ -75,8 +88,9 @@ func (r *testRun) messages(e gotest.Event) []finding.Finding {
 		if m == nil {
 			continue
 		}
-		f := finding.Finding{Rule: e.Test, File: path.Join(r.packageDir(e.Package), m[1]), Line: number(m[2]), Subject: m[3]}
-		if _, err := os.Stat(filepath.Join(r.dir, filepath.FromSlash(f.File))); err != nil {
+		line, ok := number(m[2])
+		f := finding.Finding{Rule: e.Test, File: path.Join(r.packageDir(e.Package), m[1]), Line: line, Subject: m[3]}
+		if _, err := os.Stat(filepath.Join(r.dir, filepath.FromSlash(f.File))); err != nil || !ok {
 			f.File, f.Line = r.packageDir(e.Package), finding.NoLine
 		}
 		out = append(out, f)
