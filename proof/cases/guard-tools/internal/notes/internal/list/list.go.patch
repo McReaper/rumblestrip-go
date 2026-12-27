@@ -1,0 +1,4 @@
+list_notes is renamed find_notes.
+@@
+-		Name:        "list_notes",
++		Name:        "find_notes",

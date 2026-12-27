@@ -13,7 +13,7 @@ const gates = ".rumblestrip/gates.json"
 
 func gateFindings(t *testing.T, r repo) []string {
 	t.Helper()
-	_, fs, err := guard.Run(t.Context(), r.dir, "base")
+	_, fs, err := guard.Run(t.Context(), guard.Change{Dir: r.dir, Base: "base"})
 	if err != nil {
 		t.Fatal(err)
 	}

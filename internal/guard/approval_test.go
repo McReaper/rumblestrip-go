@@ -144,6 +144,21 @@ func TestNoApprovalCoversTheSizeOrABrokenRule(t *testing.T) {
 	}
 }
 
+// WHY: the sheet words a tool's change the same way whatever its new
+// schema, so only the commit the owner approved shows the tool they read:
+// an approved tree, even HEAD's, leaves it to an approval of HEAD.
+func TestOnlyAnApprovalOfHeadCoversAToolsChange(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"cmd/notes/main.go": "package main\n"})
+	fs := []guard.Finding{{Rule: "protected-tools", File: "cmd/notes", Message: "E5: a new tool, find_notes: the owner approves it"}}
+	if got := r.covered(fs, guard.Approval{Trees: r.approved()}); len(got) != 0 {
+		t.Errorf("an approved tree covered %v, want none", got)
+	}
+	if diff := cmp.Diff([]string{"protected-tools"}, r.covered(fs, guard.Approval{Head: true})); diff != "" {
+		t.Errorf("an approved head (-want +got):\n%s", diff)
+	}
+}
+
 func TestReadTreesReadsEachCommitsTreeAndNoneWithoutADirectory(t *testing.T) {
 	dir := t.TempDir()
 	for name, text := range map[string]string{"c1": "aaa x_test.go\nbbb dir with space/y.go\n", "c2": "ccc x_test.go\n"} {
