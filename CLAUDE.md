@@ -7,13 +7,13 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `cmd/rumblestrip`: the CLI.
 - `cmd/rumblestrip-vet`: the analyzers' multichecker.
 - `cmd/rumblestrip-sandbox`: before a tag, judges the pull request that moves the sandbox, a real app on Rumblestrip, to a candidate. Its logic is `internal/sandbox`. CI never runs it.
-- `internal/<command>/`: each command's logic, in the package named after it. The exceptions are `pretool` (`hook pre-tool`), `staledocs` (`docs`), `initrepo` (`init`) and `launch` (`plugin`). `pr` is no command: it holds the title gate's rule. `app` and `secrets` only call `internal/platform/`.
+- `internal/<command>/`: each command's logic, in the package named after it. The exceptions are `pretool` (`hook pre-tool`), `staledocs` (`docs`), `initrepo` (`init`) and `launch` (`plugin`). `pr` and `pin` are no commands: `pr` holds the title gate's rule, and `pin` how an app pins Rumblestrip. `app` and `secrets` only call `internal/platform/`.
 - `internal/analyzers/`: Rumblestrip's analyzers. `layout` says which part of an app a package is.
 - `internal/lint/`: the golangci-lint, go-arch-lint and gitleaks configs apps run. An app never uses its own.
 - `internal/initrepo/files/`: the files `rumblestrip init` writes into an app.
-- `internal/platform/`: git, GitHub and the tools, each started in one place.
-- `.github/workflows/rumblestrip-*.yml`: the checks an app's CI calls. Their header comments say how they run.
-- `.github/workflows/ci.yml`: judges and proves a change with its own Rumblestrip, in its own image, without the gates `.rumblestrip/gates.json` turns off. Rumblestrip isn't merged as an app (ADR 12).
+- `internal/platform/`: git, GitHub and the tools, each started in one place, and `finding`, the one type every gate finds.
+- `.github/workflows/rumblestrip-*.yml`: the checks an app's CI calls. Their header comments say how they run. Their decisions are `rumblestrip ci`'s, in Go.
+- `.github/workflows/ci.yml`: judges and proves a change with its own Rumblestrip, in its own image, without the gates `.rumblestrip/gates.json` turns off. Rumblestrip isn't merged as an app (ADR 12), so `rumblestrip loosened` lists in its summary what a change loosens.
 - `renovate.json` and `.github/workflows/renovate.yml`: Renovate, every night, as the updates App.
 - `plugin/`: the Claude Code plugin, with its skills, rules and hooks. `plugin/bin/rumblestrip` installs the `rumblestrip` the app pins and hands it each call: `rumblestrip plugin` (`internal/launch`) runs the hooks and the checks in the pin's image, and `app` and `init` on the host. The relay's header says how they agree.
 - `template/`: the app template, its own module. Every proof starts from it, and it passes every gate.
