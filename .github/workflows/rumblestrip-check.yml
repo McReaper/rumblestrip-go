@@ -230,6 +230,10 @@ jobs:
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status
+        # rumblestrip review posts the comment, the label and the status. A
+        # bot's dependency update gets a comment and labels only when
+        # something of the owner's waits, or waited: the sheet says what.
+        # One that changes nothing of theirs merges without a word.
         id: sheet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -242,40 +246,9 @@ jobs:
           UPDATE: ${{ needs.version.outputs.update }}
         shell: bash
         run: |
-          set -eu
-          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" "$@"; }
-          state=$(review --approval)
-          # A bot's dependency update gets a comment and labels only when
-          # something of the owner's waits, or waited: the sheet says what.
-          # One that changes nothing of theirs merges without a word.
-          url="https://github.com/$REPO/pull/$PR"
-          read_what="Rumblestrip's comment says what to read"
-          quiet=false
-          if [ "$UPDATE" = true ] && [ "$state" = none ] && [ -z "$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)" ]; then
-            quiet=true
-          fi
-          if [ "$quiet" = false ]; then
-            sheet="$RUNNER_TEMP/sheet.md"
-            review > "$sheet"
-            url=$(rumblestrip comment --repo "$REPO" --pr "$PR" --sheet "$sheet")
-            review --labels | while read -r label; do
-              name=${label#?}
-              case $label in
-                +*) gh label create "$name" --repo "$REPO" --force --color FBCA04 --description "Waiting for the owner's approval: Rumblestrip's comment says what to read" > /dev/null
-                    gh pr edit "$PR" --repo "$REPO" --add-label "$name" > /dev/null ;;
-                -*) gh pr edit "$PR" --repo "$REPO" --remove-label "$name" > /dev/null 2>&1 || true ;;
-              esac
-            done
-          fi
-          case $state in
-            waiting) status=pending; description="Waiting for $OWNER's approval: $read_what" ;;
-            approved) status=success; description="Approved by $OWNER" ;;
-            *) status=success; description="Nothing to approve" ;;
-          esac
-          gh api "repos/$REPO/statuses/$HEAD" --method POST -f state="$status" -f context="Rumblestrip / Owner approval" \
-            -f description="$description" -f target_url="$url" > /dev/null
-          echo "approval=$state" >> "$GITHUB_OUTPUT"
+          approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" \
+            --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
+          echo "$approval" >> "$GITHUB_OUTPUT"
 
   check:
     # The job the ruleset requires: every gate passed. It runs whatever the
