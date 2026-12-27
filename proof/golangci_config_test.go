@@ -24,6 +24,7 @@ type configRule struct {
 }
 
 func TestEveryConfiguredRuleHasACase(t *testing.T) {
+	parallel(t)
 	rules := configuredRules(t)
 	proven := make([]bool, len(rules))
 	for _, w := range wantsOf(golangciTool, loadCases(t)...) {

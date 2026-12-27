@@ -138,6 +138,7 @@ func systemsChange(t *testing.T) string {
 // locally, a build branch holds the spec branch below it in its stack, so
 // the check judges a pull request only when told its base is one.
 func TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode(t *testing.T) {
+	parallel(t)
 	mixed := changeOf(t, caseNamed(t, "guard-spec-alone"))
 	if out, code := runRumblestrip(t, mixed, "check", "--only", "guard", "--base", "base"); code != 0 || !strings.Contains(out, "ok   guard\n") {
 		t.Errorf("a branch, locally: exit %d\n%s", code, out)
