@@ -22,7 +22,7 @@ func wordChanges(program string, old, now map[string]mcp.Tool) []Finding {
 	}
 	out := make([]Finding, 0, len(words))
 	for _, what := range words {
-		out = append(out, Finding{"info-tools", program, 0, "E5: " + what + ": an agent's model obeys a tool's words, so the sheet shows them to the owner"})
+		out = append(out, Finding{Rule: "info-tools", Criterion: "E5", File: program, Subject: what, Fix: "an agent's model obeys a tool's words, so the sheet shows them to the owner"})
 	}
 	return out
 }

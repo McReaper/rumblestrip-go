@@ -126,10 +126,10 @@ func TestTheProgramsWordsOnTheSheetRenderInert(t *testing.T) {
 	}}}}
 	var items, info []review.Item
 	for _, f := range slices.Concat(fs, guard.ToolChanges(after, said)) {
-		if f.Informs() {
-			info = append(info, review.Item{File: f.File, Text: f.Subject()})
+		if guard.Informs(f) {
+			info = append(info, review.Item{File: f.File, Text: f.Subject})
 		} else {
-			items = append(items, review.Item{File: f.File, Text: f.Subject()})
+			items = append(items, review.Item{File: f.File, Text: f.Subject})
 		}
 	}
 	got := review.Sheet{Approval: items, Info: info, State: review.Waiting}.Markdown("v1.0.0")

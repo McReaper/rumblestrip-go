@@ -28,7 +28,7 @@ func hookCommand() *cobra.Command {
 		RunE:  postEditHook,
 	}, &cobra.Command{
 		Use:   "pre-tool",
-		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to main, a force push, skipping hooks, editing CI or settings), and a push the check fails",
+		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to the default branch, a force push, skipping hooks, editing CI or settings), and a push the check fails",
 		Args:  cobra.NoArgs,
 		RunE:  preToolHook,
 	})

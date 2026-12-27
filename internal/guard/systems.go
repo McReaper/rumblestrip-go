@@ -34,7 +34,8 @@ func constraints(f File) []Finding {
 			continue
 		}
 		if p := tagProblem(expr); p.Rule != "" {
-			out = append(out, Finding{p.Rule, f.Path, l.N, p.Message})
+			p.File, p.Line = f.Path, l.N
+			out = append(out, p)
 		}
 	}
 	return out
@@ -81,8 +82,8 @@ func noTarget(dir string, d Diff, skip map[string]bool) (out []Finding, err erro
 		}
 		if !builds(path.Base(f.Path), data, release) {
 			out = append(out, Finding{
-				"bypass-system", f.Path, constraintLine(data),
-				"T2: the file builds for neither Linux nor Windows, so no check reads it: gate it on linux or windows",
+				Rule: "bypass-system", Criterion: "T2", File: f.Path, Line: constraintLine(data),
+				Subject: "the file builds for neither Linux nor Windows, so no check reads it", Fix: "gate it on linux or windows",
 			})
 		}
 	}
@@ -145,8 +146,10 @@ func constraintLine(data []byte) int {
 func nameConstraint(file string) []Finding {
 	tags := nameTags(file)
 	if other := slices.DeleteFunc(slices.Clone(tags), isTarget); len(other) > 0 {
-		return []Finding{{"bypass-system", file, 0, "T2: the name's _" + strings.Join(tags, "_") +
-			" suffix builds the file for a system or an architecture no check builds for, so it escapes them: name it for linux or windows, or drop the suffix"}}
+		return []Finding{{
+			Rule: "bypass-system", Criterion: "T2", File: file, Fix: "name it for linux or windows, or drop the suffix",
+			Subject: "the name's _" + strings.Join(tags, "_") + " suffix builds the file for a system or an architecture no check builds for, so it escapes them",
+		}}
 	}
 	return nil
 }
@@ -191,11 +194,15 @@ func tagProblem(expr constraint.Expr) Finding {
 	})
 	switch {
 	case len(custom) > 0:
-		return Finding{Rule: "bypass-buildtag", Message: "T2: build tag " + strings.Join(custom, ", ") +
-			" is set by no target, so the file escapes lint and tests: gate on linux, windows or a Go version only"}
+		return Finding{
+			Rule: "bypass-buildtag", Criterion: "T2", Fix: "gate on linux, windows or a Go version only",
+			Subject: "build tag " + strings.Join(custom, ", ") + " is set by no target, so the file escapes lint and tests",
+		}
 	case len(other) > 0:
-		return Finding{Rule: "bypass-system", Message: "T2: build tag " + strings.Join(other, ", ") +
-			" names a system or an architecture no check builds for, so the code it gates escapes them: gate on linux or windows only"}
+		return Finding{
+			Rule: "bypass-system", Criterion: "T2", Fix: "gate on linux or windows only",
+			Subject: "build tag " + strings.Join(other, ", ") + " names a system or an architecture no check builds for, so the code it gates escapes them",
+		}
 	}
 	return Finding{}
 }

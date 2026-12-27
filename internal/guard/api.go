@@ -99,8 +99,8 @@ func apidiffItems(p, out string) []Finding {
 
 func apiBreak(p, what string) Finding {
 	return Finding{
-		"protected-api", p, 0,
-		"E5: an incompatible change to the library's API, " + what + ": every program that imports it breaks; the owner approves it",
+		Rule: "protected-api", Criterion: "E5", File: p, Subject: "an incompatible change to the library's API, " + what,
+		Fix: "every program that imports it breaks; the owner approves it",
 	}
 }
 
