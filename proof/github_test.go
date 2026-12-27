@@ -19,6 +19,7 @@ import (
 // another name, never runs on a pull request, or reads differently on the
 // owner's page and in the log.
 func TestCIRunsEachGateOfCheckInAJobOfItsOwn(t *testing.T) {
+	parallel(t)
 	got := plannedGateJobs(t, "false", "internal/notes/notes.go")
 	out, code := runRumblestrip(t, t.TempDir(), "check", "--list", "--title", "ci: the title CI passes")
 	if code != 0 {
@@ -40,6 +41,7 @@ func TestCIRunsEachGateOfCheckInAJobOfItsOwn(t *testing.T) {
 // what each check is for, then what a failing one wants and whose the
 // finding is to fix. The log keeps the agent's line.
 func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "m5-only-tests"))
 	summaryDir := t.TempDir()
 	out, code := runRumblestrip(t, dir, "check", "--base", "base", "--only", "sweep,go-arch-lint", "--github", "--summary", summaryDir)
@@ -79,6 +81,7 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 // reads what broke and the annotation lands on it. A line outside the
 // module, godog's, stays in the message. The line is the case's want's.
 func TestCheckSaysWhichTestFailedWhereAndWhy(t *testing.T) {
+	parallel(t)
 	c := caseNamed(t, "m6-broken-program")
 	wants := wantsOf("test/TestTheBuiltProgram", c)
 	if len(wants) == 0 {
@@ -105,6 +108,7 @@ func TestCheckSaysWhichTestFailedWhereAndWhy(t *testing.T) {
 // WHY: the title becomes the commit's subject on the default branch and
 // the line GitHub lists the pull request by.
 func TestTheTitleGateWantsAShortConventionalCommit(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	for _, c := range []struct {
 		title string
@@ -125,6 +129,7 @@ func TestTheTitleGateWantsAShortConventionalCommit(t *testing.T) {
 }
 
 func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
+	parallel(t)
 	cmd := exec.CommandContext(t.Context(), built(t), "check", "--only", "lint")
 	cmd.Dir = t.TempDir()
 	out, err := cmd.CombinedOutput()
@@ -138,6 +143,7 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 // agent's machine does: the same rumblestrip and tools, at the versions
 // tools.txt pins, and nothing installed on the way.
 func TestRumblestripsJobsRunInTheImageOfTheirCommit(t *testing.T) {
+	parallel(t)
 	data, err := os.ReadFile(checkWorkflow)
 	if err != nil {
 		t.Fatal(err)
@@ -160,6 +166,7 @@ func TestRumblestripsJobsRunInTheImageOfTheirCommit(t *testing.T) {
 // pipe whose first command fails goes on as if it passed. Each step of
 // the check runs in bash with pipefail.
 func TestEachStepOfTheCheckFailsWhenAPipeDoes(t *testing.T) {
+	parallel(t)
 	steps := regexp.MustCompile(`(?m)^      - name: (.+)\n((?:        .*\n|\n)*)`).FindAllStringSubmatch(readFile(t, checkWorkflow), -1)
 	ran := 0
 	for _, m := range steps {
@@ -192,6 +199,7 @@ func jobOf(t *testing.T, workflow, name string) string {
 // govulncheck judges the standard library of the Go that runs: a gate runs
 // the app's own.
 func TestEachGateJudgesWithTheAppsOwnGo(t *testing.T) {
+	parallel(t)
 	step := stepRun(t, checkWorkflow, "Run the gate")
 	fake := `go() { echo "$GOMOD_JSON"; }
 rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
@@ -213,8 +221,9 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 // down, in a shell that stops at a failure, as GitHub's does: the release
 // is then the commit it was built from, short, and the log says why.
 func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
+	parallel(t)
 	bin, commit := builtAtACommit(t)
-	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?").with("rumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n", fakeGitHub(t))
+	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?").with(builtRumblestrip, fakeGitHub(t))
 	result := filepath.Join(t.TempDir(), "output")
 	out, code, _ := runStep(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GITHUB_OUTPUT="+result)
 	if got, want := strings.TrimSpace(readFile(t, result)), "release="+commit; code != 0 || len(commit) != 7 || got != want {

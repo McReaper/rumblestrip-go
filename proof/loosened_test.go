@@ -84,6 +84,7 @@ func writeFiles(t *testing.T, dir string, files map[string]string) {
 // or loosened, a check turned off, and a change to ci.yml. None fails it:
 // Rumblestrip's own refactors move and rewrite wants.
 func TestCIListsWhatAPullRequestLoosensWithoutFailing(t *testing.T) {
+	parallel(t)
 	main := map[string]string{
 		".github/workflows/ci.yml": "name: ci\n",
 		".rumblestrip/gates.json":  `{"off": {"mutate": "Few tests."}}` + "\n",

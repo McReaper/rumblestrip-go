@@ -2,7 +2,6 @@ package proof_test
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +20,7 @@ const checkWorkflow = "../.github/workflows/rumblestrip-check.yml"
 // Rumblestrip's pin leaves out of step if Renovate misses one. Rumblestrip
 // asks GitHub for the commits of a bot's pull request only.
 func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
+	parallel(t)
 	update := botPR{files: []map[string]string{changed("go.mod", ""), changed("go.sum", "")}}
 	for login, want := range map[string]string{
 		dependabot: "true", "renovate[bot]": "true", "rumblestrip-updates[bot]": "true",
@@ -46,6 +46,7 @@ func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
 // bot's own signed commits, changing go.mod, go.sum or a pin's ref, take
 // the short path: anything else runs every gate, as an agent's change does.
 func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
+	parallel(t)
 	bots := []map[string]any{commitBy(dependabot, "web-flow")}
 	mod := []map[string]string{changed("go.mod", ""), changed("template/go.sum", "")}
 	pin := "@@ -3,3 +3,3 @@ jobs:\n   pr:\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n"
@@ -178,9 +179,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 		ID    string `json:"id"`
 		Title string `json:"title"`
 	}
-	if err := json.Unmarshal([]byte(payload), &planned); err != nil {
-		t.Fatalf("the gates step's output: %v: %s", err, payload)
-	}
+	decodeJSON(t, payload, &planned)
 	for _, g := range planned {
 		p.gates = append(p.gates, rscheck.Gate{ID: g.ID, Title: g.Title})
 	}
@@ -191,6 +190,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 // that judge the spec and its steps can fail it. A gate that can't fail
 // gets no job, as on a bot's update.
 func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
+	parallel(t)
 	spec := []string{"golangci-lint-linux", "rumblestrip-vet-linux", "golangci-lint-windows", "rumblestrip-vet-windows", "spec", "guard", "gitleaks", "title"}
 	if got := plannedGates(t, "false", "features/notes.feature", "features/notes_test.go"); !slices.Equal(got, spec) {
 		t.Errorf("a spec's pull request runs %v, want %v", got, spec)
@@ -239,6 +239,7 @@ func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gat
 // the base has it, so a change can't turn off the gate that would fail it.
 // The run's summary says which, and why, so off never passes for green.
 func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
+	parallel(t)
 	p := botPR{author: "octo", files: []map[string]string{changed("internal/x.go", "")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
 	for _, g := range p.gates {
 		if g.ID == "go-arch-lint" {
@@ -254,6 +255,7 @@ func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 // merge, as Rumblestrip's App may not change the CI: on any page of the
 // files GitHub lists, and by a renamed file's old path too.
 func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
+	parallel(t)
 	many := make([]map[string]string, 0, 100)
 	for i := range 100 {
 		many = append(many, changed(fmt.Sprintf("internal/notes/n%d.go", i), ""))
@@ -287,6 +289,7 @@ func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
 // WHY: a failed read of the base's file is no file: the step stops rather
 // than run with no gate off, or with whatever GitHub printed.
 func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
+	parallel(t)
 	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
 	gh := fakeGitHub(t,
 		route{"GET repos/o/r/pulls/1/files?*", []string{`[{"filename": "internal/x.go", "status": "modified"}]`}},
@@ -308,6 +311,7 @@ func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
 // owner's approval status the ruleset requires, pending while they have
 // something to approve.
 func TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner(t *testing.T) {
+	parallel(t)
 	none, theirs := sheetApp(t, trialCase{name: "no change"}), sheetApp(t, caseNamed(t, "t2-review-sheet"))
 	for _, c := range []struct {
 		app, update, approved, before, status string

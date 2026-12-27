@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -22,6 +21,7 @@ import (
 // Merge, never passes for "already merged or queued". The step runs the
 // rumblestrip built here.
 func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct {
 		name, state, result string
 		code                int
@@ -67,7 +67,7 @@ func mergeStep(t *testing.T, gh github, env ...string) (string, int, string) {
 	t.Helper()
 	script := stepRun(t, checkWorkflow, "Merge")
 	env = append([]string{"PR=7", "HEAD=h1", "OWNER=octo", "DEFAULT=main", "RUMBLESTRIP=" + built(t)}, env...)
-	return runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+	return runStep(t, script.with(builtRumblestrip, gh), env...)
 }
 
 // WHY: the status line the step last wrote in Rumblestrip's comment.
@@ -115,28 +115,11 @@ func mergeGitHub(t *testing.T, state, result string) github {
 	)
 }
 
-func jsonOf(t *testing.T, v any) string {
-	t.Helper()
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 // WHY: the merge commit names the Rumblestrip that merged it. When the
 // review sheet's job named no release, Merge stops and says why, rather
 // than write a trailer that names none.
 func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
+	parallel(t)
 	gh := mergeGitHub(t, "open false h1", "")
 	out, code, log := mergeStep(t, gh, "RELEASE=")
 	if code != 1 || strings.Contains(log, "merge-async") || !strings.Contains(out, "::error title=Rumblestrip named no release::") {
@@ -154,6 +137,7 @@ func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
 // version gives it, recorded on the sandbox. The step's rumblestrip waits
 // for no stack here.
 func TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow(t *testing.T) {
+	parallel(t)
 	script := stepRun(t, checkWorkflow, "Is a pull request on another branch than the default one in a stack?")
 	fake := `rumblestrip() { "$RUMBLESTRIP" "$@" --wait 0s; }` + "\n"
 	pull := `{"number": 9, "state": "open", "base": {"ref": "spec/x"}, "head": {"ref": "feat/x"}`
@@ -177,6 +161,7 @@ func TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow(t *testing.T) {
 // WHY: CI's commands refuse a flag they need left empty, or a number left
 // at zero, before any call to GitHub; a branch named 0 is a name.
 func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
+	parallel(t)
 	out, code := runRumblestrip(t, t.TempDir(), "ci", "stack", "--repo", "o/r", "--pr", "0", "--base", "0", "--head", "", "--step-summary", "s.md")
 	if code != 1 || !strings.Contains(out, "rumblestrip ci stack: name --pr, --head\n") {
 		t.Errorf("exit %d, want it to name --pr and --head alone:\n%s", code, out)
@@ -188,6 +173,7 @@ func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
 // rebasing it or running its check: the merge job merges as an App, and
 // says how to give it one rather than merging as the workflow.
 func TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne(t *testing.T) {
+	parallel(t)
 	script := stepRun(t, checkWorkflow, "Has the repository an App to merge as?")
 	if out, code, _ := runStep(t, script, "HAS_APP=true"); code != 0 {
 		t.Errorf("with an App: exit %d\n%s", code, out)
@@ -242,6 +228,7 @@ func TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne(t *testing.T) 
 // may cover. Once a push moves the pull request on, before the re-run or
 // while the run finishes, nothing re-runs: the new head's run judges it.
 func TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun(t *testing.T) {
+	parallel(t)
 	for _, c := range []approvalRerun{
 		{"pending", "h1", "h1", "pending", "11", "run watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
 		{"after an edit", "h1", "h1", "pending", "12 11", "run watch 12 --repo o/r\nrun watch 11 --repo o/r\nrun rerun --job 101 --repo o/r", 0},
@@ -311,6 +298,7 @@ func (c approvalRerun) github(t *testing.T) github {
 // one: the table of every check, then each failing gate's section. The
 // step runs the rumblestrip built here.
 func TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext(t *testing.T) {
+	parallel(t)
 	green := "success\tRumblestrip version\thttps://x/0\nsuccess\tTests\thttps://x/1\nsuccess\tSpec\thttps://x/2\n"
 	for _, c := range []struct {
 		name, jobs, needs, approval, base string
@@ -379,7 +367,7 @@ func checkStep(t *testing.T, jobLines string, env ...string) (string, int, githu
 	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	tmp := t.TempDir()
 	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t)}, env...)
-	out, code, _ := runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+	out, code, _ := runStep(t, script.with(builtRumblestrip, gh), env...)
 	return out, code, gh
 }
 
@@ -417,6 +405,7 @@ func gestures(log string) []string {
 // merge, as Rumblestrip's App may not change the CI: Check tells them so,
 // before and after their approval, and Merge doesn't try.
 func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
+	parallel(t)
 	for approval, want := range map[string]string{
 		"waiting":  "✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.",
 		"approved": "✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not.",
@@ -436,6 +425,7 @@ func TestAChangeToTheCIIsTheOwnersToMerge(t *testing.T) {
 // "Rumblestrip merges it now" (#129). A job before Check that failed gives
 // no outputs: Check says so, and reads them as none.
 func TestCheckSaysWhenTheRepositoryGivesNoAppToMergeAs(t *testing.T) {
+	parallel(t)
 	for hasApp, want := range map[string]string{
 		"false": "✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.",
 		"true":  "✅ Every check passes. Rumblestrip merges it now.",

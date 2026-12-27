@@ -30,6 +30,7 @@ func caseTools(t *testing.T) map[string]caseTool {
 // WHY: a case whose tool has no runner would have its findings silently
 // unchecked; every tool a want.txt names must have one on this system.
 func TestEveryCaseToolHasARunner(t *testing.T) {
+	parallel(t)
 	tools := caseTools(t)
 	for _, c := range loadCases(t) {
 		for _, w := range c.wants {
@@ -47,6 +48,7 @@ func TestEveryCaseToolHasARunner(t *testing.T) {
 // WHY: a case proves a rule only if an app runs the tool that reports it.
 // A tool the proof runs and no gate does proves nothing about an app.
 func TestEveryCaseToolRunsInAnAppsCI(t *testing.T) {
+	parallel(t)
 	data, err := os.ReadFile(checkWorkflow)
 	if err != nil {
 		t.Fatal(err)

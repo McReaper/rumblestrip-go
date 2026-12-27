@@ -64,6 +64,7 @@ func commitFile(t *testing.T, dir string, files map[string]string) {
 // again without asking (it holds nothing but the spec), and touching one
 // reopens it.
 func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *testing.T) {
+	parallel(t)
 	for name, c := range map[string]struct {
 		after   map[string]string
 		touched string
@@ -90,6 +91,7 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 // a rebase onto moved code and through other code of its own. Running
 // other programs from another of its files is asked again.
 func TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "guard-capability"))
 	trees := t.TempDir()
 	approveHead(t, dir, trees)
@@ -122,8 +124,7 @@ func Run(ctx context.Context, name string) error {
 
 // WHY: the step's rumblestrip is the one built here, and its git fetches
 // nothing.
-const approvalStepFake = `rumblestrip() { "$RUMBLESTRIP" "$@"; }
-git() { echo "git $*" >> "$LOG"; return 1; }
+const approvalStepFake = builtRumblestrip + `git() { echo "git $*" >> "$LOG"; return 1; }
 `
 
 const (
@@ -141,6 +142,7 @@ const (
 // trees are GitHub's, recorded on the sandbox's pull request #49, then cut
 // down.
 func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
+	parallel(t)
 	trees := map[string]string{
 		sandboxHead:  "02f7f8a0c04d78c8841f032168499502b9ee443c features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
 		sandboxOlder: "4dca50c1b06aa5d34770c865c9cf59296f814f37 features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
@@ -169,6 +171,7 @@ func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) 
 // WHY: a commit whose tree GitHub no longer gives is still fetched, and the
 // run's log says what it approves no longer.
 func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
+	parallel(t)
 	_, _, log := approvalStep(t, "owner-approves-a-lost-commit")
 	for _, sha := range []string{sandboxLost, sandboxHead} {
 		if !strings.Contains(log, "fetch -q --no-tags origin "+sha+"\n") {
@@ -184,6 +187,7 @@ func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
 // otherwise stops the step: the job never posts the owner's approval as
 // withdrawn because a call failed.
 func TestAFailedTreeStopsTheApprovalStep(t *testing.T) {
+	parallel(t)
 	gh := fakeGitHub(t,
 		route{"GET repos/o/r/pulls/7/reviews?*", []string{readFile(t, filepath.Join("testdata", "approval", "reviews-owner-approves-head.json"))}},
 		route{"GET repos/o/r/git/trees/*", []string{httpError(403, "Resource not accessible by integration")}},

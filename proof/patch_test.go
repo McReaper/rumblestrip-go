@@ -220,6 +220,7 @@ func templateText(t *testing.T, rel string) string {
 }
 
 func TestAPatchChangesTheLinesItFindsOnce(t *testing.T) {
+	parallel(t)
 	target := "a\nb\n{\"reread\":\"2026-11-15\"}\nb\n"
 	for _, c := range []struct{ patch, want string }{
 		{"@@\n a\n-b\n+B\n", "a\nB\n{\"reread\":\"2026-11-15\"}\nb\n"},
@@ -241,6 +242,7 @@ func TestAPatchChangesTheLinesItFindsOnce(t *testing.T) {
 // patches it instead. A case's go.sum is no copy: it holds only the lines
 // of what the case pins, added to the template's.
 func TestNoCaseCopiesATemplateFile(t *testing.T) {
+	parallel(t)
 	for _, c := range loadCases(t) {
 		for _, rel := range caseFiles(t, c) {
 			if _, err := os.Stat(filepath.Join(cleanDir, filepath.FromSlash(rel))); err == nil && rel != "go.sum" {

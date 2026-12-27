@@ -102,6 +102,7 @@ func create(tag string) string {
 // published fails, saying so, and a registry's error fails at once, with
 // its words, rather than pass for an image never published.
 func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
+	parallel(t)
 	for _, c := range []publishCase{
 		{"the newest release", nil, 0, []string{create("v0.10.0"), create("latest")}, ""},
 		{"a patch to an older release", []string{"GITHUB_REF_NAME=v0.9.0"}, 0, []string{create("v0.9.0")}, ""},
@@ -122,6 +123,7 @@ func TestAReleaseTagNamesTheImageMainPublished(t *testing.T) {
 // main names the image while its commit is main's head, so a run again of
 // an older commit leaves it.
 func TestMainPublishesACommitsImageOnce(t *testing.T) {
+	parallel(t)
 	sha := ghcrImage + ":sha-abc"
 	push := []string{"docker load --quiet < gunzip -c $RUNNER_TEMP/rumblestrip.tar.gz", "docker tag rumblestrip:ci " + sha, "docker push --quiet " + sha}
 	for _, c := range []publishCase{
@@ -139,6 +141,7 @@ func TestMainPublishesACommitsImageOnce(t *testing.T) {
 // whose image could differ from main's. Only the jobs that publish write
 // packages, and only main or the owner's tag runs them.
 func TestOnlyMainBuildsAndOnlyThePublishingJobsWritePackages(t *testing.T) {
+	parallel(t)
 	js := jobs(t, ciWorkflow)
 	for id, want := range map[string]string{
 		"rumblestrip": "    if: github.ref_type != 'tag'\n",
