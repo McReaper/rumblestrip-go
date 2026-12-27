@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"github.com/google/go-cmp/cmp"
 )
@@ -156,8 +155,7 @@ func TestSweepFindsWhatOnlyTheWholeModuleShows(t *testing.T) {
 	}
 	got := make([]string, 0, len(fs))
 	for _, f := range fs {
-		rel, _ := files.Rel(dir, f.File)
-		got = append(got, f.Rule+" "+rel+":"+strconv.Itoa(f.Line)+" "+f.Message)
+		got = append(got, f.Rule+" "+f.File+":"+strconv.Itoa(f.Line)+" "+f.Message())
 	}
 	want := []string{
 		"only-tests internal/notes/internal/add/add.go:41 M5: add.Lines is reached by tests only, or by nothing: delete it, and its tests with it (the owner approves the test change)",
