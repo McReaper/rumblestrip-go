@@ -33,7 +33,7 @@ func TestAModuleAndThePlatformAreOneModuleChange(t *testing.T) {
 	}}
 	for _, f := range guard.Check(d) {
 		if f.Rule == "size-modules" {
-			t.Errorf("a module and the platform: %s", f.Message)
+			t.Errorf("a module and the platform: %s", f.Message())
 		}
 	}
 	d.Files = append(d.Files, guard.File{Path: "internal/tags/tags.go", Status: 'A', Added: []guard.Line{{N: 1, Text: "package tags"}}})
@@ -91,7 +91,7 @@ func TestTheSizeBlocksOnlyAPullRequestJudgedAgainstItsOwnBase(t *testing.T) {
 		t.Errorf("Check (-want +got):\n%s", diff)
 	}
 	for _, f := range all {
-		if f.NeedsApproval() {
+		if guard.NeedsApproval(f) {
 			t.Errorf("%s waits for the owner", f.Rule)
 		}
 	}
@@ -116,7 +116,7 @@ func TestRenamingTheModuleIsTheOwnersCall(t *testing.T) {
 	} {
 		var got []string
 		for _, f := range guard.Check(guard.Diff{Module: c.before, HeadModule: c.after}) {
-			got = append(got, f.Rule+" "+f.File+" "+f.Subject())
+			got = append(got, f.Rule+" "+f.File+" "+f.Subject)
 		}
 		var want []string
 		if c.subject != "" {

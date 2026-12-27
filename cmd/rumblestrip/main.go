@@ -111,9 +111,9 @@ func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int)
 	var broken, approval, info []guard.Finding
 	for _, f := range findings {
 		switch {
-		case f.NeedsApproval():
+		case guard.NeedsApproval(f):
 			approval = append(approval, f)
-		case f.Informs():
+		case guard.Informs(f):
 			info = append(info, f)
 		default:
 			broken = append(broken, f)
@@ -137,7 +137,7 @@ func section(b *strings.Builder, title string, fs []guard.Finding) {
 	}
 	fmt.Fprintf(b, "%s:\n", title)
 	for _, f := range fs {
-		fmt.Fprintf(b, "  %s:%d: %s: %s\n", f.File, f.Line, f.Rule, f.Message)
+		fmt.Fprintf(b, "  %s\n", f)
 	}
 }
 
@@ -151,7 +151,7 @@ func writeJSON(out io.Writer, findings []guard.Finding) error {
 	}
 	rows := make([]row, 0, len(findings))
 	for _, f := range findings {
-		rows = append(rows, row{Rule: f.Rule, File: f.File, Line: f.Line, Message: f.Message, NeedsApproval: f.NeedsApproval()})
+		rows = append(rows, row{Rule: f.Rule, File: f.File, Line: f.Line, Message: f.Message(), NeedsApproval: guard.NeedsApproval(f)})
 	}
 	if err := json.NewEncoder(out).Encode(rows); err != nil {
 		return fmt.Errorf("print findings: %w", err)

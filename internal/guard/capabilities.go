@@ -67,8 +67,8 @@ func newerGo(goLine string) *capslock.Unreadable {
 // capslock can't tell waits for them, rather than merging unseen.
 func unreadable(u *capslock.Unreadable) Finding {
 	return Finding{
-		"protected-capability", "", 0,
-		"T2: the program's powers over the world can't be read (" + u.Reason + "): so the owner approves the change before merge",
+		Rule: "protected-capability", Criterion: "T2", Subject: "the program's powers over the world can't be read (" + u.Reason + ")",
+		Fix: "so the owner approves the change before merge",
 	}
 }
 
@@ -112,14 +112,15 @@ func gainedBy(dir string, caps []capslock.Capability, byDeps bool) Finding {
 	for _, c := range caps {
 		words = append(words, power(c.Name))
 	}
-	if byDeps {
-		return Finding{"protected-capability", at.File, at.Line, fmt.Sprintf(
-			"T2: %s can now %s, through %s, which it already called: the dependencies moved, not the code, so the owner approves the library's new power over the world before merge",
-			dir, listed(words), at.Via)}
+	f := Finding{
+		Rule: "protected-capability", Criterion: "T2", File: at.File, Line: at.Line, Subject: dir + " can now " + listed(words),
+		Fix: "a new power over the world outside the program, so the owner approves it before merge",
 	}
-	return Finding{"protected-capability", at.File, at.Line, fmt.Sprintf(
-		"T2: %s can now %s: a new power over the world outside the program, so the owner approves it before merge",
-		dir, listed(words))}
+	if byDeps {
+		f.Subject += ", through " + at.Via + ", which it already called"
+		f.Fix = "the dependencies moved, not the code, so the owner approves the library's new power over the world before merge"
+	}
+	return f
 }
 
 // WHY: these powers stay inside the program: they reach no file, network

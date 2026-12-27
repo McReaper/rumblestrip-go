@@ -32,7 +32,7 @@ type Options struct {
 	// when it is set.
 	Title string
 	// PullRequest says Base is the pull request's own, as in CI: the rules
-	// that judge a pull request run (see guard.Finding.PullRequestOnly).
+	// that judge a pull request run (see guard.PullRequestOnly).
 	PullRequest bool
 	// Only names the gates to run by their ID; empty runs every one.
 	Only []string

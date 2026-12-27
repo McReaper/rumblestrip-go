@@ -94,13 +94,13 @@ func protected(f File) []Finding {
 func harnessChange(f File) Finding {
 	if v := pinnedRelease(f); v != "" {
 		return Finding{
-			"protected-harness", f.Path, 0,
-			"T2: Rumblestrip moves to " + v + ": a new version changes the rules that judge the app, so the owner approves it and merges it, as Rumblestrip may not change the CI",
+			Rule: "protected-harness", Criterion: "T2", File: f.Path, Subject: "Rumblestrip moves to " + v,
+			Fix: "a new version changes the rules that judge the app, so the owner approves it and merges it, as Rumblestrip may not change the CI",
 		}
 	}
 	return Finding{
-		"protected-harness", f.Path, 0,
-		"T2: " + harnessKind(f.Path) + " " + statusWord(f.Status) + ": the harness tells the agent how to work and the CI how to judge, so the owner approves a change to it before merge",
+		Rule: "protected-harness", Criterion: "T2", File: f.Path, Subject: harnessKind(f.Path) + " " + statusWord(f.Status),
+		Fix: "the harness tells the agent how to work and the CI how to judge, so the owner approves a change to it before merge",
 	}
 }
 
@@ -133,8 +133,8 @@ func rereadSkips(f File) []Finding {
 	for _, l := range f.Added {
 		if r, err := staledocs.ParseLine(l.Text); err == nil && r.Skip {
 			out = append(out, Finding{
-				"protected-reread-skip", f.Path, l.N,
-				"T2: " + r.Doc + " left out of the docs to reread: a doc no one rereads goes stale, so the owner approves leaving one out",
+				Rule: "protected-reread-skip", Criterion: "T2", File: f.Path, Line: l.N, Subject: r.Doc + " left out of the docs to reread",
+				Fix: "a doc no one rereads goes stale, so the owner approves leaving one out",
 			})
 		}
 	}
@@ -196,28 +196,31 @@ func renamed(d Diff) []Finding {
 		what += ", Rumblestrip's own path, and approving it lifts the size limit, since Rumblestrip judges its own size"
 	}
 	return []Finding{{
-		"protected-gomod", "go.mod", 0,
-		"T2: " + what + ": the module's path tells the guard which rules apply, so the owner approves a rename before merge",
+		Rule: "protected-gomod", Criterion: "T2", File: "go.mod", Subject: what,
+		Fix: "the module's path tells the guard which rules apply, so the owner approves a rename before merge",
 	}}
 }
 
-const goLineWhy = ": the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"
+const goLineWhy = "the go and toolchain lines choose the compiler and the language, so the owner approves a move before merge, and a dependency bump must not move them by itself"
 
 // WHY: without its toolchain line, an app builds with whatever Go runs,
 // and without its go line, with Go 1.16's language. A line the change
 // removes, and doesn't add back, moves the compiler as an added one does.
 func goLineChanges(f File) []Finding {
 	var out []Finding
+	moves := func(line int, subject string) {
+		out = append(out, Finding{Rule: "protected-gomod", Criterion: "M8", File: f.Path, Line: line, Subject: subject, Fix: goLineWhy})
+	}
 	added := map[string]bool{}
 	for _, l := range f.Added {
 		if g := goLine.FindStringSubmatch(strings.TrimSpace(l.Text)); g != nil {
 			added[g[1]] = true
-			out = append(out, Finding{"protected-gomod", f.Path, l.N, "M8: the " + g[1] + " line moves to " + g[2] + goLineWhy})
+			moves(l.N, "the "+g[1]+" line moves to "+g[2])
 		}
 	}
 	for _, l := range f.Gone {
 		if g := goLine.FindStringSubmatch(strings.TrimSpace(l)); g != nil && !added[g[1]] {
-			out = append(out, Finding{"protected-gomod", f.Path, 0, "M8: the " + g[1] + " line, " + g[2] + ", is removed" + goLineWhy})
+			moves(0, "the "+g[1]+" line, "+g[2]+", is removed")
 		}
 	}
 	return out
@@ -236,8 +239,8 @@ func newDependencies(f File) []Finding {
 		m := requirement.FindStringSubmatch(t)
 		if m != nil && !had[majorSuffix.ReplaceAllString(m[1], "")] && !strings.Contains(t, "// indirect") {
 			out = append(out, Finding{
-				"protected-dependency", f.Path, l.N,
-				"M8: a new dependency, " + m[1] + ": what the app depends on is the owner's call, bumping one it has is not",
+				Rule: "protected-dependency", Criterion: "M8", File: f.Path, Line: l.N, Subject: "a new dependency, " + m[1],
+				Fix: "what the app depends on is the owner's call, bumping one it has is not",
 			})
 		}
 	}
