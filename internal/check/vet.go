@@ -61,8 +61,15 @@ func judged(dir string, pkgs []*packages.Package) []*packages.Package {
 
 var criterionFirst = regexp.MustCompile(`(?s)^([A-Z]\d*): (.*)$`)
 
-// WHY: an analyzer writes its message as one sentence, the criterion
-// first.
+// WHY: an analyzer writes its message, and a secret rule its description,
+// as one sentence, the criterion first.
+func criterionOf(f finding.Finding) finding.Finding {
+	if m := criterionFirst.FindStringSubmatch(f.Subject); m != nil {
+		f.Criterion, f.Subject = m[1], m[2]
+	}
+	return f
+}
+
 func diagnostics(dir string, act *checker.Action) []finding.Finding {
 	if !act.IsRoot {
 		return nil
@@ -73,11 +80,7 @@ func diagnostics(dir string, act *checker.Action) []finding.Finding {
 	var fs []finding.Finding
 	for _, d := range act.Diagnostics {
 		p := act.Package.Fset.Position(d.Pos)
-		f := finding.Finding{Rule: act.Analyzer.Name, File: rel(dir, p.Filename), Line: p.Line, Subject: d.Message}
-		if m := criterionFirst.FindStringSubmatch(d.Message); m != nil {
-			f.Criterion, f.Subject = m[1], m[2]
-		}
-		fs = append(fs, f)
+		fs = append(fs, criterionOf(finding.Finding{Rule: act.Analyzer.Name, File: rel(dir, p.Filename), Line: p.Line, Subject: d.Message}))
 	}
 	return fs
 }

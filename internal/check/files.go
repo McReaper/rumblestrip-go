@@ -155,11 +155,7 @@ func gitleaksGate(ctx context.Context, o Options) Result {
 			return failed(err)
 		}
 		for _, l := range leaks {
-			f := finding.Finding{Rule: l.Rule, File: l.File, Line: l.Line, Subject: l.Description}
-			if m := criterionFirst.FindStringSubmatch(l.Description); m != nil {
-				f.Criterion, f.Subject = m[1], m[2]
-			}
-			fs = append(fs, f)
+			fs = append(fs, criterionOf(finding.Finding{Rule: l.Rule, File: l.File, Line: l.Line, Subject: l.Description}))
 		}
 	}
 	return Result{Findings: unique(fs)}
