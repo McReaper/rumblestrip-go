@@ -67,7 +67,7 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 		"the `add_note` tool's result changes",
 		"the `add_note` tool's effect moves from adding only to overwriting or deleting",
 		"a new tool, `list_notes`",
-		"the `add_note` tool's argument `title` now reads \"the title, in another word\"",
+		"the `add_note` tool's argument `title` now reads `the title, in another word`",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
@@ -78,7 +78,7 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	reworded.InputSchema["required"] = []any{"title"}
 	fs := guard.ToolChanges(server(addNote()), server(reworded))
 	if len(fs) != 1 || fs[0].NeedsApproval() || !fs[0].Informs() || len(guard.Blocking(fs, true)) != 0 ||
-		fs[0].Subject() != "the add_note tool's description now reads \"Adds a note.\"" {
+		fs[0].Subject() != "the `add_note` tool's description now reads `Adds a note.`" {
 		t.Errorf("a new description and example: %v; want the description, for information", fs)
 	}
 }

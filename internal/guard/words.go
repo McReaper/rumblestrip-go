@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"encoding/json"
 	"slices"
-	"strconv"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 )
@@ -31,14 +30,14 @@ func wordChanges(program string, old, now map[string]mcp.Tool) []Finding {
 func toolWords(name string, b, a mcp.Tool) []string {
 	var out []string
 	if b.Description != a.Description {
-		out = append(out, "the "+name+" tool's description "+reads(a.Description))
+		out = append(out, "the "+codeSpan(name)+" tool's description "+reads(a.Description))
 	}
 	bp, ap := properties(b.InputSchema), properties(a.InputSchema)
 	for _, arg := range keys(bp, ap) {
 		before, had := described(bp[arg])
 		after, has := described(ap[arg])
 		if had && has && before != after {
-			out = append(out, "the "+name+" tool's argument "+arg+" "+reads(after))
+			out = append(out, "the "+codeSpan(name)+" tool's argument "+codeSpan(arg)+" "+reads(after))
 		}
 	}
 	return out
@@ -48,7 +47,7 @@ func reads(text string) string {
 	if text == "" {
 		return "loses its description"
 	}
-	return "now reads " + strconv.Quote(text)
+	return "now reads " + codeSpan(text)
 }
 
 // WHY: an argument the change adds or removes is the owner's already.
