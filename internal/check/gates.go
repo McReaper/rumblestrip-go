@@ -54,7 +54,11 @@ func sweepGate(_ context.Context, o Options) Result {
 // guard.Blocking). A pull request's own OffFile is read only once merged,
 // so it is checked here: a gate it can't turn off fails it now.
 func guardGate(ctx context.Context, o Options) Result {
-	_, all, err := guard.Run(ctx, guard.Change{Dir: o.Dir, Base: o.Base})
+	d, err := o.diff()
+	if err != nil {
+		return failed(err)
+	}
+	all, err := guard.Judge(ctx, guard.Change{Dir: o.Dir, Base: o.Base}, d)
 	if err != nil {
 		return failed(err)
 	}
@@ -92,7 +96,7 @@ func nonEmpty(text []byte) []string {
 }
 
 func specGate(ctx context.Context, o Options) Result {
-	d, err := guard.Read(ctx, o.Dir, o.Base)
+	d, err := o.diff()
 	if err != nil {
 		return failed(err)
 	}

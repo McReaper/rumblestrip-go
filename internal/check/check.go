@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
@@ -39,6 +40,9 @@ type Options struct {
 	// the live one when empty. No flag sets it, so an app's gate always
 	// reads the live one: only the proofs give it their snapshot.
 	VulnDB string
+	// WHY: the guard and the spec judge the same change, which a run
+	// reads once (see runGates).
+	diff func() (guard.Diff, error)
 }
 
 // Result is one gate's outcome: Gate is its name in the log, Title and
@@ -139,8 +143,10 @@ func Compiles(ctx context.Context, dir, pattern string) bool {
 
 // WHY: the gates read the module and write nothing it holds, so they run at
 // once, one per CPU: a check takes about its slowest gate, not their sum. A
-// gate its owner turned off doesn't run, and says so.
+// gate its owner turned off doesn't run, and says so. The first gate to
+// need the change reads it.
 func runGates(ctx context.Context, o Options, gs []gate) []Result {
+	o.diff = sync.OnceValues(func() (guard.Diff, error) { return guard.Read(ctx, o.Dir, o.Base) })
 	off, remarks, err := turnedOff(ctx, o)
 	return parallel.Map(gs, runtime.NumCPU(), func(g gate) Result {
 		var r Result

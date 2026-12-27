@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path"
 	"path/filepath"
 	"slices"
@@ -19,13 +18,13 @@ import (
 
 // WHY: an agent calls an MCP tool by its name and arguments, and trusts its
 // result and effect: changing one breaks agents, like an API break (E5).
-func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
-	if !touchesTools(d) {
+func toolChanges(ctx context.Context, r *reading) ([]Finding, error) {
+	if !touchesTools(r.d) {
 		return nil, nil
 	}
-	read := func() (Lists, error) { return listTools(ctx, c.Dir, d) }
-	if c.ToolsFile != "" {
-		read = func() (Lists, error) { return readLists(c.ToolsFile) }
+	read := func() (Lists, error) { return listTools(ctx, r) }
+	if r.ToolsFile != "" {
+		read = func() (Lists, error) { return readLists(r.ToolsFile) }
 	}
 	lists, err := read()
 	if err != nil {
@@ -38,12 +37,14 @@ func toolChanges(ctx context.Context, c Change, d Diff) ([]Finding, error) {
 }
 
 // ListTools lists the MCP tools at base and at dir: it runs their code.
-func ListTools(ctx context.Context, dir, base string) (Lists, error) {
+func ListTools(ctx context.Context, dir, base string) (l Lists, err error) {
 	d, err := Read(ctx, dir, base)
 	if err != nil || !touchesTools(d) {
 		return Lists{}, err
 	}
-	return listTools(ctx, dir, d)
+	r := &reading{Change: Change{Dir: dir, Base: base}, d: d}
+	defer func() { err = errors.Join(err, r.remove()) }()
+	return listTools(ctx, r)
 }
 
 // WHY: a job with no token hands the sheet's the lists; none is unread.
@@ -60,29 +61,30 @@ func readLists(file string) (Lists, error) {
 }
 
 // WHY: a directory with no go.mod builds no program.
-func listTools(ctx context.Context, dir string, d Diff) (l Lists, err error) {
-	mod, err := readGoMod(dir)
+func listTools(ctx context.Context, r *reading) (Lists, error) {
+	mod, err := readGoMod(r.Dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return Lists{}, nil
 	}
 	if err != nil {
 		return Lists{}, err
 	}
-	if u := newerGo(mod.goVersion); u != nil {
-		return Lists{Unread: u.Reason}, nil
+	u := newerGo(mod.goVersion)
+	if u == nil {
+		return serverLists(ctx, r)
 	}
-	old, err := os.MkdirTemp("", "rumblestrip-tools-*")
+	return Lists{Unread: u.Reason}, nil
+}
+
+func serverLists(ctx context.Context, r *reading) (l Lists, err error) {
+	old, err := r.baseTree(ctx)
 	if err != nil {
-		return Lists{}, fmt.Errorf("make the base's directory: %w", err)
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(old)) }()
-	if err := (trees{head: dir, base: old}).extractBase(ctx, d.Base); err != nil {
 		return Lists{}, err
 	}
 	if l.Base, err = Servers(ctx, old); err != nil {
 		return Lists{}, err
 	}
-	l.Head, err = Servers(ctx, dir)
+	l.Head, err = Servers(ctx, r.Dir)
 	return l, err
 }
 

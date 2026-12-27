@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"go/version"
-	"os"
 	"path"
 	"runtime"
 	"slices"
@@ -20,11 +19,11 @@ import (
 // (ADR 10). What a package can do comes from capslock, which follows every
 // call, so no folder or list of libraries decides it. A change that only
 // uses the powers the program had merges on its checks.
-func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, err error) {
-	if !touchesCode(d) {
+func capabilityChanges(ctx context.Context, r *reading) (out []Finding, err error) {
+	if !touchesCode(r.d) {
 		return nil, nil
 	}
-	mod, err := readGoMod(dir)
+	mod, err := readGoMod(r.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -32,19 +31,15 @@ func capabilityChanges(ctx context.Context, dir string, d Diff) (out []Finding, 
 		return []Finding{unreadable(u)}, nil
 	}
 	module := mod.path
-	old, err := os.MkdirTemp("", "rumblestrip-capabilities-*")
+	old, err := r.baseTree(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("make the base's directory: %w", err)
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(old)) }()
-	if err := (trees{head: dir, base: old, module: module}).extractBase(ctx, d.Base); err != nil {
 		return nil, err
 	}
 	before, err := capslock.Own(ctx, capslock.Program{Dir: old, Module: module, Systems: Systems()})
 	if err == nil {
 		var after []capslock.Capability
-		after, err = capslock.Own(ctx, capslock.Program{Dir: dir, Module: module, Systems: Systems()})
-		out = Gained(before, after, !codeChanged(d))
+		after, err = capslock.Own(ctx, capslock.Program{Dir: r.Dir, Module: module, Systems: Systems()})
+		out = Gained(before, after, !codeChanged(r.d))
 	}
 	if u, ok := errors.AsType[*capslock.Unreadable](err); ok {
 		return []Finding{unreadable(u)}, nil

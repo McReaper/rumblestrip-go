@@ -2,6 +2,7 @@ package guard
 
 import (
 	"context"
+	"errors"
 	"path"
 	"regexp"
 	"slices"
@@ -43,40 +44,53 @@ type Change struct {
 	Dir, Base, ToolsFile string
 }
 
-// Run reads c and returns it with every rule it breaks: Check's, and what
-// it does to the gates the owner turned off, the spec, its steps, the
-// libraries' API, the program's powers over the world and its MCP tools,
-// which need the repository to read.
+// Run reads c and returns it with every rule it breaks (see Judge).
 func Run(ctx context.Context, c Change) (Diff, []Finding, error) {
-	dir, base := c.Dir, c.Base
-	d, err := Read(ctx, dir, base)
+	d, err := Read(ctx, c.Dir, c.Base)
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	out, err := checkTree(ctx, dir, d)
+	fs, err := Judge(ctx, c, d)
 	if err != nil {
 		return Diff{}, nil, err
 	}
-	specs, err := specChanges(ctx, dir, base)
+	return d, fs, nil
+}
+
+// Judge returns every rule d, the change Read read from c, breaks: Check's,
+// and what it does to the gates the owner turned off, the spec, its steps,
+// the libraries' API, the program's powers over the world and its MCP
+// tools, which need the repository to read.
+//
+// WHY: the libraries' API, the powers and the tools are each compared with
+// the base's: its tree is extracted once, by the first that needs it, and
+// removed once all are read.
+func Judge(ctx context.Context, c Change, d Diff) (out []Finding, err error) {
+	out, err = checkTree(ctx, c.Dir, d)
 	if err != nil {
-		return Diff{}, nil, err
+		return nil, err
 	}
-	specs = append(specs, stepChanges(dir, d.Files)...)
-	api, err := apiChanges(ctx, dir, d)
+	specs, err := specChanges(ctx, c.Dir, c.Base)
 	if err != nil {
-		return Diff{}, nil, err
+		return nil, err
 	}
-	caps, err := capabilityChanges(ctx, dir, d)
+	specs = append(specs, stepChanges(c.Dir, d.Files)...)
+	r := &reading{Change: c, d: d}
+	defer func() { err = errors.Join(err, r.remove()) }()
+	api, err := apiChanges(ctx, r)
 	if err != nil {
-		return Diff{}, nil, err
+		return nil, err
 	}
-	tools, err := toolChanges(ctx, c, d)
+	caps, err := capabilityChanges(ctx, r)
 	if err != nil {
-		return Diff{}, nil, err
+		return nil, err
 	}
-	api = append(append(api, caps...), tools...)
+	tools, err := toolChanges(ctx, r)
+	if err != nil {
+		return nil, err
+	}
 	out = append(append(out, specs...), specAlone(d, specs)...)
-	return d, append(out, api...), nil
+	return append(append(append(out, api...), caps...), tools...), nil
 }
 
 // Subject is what a finding is about, in the owner's words: its message
