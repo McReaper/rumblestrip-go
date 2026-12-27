@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
@@ -38,9 +37,7 @@ func enabledLinters(t *testing.T) []string {
 		t.Fatalf("golangci-lint: %v\n%s", err, stderrOf(err))
 	}
 	var r golangciReport
-	if err := json.Unmarshal(out, &r); err != nil {
-		t.Fatalf("golangci-lint: %v\n%s", err, out)
-	}
+	decodeJSON(t, string(out), &r)
 	var names []string
 	for _, l := range r.Report.Linters {
 		if l.Enabled {

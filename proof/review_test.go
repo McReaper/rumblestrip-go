@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"encoding/json"
 	"os"
 	"regexp"
 	"strings"
@@ -26,9 +25,7 @@ func reviewFindings(t *testing.T, dir string) []finding {
 		t.Fatalf("rumblestrip review: exit %d\n%s", code, out)
 	}
 	var rows []reviewRow
-	if err := json.Unmarshal([]byte(out), &rows); err != nil {
-		t.Fatalf("rumblestrip review: %v\n%s", err, out)
-	}
+	decodeJSON(t, out, &rows)
 	findings := make([]finding, 0, len(rows))
 	for _, r := range rows {
 		findings = append(findings, finding{tool: reviewTool + r.Section, file: r.File, line: r.Line, text: r.Text})

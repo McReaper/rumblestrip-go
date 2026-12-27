@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
-	"strconv"
 	"strings"
 	"testing"
 )
@@ -20,11 +19,7 @@ func mutateFindings(t *testing.T, out string) []finding {
 		if m == nil {
 			continue
 		}
-		n, err := strconv.Atoi(m[2])
-		if err != nil {
-			t.Fatal(err)
-		}
-		findings = append(findings, finding{tool: "mutesting/lived", file: m[1], line: n, text: m[3]})
+		findings = append(findings, finding{tool: "mutesting/lived", file: m[1], line: atoi(t, m[2]), text: m[3]})
 	}
 	return findings
 }

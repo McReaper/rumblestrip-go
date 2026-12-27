@@ -1,7 +1,6 @@
 package proof_test
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -67,7 +66,7 @@ func mergeStep(t *testing.T, gh github, env ...string) (string, int, string) {
 	t.Helper()
 	script := stepRun(t, checkWorkflow, "Merge")
 	env = append([]string{"PR=7", "HEAD=h1", "OWNER=octo", "DEFAULT=main", "RUMBLESTRIP=" + built(t)}, env...)
-	return runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+	return runStep(t, script.with(builtRumblestrip, gh), env...)
 }
 
 // WHY: the status line the step last wrote in Rumblestrip's comment.
@@ -113,24 +112,6 @@ func mergeGitHub(t *testing.T, state, result string) github {
 		route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
 		route{"GET repos/o/r/rules/branches/main", []string{`[{"type": "pull_request", "ruleset_id": 1}]`}},
 	)
-}
-
-func jsonOf(t *testing.T, v any) string {
-	t.Helper()
-	data, err := json.Marshal(v)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-func readFile(t *testing.T, path string) string {
-	t.Helper()
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 // WHY: the merge commit names the Rumblestrip that merged it. When the
@@ -379,7 +360,7 @@ func checkStep(t *testing.T, jobLines string, env ...string) (string, int, githu
 	script := stepRun(t, checkWorkflow, "Did every gate pass?")
 	tmp := t.TempDir()
 	env = append([]string{"PR=7", "RUN=5", "DEFAULT=main", "HAS_APP=true", "RUNNER_TEMP=" + tmp, "GITHUB_STEP_SUMMARY=" + filepath.Join(tmp, "summary.md"), "RUMBLESTRIP=" + built(t)}, env...)
-	out, code, _ := runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+	out, code, _ := runStep(t, script.with(builtRumblestrip, gh), env...)
 	return out, code, gh
 }
 

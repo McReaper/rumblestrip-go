@@ -4,9 +4,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
+	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
@@ -40,23 +42,22 @@ func TestCheckBuildsForTheSystemsTheGuardAllows(t *testing.T) {
 }
 
 // WHY: crash tests ran a local check.sh that missed a gate CI ran; rumblestrip
-// check is the one command for both, so it must run every gate and fail on
-// any of them.
+// check is the one command for both, so it must run every gate it lists
+// and fail on any of them.
 func TestCheckRunsEveryGateAndFailsOnAny(t *testing.T) {
 	withZizmor(t)
-	gates := []string{
-		"golangci-lint (linux)", "rumblestrip-vet (linux)", "golangci-lint (windows)", "rumblestrip-vet (windows)",
-		"go-arch-lint", "sweep", "deadcode", "nilaway", "dependencies", "go test", "spec", "guard",
-		"actionlint", "zizmor", "shellcheck", "psscriptanalyzer", "gitleaks", "rumblestrip files",
-	}
 	out, code := runRumblestrip(t, changeOf(t, trialCase{name: "no change"}), "check", "--base", "base", "--race=false")
 	if code != 0 || !strings.Contains(out, "rumblestrip check: every gate passes") {
 		t.Fatalf("a normal change: exit %d\n%s", code, out)
 	}
+	gates := rscheck.Gates(rscheck.Options{})
 	for _, g := range gates {
-		if !strings.Contains(out, "ok   "+g+"\n") {
-			t.Errorf("gate %s did not run or did not pass:\n%s", g, out)
+		if !strings.Contains(out, "ok   "+g.Name+"\n") {
+			t.Errorf("gate %s did not run or did not pass:\n%s", g.Name, out)
 		}
+	}
+	if ran := len(regexp.MustCompile(`(?m)^ok   `).FindAllString(out, -1)); ran != len(gates) {
+		t.Errorf("rumblestrip check ran %d gates, and lists %d:\n%s", ran, len(gates), out)
 	}
 	out, code = runRumblestrip(t, changeOf(t, caseNamed(t, "m5-only-tests")), "check", "--base", "base", "--race=false")
 	if code != 1 || !strings.Contains(out, "FAIL sweep\n") || !strings.Contains(out, "Oldest is reached by tests only") {

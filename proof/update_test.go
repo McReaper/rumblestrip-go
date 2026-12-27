@@ -2,7 +2,6 @@ package proof_test
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -178,9 +177,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 		ID    string `json:"id"`
 		Title string `json:"title"`
 	}
-	if err := json.Unmarshal([]byte(payload), &planned); err != nil {
-		t.Fatalf("the gates step's output: %v: %s", err, payload)
-	}
+	decodeJSON(t, payload, &planned)
 	for _, g := range planned {
 		p.gates = append(p.gates, rscheck.Gate{ID: g.ID, Title: g.Title})
 	}

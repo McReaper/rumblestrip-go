@@ -214,7 +214,7 @@ rumblestrip() { echo "GOTOOLCHAIN=${GOTOOLCHAIN:-unset}" >> "$LOG"; }
 // is then the commit it was built from, short, and the log says why.
 func TestTheReleaseIsNamedWhenTheModuleProxyIsDown(t *testing.T) {
 	bin, commit := builtAtACommit(t)
-	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?").with("rumblestrip() { \"$RUMBLESTRIP\" \"$@\"; }\n", fakeGitHub(t))
+	step := stepRun(t, checkWorkflow, "Which release is Rumblestrip?").with(builtRumblestrip, fakeGitHub(t))
 	result := filepath.Join(t.TempDir(), "output")
 	out, code, _ := runStep(t, step, "RUMBLESTRIP="+bin, "GOPROXY=http://127.0.0.1:9", "GITHUB_OUTPUT="+result)
 	if got, want := strings.TrimSpace(readFile(t, result)), "release="+commit; code != 0 || len(commit) != 7 || got != want {

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"golang.org/x/mod/semver"
 )
 
 const (
@@ -132,7 +134,7 @@ func parseWant(t *testing.T, l wantLine) want {
 	if strings.HasPrefix(fields[3], `"`) {
 		w.marker, err = strconv.Unquote(fields[3])
 	} else {
-		w.line, err = strconv.Atoi(fields[3])
+		w.line = atoi(t, fields[3])
 	}
 	if err == nil {
 		w.re, err = regexp.Compile(fields[4])
@@ -330,27 +332,18 @@ func addGoSum(t *testing.T, target string, caseSum []byte) []byte {
 	return []byte(strings.Join(lines, "\n") + "\n")
 }
 
+// WHY: go orders go.sum by module, then by version as semver does,
+// v1.0.9 before v1.0.10, and a version's go.mod line after its own.
 func compareSumLines(a, b string) int {
 	pa, va, _ := strings.Cut(a, " ")
 	pb, vb, _ := strings.Cut(b, " ")
 	if c := strings.Compare(pa, pb); c != 0 {
 		return c
 	}
-	return slices.Compare(versionKey(va), versionKey(vb))
-}
-
-// WHY: v1.0.9 comes before v1.0.10, as go orders versions, not as text does.
-func versionKey(v string) []int {
-	var key []int
-	for _, part := range regexp.MustCompile(`\d+`).FindAllString(strings.Fields(v)[0], 3) {
-		n, err := strconv.Atoi(part)
-		if err != nil {
-			return key
-		}
-		key = append(key, n)
+	va, fa, _ := strings.Cut(strings.Fields(va)[0], "/")
+	vb, fb, _ := strings.Cut(strings.Fields(vb)[0], "/")
+	if c := semver.Compare(va, vb); c != 0 {
+		return c
 	}
-	if strings.Contains(v, "/go.mod") {
-		key = append(key, 1)
-	}
-	return key
+	return strings.Compare(fa, fb)
 }

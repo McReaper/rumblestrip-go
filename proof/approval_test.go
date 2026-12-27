@@ -122,8 +122,7 @@ func Run(ctx context.Context, name string) error {
 
 // WHY: the step's rumblestrip is the one built here, and its git fetches
 // nothing.
-const approvalStepFake = `rumblestrip() { "$RUMBLESTRIP" "$@"; }
-git() { echo "git $*" >> "$LOG"; return 1; }
+const approvalStepFake = builtRumblestrip + `git() { echo "git $*" >> "$LOG"; return 1; }
 `
 
 const (
