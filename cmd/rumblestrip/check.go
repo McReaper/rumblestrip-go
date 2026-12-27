@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/spf13/cobra"
 )
 
@@ -56,7 +57,7 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 	if r.list {
 		return listGates(out, r.o)
 	}
-	r.o.Base = baseOf(cmd.Context(), dir, r.o.Base)
+	r.o.Base = launch.Base(cmd.Context(), dir, r.o.Base)
 	results, err := check.Run(cmd.Context(), r.o)
 	if err != nil {
 		return err
@@ -79,49 +80,12 @@ func listGates(out io.Writer, o check.Options) error {
 }
 
 func reportCheck(out io.Writer, results []check.Result) error {
-	var b strings.Builder
-	var failedGates []string
-	for _, r := range results {
-		writeResult(&b, r)
-		if r.Failed() {
-			failedGates = append(failedGates, r.Gate)
-		}
-	}
-	switch {
-	case len(failedGates) == 0:
-		b.WriteString("rumblestrip check: every gate passes\n")
-	case len(failedGates) == 1:
-		fmt.Fprintf(&b, "rumblestrip check: 1 gate fails: %s\n", failedGates[0])
-	default:
-		fmt.Fprintf(&b, "rumblestrip check: %d gates fail: %s\n", len(failedGates), strings.Join(failedGates, ", "))
-	}
-	if _, err := io.WriteString(out, b.String()); err != nil {
+	log, failing := check.Log(results)
+	if _, err := io.WriteString(out, log); err != nil {
 		return fmt.Errorf("print the check: %w", err)
 	}
-	if len(failedGates) > 0 {
+	if len(failing) > 0 {
 		return errFindings
 	}
 	return nil
-}
-
-func writeResult(b *strings.Builder, r check.Result) {
-	switch {
-	case r.Off != "":
-		fmt.Fprintf(b, "off  %s: turned off by the owner: %s\n", r.Gate, r.Off)
-	case r.Err != nil:
-		fmt.Fprintf(b, "FAIL %s: could not run: %v\n", r.Gate, r.Err)
-	case len(r.Findings) > 0:
-		fmt.Fprintf(b, "FAIL %s\n", r.Gate)
-	default:
-		fmt.Fprintf(b, "ok   %s\n", r.Gate)
-	}
-	for _, f := range r.Findings {
-		fmt.Fprintf(b, "  %s\n", f)
-	}
-	for _, n := range r.Notes {
-		fmt.Fprintf(b, "  for the owner to approve before merge: %s\n", n)
-	}
-	for _, n := range r.Remarks {
-		fmt.Fprintf(b, "  note: %s\n", n)
-	}
 }

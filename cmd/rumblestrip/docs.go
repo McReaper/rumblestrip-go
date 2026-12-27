@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 	"github.com/spf13/cobra"
 )
@@ -42,7 +43,7 @@ type rereadOptions struct {
 }
 
 func runDocs(ctx context.Context, out io.Writer, o docsOptions) error {
-	findings, err := staledocs.Check(ctx, ".", baseOf(ctx, ".", o.base))
+	findings, err := staledocs.Check(ctx, ".", launch.Base(ctx, ".", o.base))
 	if err != nil {
 		return fmt.Errorf("docs: %w", err)
 	}
@@ -96,7 +97,7 @@ func markReread(ctx context.Context, out io.Writer, o rereadOptions) error {
 	if err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}
-	commit, err := staledocs.Against(ctx, ".", named(o.base))
+	commit, err := staledocs.Against(ctx, ".", launch.Branch(o.base))
 	if err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}

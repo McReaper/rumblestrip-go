@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 	"github.com/spf13/cobra"
 )
@@ -31,7 +32,7 @@ func runSpec(ctx context.Context, out io.Writer, o specOptions) error {
 	if err != nil {
 		return fmt.Errorf("spec: %w", err)
 	}
-	d, err := guard.Read(ctx, dir, baseOf(ctx, dir, o.base))
+	d, err := guard.Read(ctx, dir, launch.Base(ctx, dir, o.base))
 	if err != nil {
 		return fmt.Errorf("spec: %w", err)
 	}

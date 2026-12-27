@@ -1,4 +1,7 @@
-package main
+// Package hook says what each of Claude Code's hooks tells the agent: the
+// docs a change will owe when a session starts, what an edit broke, and a
+// command or an edit refused before it runs (rumblestrip hook).
+package hook
 
 import (
 	"context"
@@ -12,20 +15,16 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/pretool"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
-	"github.com/spf13/cobra"
 )
 
-// WHY: the process exits with this code, not 1: Claude Code reads a
-// hook's code 2 as "refuse the tool call, and show my stderr to Claude".
-type exitCode int
-
-func (c exitCode) Error() string { return fmt.Sprintf("exit %d", int(c)) }
-
-type hookInput struct {
+// Input is what Claude Code gives a hook: where the agent works, and the
+// tool it calls, with the file it edits or the command it runs.
+type Input struct {
 	Cwd       string `json:"cwd"`
 	ToolName  string `json:"tool_name"`
 	ToolInput struct {
@@ -36,12 +35,14 @@ type hookInput struct {
 	unresolved error
 }
 
+// ReadInput reads a hook's input from in.
+//
 // WHY: in Rumblestrip's image, the plugin's launcher mounts the repository
 // at RUMBLESTRIP_ROOT, while Claude Code still gives the hook the host's
 // paths, under RUMBLESTRIP_HOST_ROOT. A path the image can't follow is
-// left out, and the edit through it refused (see preToolHook).
-func readHookInput(in io.Reader) (hookInput, error) {
-	var h hookInput
+// left out, and the edit through it refused (see PreTool).
+func ReadInput(in io.Reader) (Input, error) {
+	var h Input
 	if err := json.NewDecoder(in).Decode(&h); err != nil {
 		return h, fmt.Errorf("read the hook's input: %w", err)
 	}
@@ -60,36 +61,18 @@ func readHookInput(in io.Reader) (hookInput, error) {
 	return h, nil
 }
 
-func hookCommand() *cobra.Command {
-	hook := &cobra.Command{Use: "hook", Short: "Claude Code hooks: a gesture refused before it runs, feedback after each edit, the full check before a push"}
-	hook.AddCommand(&cobra.Command{
-		Use:   "session-start",
-		Short: "Tell the agent which docs its change must reread; quiet when none",
-		Args:  cobra.NoArgs,
-		RunE:  sessionStartHook,
-	}, &cobra.Command{
-		Use:   "post-edit",
-		Short: "Lint the package of the Go file just edited; findings go back to the agent",
-		Args:  cobra.NoArgs,
-		RunE:  postEditHook,
-	}, &cobra.Command{
-		Use:   "pre-tool",
-		Short: "Refuse a command or an edit that reaches past Rumblestrip (merging, pushing to main, a force push, skipping hooks, editing CI or settings), and a push the check fails",
-		Args:  cobra.NoArgs,
-		RunE:  preToolHook,
-	})
-	return hook
-}
-
+// SessionStart is what the hook tells the agent when a session starts:
+// the docs a change to the code here rereads, the oldest first; nothing
+// when it owes none. A hook given no directory reads the one it runs in.
+//
 // WHY: what a SessionStart hook prints goes into the agent's context.
-func sessionStartHook(cmd *cobra.Command, _ []string) error {
-	h, err := readHookInput(cmd.InOrStdin())
-	if err != nil || h.Cwd == "" {
+func SessionStart(ctx context.Context, h Input) string {
+	if h.Cwd == "" {
 		h.Cwd = "."
 	}
-	docs := docsOwed(cmd.Context(), h.Cwd)
+	docs := docsOwed(ctx, h.Cwd)
 	if len(docs) == 0 {
-		return nil
+		return ""
 	}
 	var b strings.Builder
 	b.WriteString("Rumblestrip: a change to the code here rereads these docs, the oldest first:\n")
@@ -97,10 +80,7 @@ func sessionStartHook(cmd *cobra.Command, _ []string) error {
 		b.WriteString("- " + d.Path + " " + d.Since() + "\n")
 	}
 	b.WriteString("Once your change touches the code, reread each against it, fix what no longer holds, then run rumblestrip docs reread <doc>. The Docs check holds such a change until then; a change with no code owes nothing.\n")
-	if _, err := io.WriteString(cmd.OutOrStdout(), b.String()); err != nil {
-		return fmt.Errorf("write the docs to reread: %w", err)
-	}
-	return nil
+	return b.String()
 }
 
 // WHY: a session must start whatever git says, so a failure owes nothing
@@ -108,7 +88,7 @@ func sessionStartHook(cmd *cobra.Command, _ []string) error {
 // nothing has changed yet, so the docs come as what a change to the code
 // will owe.
 func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
-	r, err := staledocs.Status(ctx, dir, baseOf(ctx, dir, ""))
+	r, err := staledocs.Status(ctx, dir, launch.Base(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}
@@ -116,96 +96,85 @@ func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
 	return owed[:min(len(owed), staledocs.PerChange)]
 }
 
-// WHY: Claude Code refuses the tool call on exit code 2 and shows the agent
-// the reason written to stderr.
-func preToolHook(cmd *cobra.Command, _ []string) error {
-	h, err := readHookInput(cmd.InOrStdin())
-	if err != nil {
-		return err
-	}
+// PreTool is what the hook before a tool call tells the agent when it
+// refuses the call: a gesture past Rumblestrip, an edit it can't place, a
+// commit of what the merge check refuses outright, or a push the check,
+// run with defaults, fails. It says nothing when the call may run.
+func PreTool(ctx context.Context, h Input, defaults check.Options) string {
 	r := string(pretool.Check(pretool.Tool{Name: h.ToolName, Command: h.ToolInput.Command, FilePath: h.ToolInput.FilePath, NotebookPath: h.ToolInput.NotebookPath, Dir: h.Cwd}))
 	if h.unresolved != nil && pretool.Edits(h.ToolName) {
 		r = "T2: where this edit writes can't be told from the host's path (" + h.unresolved.Error() + "), so it may be the owner's: edit the file by its plain path"
 	}
 	if r == "" && h.ToolName == "Bash" && pretool.Commits(h.ToolInput.Command) {
-		r = beforeCommit(cmd.Context(), h.Cwd)
+		r = beforeCommit(ctx, h.Cwd)
 	}
 	if r == "" && h.ToolName == "Bash" && pretool.Pushes(h.ToolInput.Command) {
-		return beforePush(cmd, h.Cwd)
+		return beforePush(ctx, h.Cwd, defaults)
 	}
 	if r == "" {
-		return nil
+		return ""
 	}
-	if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: "+r); err != nil {
-		return fmt.Errorf("write the hook's refusal: %w", err)
-	}
-	return exitCode(2)
+	return "rumblestrip: " + r + "\n"
 }
 
-func postEditHook(cmd *cobra.Command, _ []string) error {
-	h, err := readHookInput(cmd.InOrStdin())
-	if err != nil || !strings.HasSuffix(h.ToolInput.FilePath, ".go") {
-		return err
+// PostEdit is what the hook after an edit of a Go file tells the agent:
+// what its package breaks, by the linters and Rumblestrip's analyzers.
+// It says nothing when the package passes, or doesn't compile yet.
+func PostEdit(ctx context.Context, h Input) (string, error) {
+	if !strings.HasSuffix(h.ToolInput.FilePath, ".go") {
+		return "", nil
 	}
 	root, err := moduleRoot(filepath.Dir(h.ToolInput.FilePath))
 	if err != nil {
-		return err
+		return "", err
 	}
 	rel, ok := files.Rel(root, filepath.Dir(h.ToolInput.FilePath))
 	if !ok {
-		return fmt.Errorf("post-edit: %s is outside its module, %s", h.ToolInput.FilePath, root)
+		return "", fmt.Errorf("post-edit: %s is outside its module, %s", h.ToolInput.FilePath, root)
 	}
 	pattern := "./" + rel
 	// WHY: an edit in a series can leave the package mid-change, a test
 	// ahead of the code it tests or an import ahead of its use. A failure
 	// there is the next edit's to fix, so the hook stays quiet, and the
 	// check before the push judges the package once the agent is done.
-	if !check.Compiles(cmd.Context(), root, pattern) {
-		return nil
+	if !check.Compiles(ctx, root, pattern) {
+		return "", nil
 	}
 	o := check.Options{Dir: root}
-	return feedback(cmd.ErrOrStderr(), check.Package(cmd.Context(), o, pattern))
+	return feedback(check.Package(ctx, o, pattern)), nil
 }
 
 // WHY: the work leaves the machine as the merge check will judge it:
 // rumblestrip check runs, with its defaults, before each push, and what
 // fails refuses the push. A check that can't run refuses it too.
-func beforePush(cmd *cobra.Command, dir string) error {
-	o := checkDefaults()
+func beforePush(ctx context.Context, dir string, o check.Options) string {
 	o.Dir = dir
 	if root, err := moduleRoot(dir); err == nil {
 		o.Dir = root
 	}
-	o.Base = baseOf(cmd.Context(), o.Dir, "")
-	results, err := check.Run(cmd.Context(), o)
+	o.Base = launch.Base(ctx, o.Dir, "")
+	results, err := check.Run(ctx, o)
 	if err != nil {
-		if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: the check before the push couldn't run: "+err.Error()); werr != nil {
-			return fmt.Errorf("write the hook's refusal: %w", werr)
-		}
-		return exitCode(2)
+		return "rumblestrip: the check before the push couldn't run: " + err.Error() + "\n"
 	}
-	return feedback(cmd.ErrOrStderr(), results)
+	return feedback(results)
 }
 
-// WHY: only failures are written, to stderr with code 2, the one channel
-// Claude Code shows the agent; a clean run says nothing.
-func feedback(stderr io.Writer, results []check.Result) error {
+// WHY: only failures are said; a clean run says nothing.
+func feedback(results []check.Result) string {
 	var b strings.Builder
 	failing := 0
 	for _, r := range results {
 		if r.Failed() {
 			failing++
-			writeResult(&b, r)
+			b.WriteString(r.Lines())
 		}
 	}
 	if failing == 0 {
-		return nil
+		return ""
 	}
 	fmt.Fprintf(&b, "rumblestrip: %s before you push. Each line says the rule and how to fix it.\n", gatesFail(failing))
-	if _, err := io.WriteString(stderr, b.String()); err != nil {
-		return fmt.Errorf("write the hook's feedback: %w", err)
-	}
-	return exitCode(2)
+	return b.String()
 }
 
 func gatesFail(n int) string {
@@ -227,7 +196,7 @@ func moduleRoot(dir string) (string, error) {
 }
 
 func bypassLines(ctx context.Context, dir string) []string {
-	d, err := guard.Read(ctx, dir, baseOf(ctx, dir, ""))
+	d, err := guard.Read(ctx, dir, launch.Base(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}

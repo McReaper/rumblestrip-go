@@ -19,7 +19,6 @@
 package main
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -30,7 +29,6 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/launch"
-	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -71,17 +69,8 @@ func guardCommand(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-// WHY: in Rumblestrip's image, the plugin's launcher names origin's
-// default branch, as git on the host reads it, with the user's
-// credentials, which git in the image lacks to ask a private origin.
-func named(base string) string { return cmp.Or(base, os.Getenv(launch.DefaultBranchEnv)) }
-
-func baseOf(ctx context.Context, dir, base string) string {
-	return git.Base(ctx, dir, named(base))
-}
-
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
-	o.base = baseOf(ctx, ".", o.base)
+	o.base = launch.Base(ctx, ".", o.base)
 	if o.tools {
 		lists, err := guard.ListTools(ctx, ".", o.base)
 		if err != nil {
