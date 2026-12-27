@@ -9,6 +9,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/lint"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
@@ -33,7 +34,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{
 			"golangci-lint", "run", "--config", config, "--allow-parallel-runners", "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
 		}})
-		return ran{out, err}.result(1, out.Stdout)
+		return ran{out, err}.result(1, nonEmpty(out.Stdout))
 	}
 }
 
@@ -42,11 +43,7 @@ func sweepGate(_ context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	lines := make([]string, 0, len(fs))
-	for _, f := range fs {
-		lines = append(lines, position(o.Dir, at{f.File, f.Line}, f.Rule+": "+f.Message))
-	}
-	return found(lines)
+	return Result{Findings: unique(fs)}
 }
 
 // WHY: what is the owner's to approve is a note, for the review sheet; a
@@ -64,21 +61,15 @@ func guardGate(ctx context.Context, o Options) Result {
 	}
 	r := Result{}
 	if _, err := TurnedOff(o.Dir); err != nil && o.PullRequest {
-		r.Findings = append(r.Findings, OffFile+":0: gates: "+err.Error())
+		r.Findings = append(r.Findings, finding.Finding{Rule: "gates", File: OffFile, Subject: err.Error()})
 	}
 	for _, f := range all {
-		if f.NeedsApproval() {
-			r.Notes = append(r.Notes, guardLine(f))
+		if guard.NeedsApproval(f) {
+			r.Notes = append(r.Notes, f)
 		}
 	}
-	for _, f := range guard.Blocking(all, o.PullRequest) {
-		r.Findings = append(r.Findings, guardLine(f))
-	}
+	r.Findings = append(r.Findings, guard.Blocking(all, o.PullRequest)...)
 	return r
-}
-
-func guardLine(f guard.Finding) string {
-	return fmt.Sprintf("%s:%d: %s: %s", f.File, f.Line, f.Rule, f.Message)
 }
 
 func titleGate(_ context.Context, o Options) Result {
@@ -104,5 +95,5 @@ func specGate(ctx context.Context, o Options) Result {
 	if err != nil {
 		return failed(err)
 	}
-	return found(spec.Lines(fs))
+	return Result{Findings: unique(fs)}
 }

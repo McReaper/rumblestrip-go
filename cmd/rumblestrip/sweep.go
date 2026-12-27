@@ -1,14 +1,12 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
-	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"github.com/spf13/cobra"
 )
@@ -30,9 +28,9 @@ func runSweep(out io.Writer, asJSON bool) error {
 		return fmt.Errorf("sweep: %w", err)
 	}
 	if asJSON {
-		err = writeSweepJSON(out, dir, findings)
+		err = writeJSON(out, findings, nil)
 	} else {
-		err = writeSweepText(out, dir, findings)
+		err = writeSweepText(out, findings)
 	}
 	if err != nil {
 		return err
@@ -43,36 +41,12 @@ func runSweep(out io.Writer, asJSON bool) error {
 	return nil
 }
 
-func relative(dir, file string) string {
-	if rel, ok := files.Rel(dir, file); ok {
-		return rel
-	}
-	return file
-}
-
-func writeSweepText(out io.Writer, dir string, findings []sweep.Finding) error {
+func writeSweepText(out io.Writer, findings []sweep.Finding) error {
 	var b strings.Builder
 	for _, f := range findings {
-		fmt.Fprintf(&b, "%s:%d: %s: %s\n", relative(dir, f.File), f.Line, f.Rule, f.Message)
+		fmt.Fprintf(&b, "%s\n", f)
 	}
 	if _, err := io.WriteString(out, b.String()); err != nil {
-		return fmt.Errorf("print findings: %w", err)
-	}
-	return nil
-}
-
-func writeSweepJSON(out io.Writer, dir string, findings []sweep.Finding) error {
-	type row struct {
-		Rule    string `json:"rule"`
-		File    string `json:"file"`
-		Line    int    `json:"line"`
-		Message string `json:"message"`
-	}
-	rows := make([]row, 0, len(findings))
-	for _, f := range findings {
-		rows = append(rows, row{Rule: f.Rule, File: relative(dir, f.File), Line: f.Line, Message: f.Message})
-	}
-	if err := json.NewEncoder(out).Encode(rows); err != nil {
 		return fmt.Errorf("print findings: %w", err)
 	}
 	return nil

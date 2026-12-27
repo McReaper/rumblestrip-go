@@ -214,7 +214,7 @@ func TestANewDependencyIsTheOwnersCallButABumpOrAnIndirectOneIsNot(t *testing.T)
 		},
 	}}}
 	got := guard.Check(d)
-	if len(got) != 1 || got[0].Rule != "protected-dependency" || got[0].Line != 9 || got[0].Subject() != "a new dependency, example.com/new" {
+	if len(got) != 1 || got[0].Rule != "protected-dependency" || got[0].Line != 9 || got[0].Subject != "a new dependency, example.com/new" {
 		t.Errorf("Check = %+v", got)
 	}
 }
@@ -232,7 +232,7 @@ func TestTheGoLineMovesUnderATabOrAComment(t *testing.T) {
 	}}}
 	var subjects []string
 	for _, f := range guard.Check(d) {
-		subjects = append(subjects, fmt.Sprintf("%s %d %s", f.Rule, f.Line, f.Subject()))
+		subjects = append(subjects, fmt.Sprintf("%s %d %s", f.Rule, f.Line, f.Subject))
 	}
 	want := []string{
 		"protected-gomod 3 the go line moves to 1.27.0",
@@ -256,7 +256,7 @@ func TestARemovedGoLineIsTheOwnersAsAnAddedOneIs(t *testing.T) {
 	}}
 	var subjects []string
 	for _, f := range guard.Check(d) {
-		subjects = append(subjects, fmt.Sprintf("%s %s:%d %s", f.Rule, f.File, f.Line, f.Subject()))
+		subjects = append(subjects, fmt.Sprintf("%s %s:%d %s", f.Rule, f.File, f.Line, f.Subject))
 	}
 	want := []string{
 		"protected-gomod go.mod:0 the toolchain line, go1.26.12, is removed",
@@ -282,7 +282,7 @@ func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T
 	}
 	var subjects []string
 	for _, f := range guard.Gained(before, after, true) {
-		subjects = append(subjects, fmt.Sprintf("%s:%d %s", f.File, f.Line, f.Subject()))
+		subjects = append(subjects, fmt.Sprintf("%s:%d %s", f.File, f.Line, f.Subject))
 	}
 	want := []string{"internal/notes/internal/infra/sso.go:9 internal/notes/internal/infra can now reach the network, through example.com/sso, which it already called"}
 	if !slices.Equal(subjects, want) {
@@ -290,7 +290,7 @@ func TestADependencyMoveLeavesTheOwnerOnlyThePowersThatReachOutside(t *testing.T
 	}
 	subjects = nil
 	for _, f := range guard.Gained(before, after, false) {
-		subjects = append(subjects, f.Subject())
+		subjects = append(subjects, f.Subject)
 	}
 	want = []string{"internal/analyzers/x can now bypass Go's type safety", "internal/notes/internal/infra can now reach the network"}
 	if !slices.Equal(subjects, want) {
@@ -312,10 +312,10 @@ func TestAPinMoveSaysWhichRumblestripTheOwnerApproves(t *testing.T) {
 	more.Added = append(slices.Clone(moved.Added), guard.Line{N: 21, Text: "      contents: write"})
 	var subjects []string
 	for _, f := range guard.Check(guard.Diff{Files: []guard.File{moved}}) {
-		subjects = append(subjects, f.Rule+" "+f.Subject())
+		subjects = append(subjects, f.Rule+" "+f.Subject)
 	}
 	for _, f := range guard.Check(guard.Diff{Files: []guard.File{more}}) {
-		subjects = append(subjects, f.Rule+" "+f.Subject())
+		subjects = append(subjects, f.Rule+" "+f.Subject)
 	}
 	want := []string{"protected-harness Rumblestrip moves to v0.10.0", "protected-harness the CI or the code owners changed"}
 	if !slices.Equal(subjects, want) {

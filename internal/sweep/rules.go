@@ -26,8 +26,10 @@ func (m *model) onlyTests() []Finding {
 		if !isInternal(obj.Pkg().Path()) || m.exempt(obj) || m.reached(k) {
 			continue
 		}
-		out = append(out, findings("only-tests", ds, fmt.Sprintf(
-			"M5: %s is reached by tests only, or by nothing: delete it, and its tests with it (the owner approves the test change)", qualified(obj)))...)
+		out = append(out, findings(ds, Finding{
+			Rule: "only-tests", Criterion: "M5", Subject: qualified(obj) + " is reached by tests only, or by nothing",
+			Fix: "delete it, and its tests with it (the owner approves the test change)",
+		})...)
 	}
 	return sorted(out)
 }
@@ -47,8 +49,10 @@ func (m *model) overExported() []Finding {
 		if !obj.Exported() || isMethod(obj) || !isModuleInside(obj.Pkg().Path()) || inAPI[k] || !m.reached(k) || m.usedElsewhere(k, obj) {
 			continue
 		}
-		out = append(out, findings("over-exported", ds, fmt.Sprintf(
-			"M5: %s is exported but only its own package uses it: unexport it, so nothing outside comes to depend on it", qualified(obj)))...)
+		out = append(out, findings(ds, Finding{
+			Rule: "over-exported", Criterion: "M5", Subject: qualified(obj) + " is exported but only its own package uses it",
+			Fix: "unexport it, so nothing outside comes to depend on it",
+		})...)
 	}
 	return sorted(out)
 }
@@ -63,8 +67,10 @@ func (m *model) duplicateMessages() []Finding {
 	var out []Finding
 	for msg, at := range twice {
 		for _, p := range at {
-			out = append(out, Finding{"duplicate-log-message", p.Filename, p.Line, fmt.Sprintf(
-				"M7: the log message %q is written in %d places: give each one its own message, so a log line points to one place", msg, len(at))})
+			out = append(out, Finding{
+				Rule: "duplicate-log-message", Criterion: "M7", File: p.Filename, Line: p.Line,
+				Subject: fmt.Sprintf("the log message %q is written in %d places", msg, len(at)), Fix: "give each one its own message, so a log line points to one place",
+			})
 		}
 	}
 	return sorted(out)
@@ -117,10 +123,11 @@ func isStdInterfaceMethod(name string) bool {
 	return false
 }
 
-func findings(rule string, ds []decl, msg string) []Finding {
+func findings(ds []decl, f Finding) []Finding {
 	out := make([]Finding, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, Finding{Rule: rule, File: d.at.Filename, Line: d.at.Line, Message: msg})
+		f.File, f.Line = d.at.Filename, d.at.Line
+		out = append(out, f)
 	}
 	return out
 }

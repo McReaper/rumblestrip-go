@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 )
 
 // WHY: the rules on modules (typed ids, bounded lists, a pure domain) and
@@ -28,38 +29,41 @@ const maxWiringFunctions = 6
 
 // WHY: go-arch-lint sees which component a file is in, never its package
 // or what it declares: these findings come from the files themselves.
-func wiringFindings(dir string) ([]string, error) {
+func wiringFindings(dir string) ([]finding.Finding, error) {
 	fset := token.NewFileSet()
 	pkgs, err := commandPackages(fset, dir)
 	if err != nil {
 		return nil, err
 	}
-	var lines []string
+	var fs []finding.Finding
 	for _, pkg := range slices.Sorted(maps.Keys(pkgs)) {
-		if line, ok := wiringFinding(fset, pkg, pkgs[pkg]); ok {
-			lines = append(lines, line)
+		if f, ok := wiringFinding(fset, pkg, pkgs[pkg]); ok {
+			fs = append(fs, f)
 		}
 	}
-	return lines, nil
+	return fs, nil
 }
 
-func wiringFinding(fset *token.FileSet, pkg string, syntax []*ast.File) (string, bool) {
+const escapes = "code there escapes the rules on modules and the spec; move "
+
+func wiringFinding(fset *token.FileSet, pkg string, syntax []*ast.File) (finding.Finding, bool) {
 	for _, f := range syntax {
 		if f.Name.Name != "main" {
-			return fmt.Sprintf("%s: cmd-package: E7: package %s in %s is not main: cmd/ holds programs only, and code there "+
-				"escapes the rules on modules and the spec; move it into a module, in internal/<m>/internal/<name>, "+
-				"or into internal/platform/<name>", place(fset, f.Package), f.Name.Name, pkg), true
+			return placed(fset, f.Package, finding.Finding{
+				Rule: "cmd-package", Criterion: "E7", Subject: "package " + f.Name.Name + " in " + pkg + " is not main",
+				Fix: "cmd/ holds programs only, and " + escapes + "it into a module, in internal/<m>/internal/<name>, or into internal/platform/<name>",
+			}), true
 		}
 	}
 	syntax = mainFirst(syntax)
 	funcs := programFunctions(syntax)
 	if len(funcs) <= maxWiringFunctions {
-		return "", false
+		return finding.Finding{}, false
 	}
-	return fmt.Sprintf("%s: cmd-functions: E7: package main in %s declares %d functions, more than %d: a program only wires "+
-		"the modules and the platform together, and code there escapes the rules on modules and the spec; move what isn't "+
-		"wiring into a module, in internal/<m>/internal/<name>, or into internal/platform/<name>",
-		place(fset, funcs[excess(syntax)].Pos()), pkg, len(funcs), maxWiringFunctions), true
+	return placed(fset, funcs[excess(syntax)].Pos(), finding.Finding{
+		Rule: "cmd-functions", Criterion: "E7", Subject: fmt.Sprintf("package main in %s declares %d functions, more than %d", pkg, len(funcs), maxWiringFunctions),
+		Fix: "a program only wires the modules and the platform together, and " + escapes + "what isn't wiring into a module, in internal/<m>/internal/<name>, or into internal/platform/<name>",
+	}), true
 }
 
 // WHY: the file that declares main comes first, so a finding lands on the
@@ -120,9 +124,10 @@ func funcKey(fn *ast.FuncDecl) string {
 	return types.ExprString(fn.Recv.List[0].Type) + "." + fn.Name.Name
 }
 
-func place(fset *token.FileSet, pos token.Pos) string {
+func placed(fset *token.FileSet, pos token.Pos, f finding.Finding) finding.Finding {
 	p := fset.Position(pos)
-	return fmt.Sprintf("%s:%d", p.Filename, p.Line)
+	f.File, f.Line = p.Filename, p.Line
+	return f
 }
 
 // WHY: Go builds no test into a program, and no testdata, _ or .

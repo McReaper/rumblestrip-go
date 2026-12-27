@@ -122,6 +122,34 @@ func TestPluginWhySaysWhyTheSettingsPinThePluginElsewhere(t *testing.T) {
 	}
 }
 
+// WHY: the settings deny a force push to the default branch by its name,
+// which init finds as git names origin's: trunk here, main by default.
+func TestTheSettingsDenyAForcePushToTheDefaultBranchByItsName(t *testing.T) {
+	for branch, want := range map[string]string{"trunk": "trunk", "": "main"} {
+		fs, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]", Branch: branch})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var settings struct {
+			Permissions struct {
+				Deny []string `json:"deny"`
+			} `json:"permissions"`
+		}
+		i := slices.IndexFunc(fs, func(f initrepo.File) bool { return f.Path == initrepo.SettingsFile })
+		if err := json.Unmarshal(fs[i].Content, &settings); err != nil {
+			t.Fatal(err)
+		}
+		for _, rule := range []string{"Bash(git push --force-with-lease * " + want + ")", "Bash(git push --force-with-lease * *:" + want + ")"} {
+			if !slices.Contains(settings.Permissions.Deny, rule) {
+				t.Errorf("default branch %q: the settings deny %q, want %s", branch, settings.Permissions.Deny, rule)
+			}
+		}
+	}
+	if _, err := initrepo.Files(initrepo.Options{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, Owner: "octo", OwnerEmail: "1+octo@users.noreply.github.com", UpdatesBot: "octo-updates[bot]", Branch: `a")`}); err == nil {
+		t.Error("a default branch that would end the deny rule wrote files")
+	}
+}
+
 func TestTheFilesNeedTheOwnerTheUpdatesBotAndRumblestripsFullCommit(t *testing.T) {
 	for _, o := range []initrepo.Options{
 		{Version: initrepo.Version{Tag: "v0.2.0", Commit: commit}, UpdatesBot: "octo-updates[bot]"},
