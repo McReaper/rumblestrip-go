@@ -57,9 +57,10 @@ func copiesOfDomain(root string, group []printer.Clone) []Finding {
 	}
 	var out []Finding
 	for _, c := range slices.DeleteFunc(slices.Clone(group), inDomain) {
-		out = append(out, Finding{"domain-copy", c.Filename(), c.LineStart(), fmt.Sprintf(
-			"M4: lines %d-%d copy %s:%d-%d, a rule of the domain: call the domain, the one home of its rules",
-			c.LineStart(), c.LineEnd(), home, rule.LineStart(), rule.LineEnd())})
+		out = append(out, Finding{
+			Rule: "domain-copy", Criterion: "M4", File: c.Filename(), Line: c.LineStart(), Fix: "call the domain, the one home of its rules",
+			Subject: fmt.Sprintf("lines %d-%d copy %s:%d-%d, a rule of the domain", c.LineStart(), c.LineEnd(), home, rule.LineStart(), rule.LineEnd()),
+		})
 	}
 	return out
 }

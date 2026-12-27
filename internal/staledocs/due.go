@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
@@ -75,13 +76,9 @@ func (r Report) Required() []Doc {
 	return owed[:min(len(owed), max(0, PerChange-reread))]
 }
 
-// Finding is a doc the change must reread, or a name a doc gets wrong.
-type Finding struct {
-	Rule    string
-	File    string
-	Line    int
-	Message string
-}
+// Finding is a doc the change must reread, or a name a doc gets wrong:
+// what every gate finds.
+type Finding = finding.Finding
 
 // Check returns the docs the change from base to the working tree of the
 // repository at dir must still reread, and what the agent's maps of the
@@ -96,7 +93,10 @@ func Check(ctx context.Context, dir, base string) ([]Finding, error) {
 		return nil, err
 	}
 	for _, d := range r.Required() {
-		out = append(out, Finding{"due", d.Path, 0, "M9: " + d.Path + " " + d.Since() + ": reread it against the code, fix what no longer holds, then run rumblestrip docs reread " + d.Path})
+		out = append(out, Finding{
+			Rule: "due", Criterion: "M9", File: d.Path, Subject: d.Path + " " + d.Since(),
+			Fix: "reread it against the code, fix what no longer holds, then run rumblestrip docs reread " + d.Path,
+		})
 	}
 	return out, nil
 }

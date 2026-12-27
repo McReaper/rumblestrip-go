@@ -26,6 +26,9 @@ type Tool struct {
 	FilePath     string // the file an edit writes
 	NotebookPath string // the notebook NotebookEdit writes
 	Dir          string // where the agent works, which a relative path starts from
+	// DefaultBranch is origin's default branch, trunk say, which a push
+	// mustn't write, nor main or master: main when empty.
+	DefaultBranch string
 }
 
 // Refusal says why a gesture is refused and what to do instead.
@@ -35,7 +38,7 @@ type Refusal string
 func Check(t Tool) Refusal {
 	switch {
 	case t.Name == "Bash":
-		return bash(t.Command)
+		return bash(t.Command, t.DefaultBranch)
 	case Edits(t.Name):
 		return cmp.Or(edit(t.Dir, t.FilePath), edit(t.Dir, t.NotebookPath))
 	}
@@ -47,50 +50,88 @@ func Edits(name string) bool {
 	return slices.Contains([]string{"Edit", "Write", "MultiEdit", "NotebookEdit"}, name)
 }
 
-func bash(line string) Refusal {
+func bash(line, branch string) Refusal {
 	found, err := commands(line)
 	if err != nil {
 		return Refusal("T2: the shell can't parse this command (" + err.Error() + "), so what it runs can't be told: write it so it parses")
 	}
 	for _, c := range found {
-		if r := command(c); r != "" {
+		if r := command(c, branch); r != "" {
 			return r
 		}
 	}
 	return ""
 }
 
-func command(w []string) Refusal {
+const built Refusal = "T2: part of this command is built at run time, by a variable, a substitution or an expansion, so what it does can't be told: write it out"
+
+func command(w []string, branch string) Refusal {
 	switch {
-	case len(w) >= 3 && w[0] == "gh" && w[1] == "pr" && w[2] == "merge":
-		return "T2: a pull request merges by itself once its checks pass and the owner approved what is theirs: never merge it"
-	case len(w) >= 2 && w[0] == "gh" && w[1] == "api" && slices.ContainsFunc(w, func(a string) bool { return strings.Contains(a, "rulesets") }):
-		return "T2: the rulesets are the owner's: never change them"
-	case len(w) >= 2 && w[0] == "git" && w[1] == "config":
+	case strings.Contains(w[0], unknown) || len(w) >= 2 && w[0] == "git" && strings.Contains(w[1], unknown):
+		return built
+	case w[0] == "gh":
+		return gh(w[1:])
+	case w[0] == "alias":
+		return "T2: an alias hides what it runs: run the command itself"
+	case len(w) < 2 || w[0] != "git":
+		return ""
+	case w[1] == "config":
 		return configured(w[2:])
-	case len(w) >= 2 && w[0] == "git" && w[1] == "commit" && skipsHooks(w[2:]):
-		return "T2: a commit runs its hooks: fix what they report instead of skipping them"
-	case len(w) >= 2 && w[0] == "git" && w[1] == "push":
-		return push(w[2:])
+	case w[1] == "commit":
+		return skips(w[2:], commitGrammar(), "commit")
+	case w[1] == "merge" || w[1] == "pull":
+		return skips(w[2:], mergeGrammar(), "merge")
+	case w[1] == "push":
+		return push(w[2:], branch)
 	}
 	return ""
 }
 
-func skipsHooks(args []string) bool {
-	shorts, longs, _ := options(args, commitGrammar())
-	return strings.Contains(shorts, "n") || slices.ContainsFunc(longs, abbreviates("--no-verify"))
+// WHY: git commit and git merge run their hooks, and git pull through
+// merge; -n skips them in a commit only. Pathspecs and branches after --
+// can't be options.
+func skips(args []string, g grammar, what string) Refusal {
+	shorts, longs, _, free := options(args, g)
+	switch {
+	case builtWords(shorts, longs, free):
+		return built
+	case what == "commit" && strings.Contains(shorts, "n") || slices.ContainsFunc(longs, abbreviates("--no-verify")):
+		return Refusal("T2: a " + what + " runs its hooks: fix what they report instead of skipping them")
+	}
+	return ""
 }
 
-// WHY: hooks moved, or a config file included that may move them, skip
-// the checks a commit and a push run. An alias names a command the hook
-// never reads. Setting such a key is refused, not reading or removing it.
+// WHY: a word only the run gives may be any option or branch, but for an
+// option's value, which stays a value.
+func builtWords(shorts string, longs, operands []string) bool {
+	named := func(long string) bool {
+		name, _, _ := strings.Cut(long, "=")
+		return strings.Contains(name, unknown)
+	}
+	return strings.Contains(shorts, unknown) || slices.ContainsFunc(longs, named) || slices.ContainsFunc(operands, hasUnknown)
+}
+
+func hasUnknown(word string) bool { return strings.Contains(word, unknown) }
+
+var remotePush = regexp.MustCompile(`remote\..+\.(push|mirror)\b`)
+
+// WHY: hooks moved skip the checks a commit and a push run, and another
+// config file may move them. An alias names a command the hook never
+// reads, and a remote's push refspec or mirror what a push writes. Setting
+// such a key is refused, not reading or removing it.
 func configured(args []string) Refusal {
 	entry := strings.ToLower(configKey(args))
 	switch {
-	case strings.Contains(entry, "hookspath") || strings.Contains(entry, "include"):
+	case strings.Contains(entry, unknown):
+		return built
+	case strings.Contains(entry, "hookspath"):
 		return "T2: git runs its hooks from where the repository puts them: fix what they report instead of moving them"
+	case strings.Contains(entry, "include"):
+		return "T2: another config file may move git's hooks, add an alias or change what a push writes: leave git's config as it is"
 	case strings.Contains(entry, "alias."):
 		return "T2: a git alias hides what git runs: run the git command itself"
+	case remotePush.MatchString(entry):
+		return "T2: a remote's push refspec or mirror decides what a push writes, out of the hook's sight: name what you push on the command line"
 	}
 	return ""
 }
@@ -99,7 +140,7 @@ func configured(args []string) Refusal {
 // their subcommands, and otherwise sets its first operand, or the one
 // after set.
 func configKey(args []string) string {
-	_, longs, operands := options(args, grammar{"f", "", []string{"--file", "--blob", "--type", "--default", "--comment"}})
+	_, longs, operands, _ := options(args, grammar{"f", "", []string{"--file", "--blob", "--type", "--default", "--comment"}})
 	reads := slices.ContainsFunc(longs, func(l string) bool {
 		return strings.HasPrefix(l, "--get") || strings.HasPrefix(l, "--unset") || l == "--list"
 	})
@@ -113,14 +154,17 @@ func configKey(args []string) string {
 }
 
 // WHY: --mirror makes the remote's refs the local ones, deleting the rest,
-// and --all pushes every branch, the default one with them.
-func push(args []string) Refusal {
-	shorts, longs, operands := options(args, pushGrammar())
+// and --all pushes every branch, the default one with them. A refspec only
+// the run gives may be the default branch, after -- too.
+func push(args []string, branch string) Refusal {
+	shorts, longs, operands, _ := options(args, pushGrammar())
 	switch {
+	case builtWords(shorts, longs, operands):
+		return built
 	case strings.Contains(shorts, "f") || slices.ContainsFunc(longs, abbreviates("--force", "--mirror")) ||
 		slices.ContainsFunc(operands, func(a string) bool { return strings.HasPrefix(a, "+") }):
 		return "T2: a force push rewrites what others built on: push with --force-with-lease, to your own branch"
-	case slices.ContainsFunc(longs, abbreviates("--all", "--branches")) || slices.ContainsFunc(operands, toDefaultBranch):
+	case slices.ContainsFunc(longs, abbreviates("--all", "--branches")) || slices.ContainsFunc(operands, toDefaultBranch(branch)):
 		return "T2: the default branch changes through a pull request only: push your branch and open one"
 	case slices.ContainsFunc(longs, abbreviates("--no-verify")):
 		return "T2: a push runs its hooks: fix what they report instead of skipping them"
