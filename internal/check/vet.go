@@ -14,6 +14,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"golang.org/x/tools/go/analysis/checker"
 	"golang.org/x/tools/go/packages"
@@ -37,11 +38,11 @@ func vetFor(goos, pattern string) func(context.Context, Options) Result {
 		if err != nil {
 			return failed(fmt.Errorf("analyze: %w", err))
 		}
-		lines := loadErrors(o.Dir, pkgs)
+		fs := loadErrors(o.Dir, pkgs)
 		for act := range graph.All() {
-			lines = append(lines, diagnostics(o.Dir, act)...)
+			fs = append(fs, diagnostics(o.Dir, act)...)
 		}
-		return found(lines)
+		return Result{Findings: unique(fs)}
 	}
 }
 
@@ -58,39 +59,51 @@ func judged(dir string, pkgs []*packages.Package) []*packages.Package {
 	})
 }
 
-func diagnostics(dir string, act *checker.Action) []string {
+var criterionFirst = regexp.MustCompile(`(?s)^([A-Z]\d*(?:/[A-Z]\d*)*): (.*)$`)
+
+// WHY: an analyzer writes its message, and a secret rule its description,
+// as one sentence, the criterion first: one (T2), or several (M3/M7).
+func criterionOf(f finding.Finding) finding.Finding {
+	if m := criterionFirst.FindStringSubmatch(f.Subject); m != nil {
+		f.Criterion, f.Subject = m[1], m[2]
+	}
+	return f
+}
+
+func diagnostics(dir string, act *checker.Action) []finding.Finding {
 	if !act.IsRoot {
 		return nil
 	}
 	if act.Err != nil {
-		return []string{actionError(dir, act)}
+		return []finding.Finding{actionError(dir, act)}
 	}
-	var lines []string
+	var fs []finding.Finding
 	for _, d := range act.Diagnostics {
 		p := act.Package.Fset.Position(d.Pos)
-		lines = append(lines, position(dir, at{p.Filename, p.Line}, act.Analyzer.Name+": "+d.Message))
+		fs = append(fs, criterionOf(finding.Finding{Rule: act.Analyzer.Name, File: rel(dir, p.Filename), Line: p.Line, Subject: d.Message}))
 	}
-	return lines
+	return fs
 }
 
 // WHY: every analyzer skips a package that doesn't compile alike, so that
 // error is the package's, said once; on one that compiles, the error is
 // the analyzer's own.
-func actionError(dir string, act *checker.Action) string {
+func actionError(dir string, act *checker.Action) finding.Finding {
 	why := act.Err.Error()
 	if !act.Package.IllTyped {
 		why = act.Analyzer.Name + ": " + why
 	}
-	return inPackage(dir, act.Package, "analysis: "+act.Package.PkgPath+": "+oneLine(why))
+	return inPackage(dir, act.Package, finding.Finding{Rule: "analysis", Subject: act.Package.PkgPath + ": " + oneLine(why)})
 }
 
 // WHY: a package-wide finding sits on the first line of the package's first
 // file in the module.
-func inPackage(dir string, pkg *packages.Package, msg string) string {
-	if f, ok := moduleFile(dir, pkg); ok {
-		return position(dir, at{f, 1}, msg)
+func inPackage(dir string, pkg *packages.Package, f finding.Finding) finding.Finding {
+	f.Line = finding.NoLine
+	if file, ok := moduleFile(dir, pkg); ok {
+		f.File, f.Line = rel(dir, file), 1
 	}
-	return msg
+	return f
 }
 
 func moduleFile(dir string, pkg *packages.Package) (string, bool) {
@@ -104,25 +117,26 @@ func moduleFile(dir string, pkg *packages.Package) (string, bool) {
 
 // WHY: Go lists each package's own errors, and a dependency's errors
 // leave its importers ill-typed: every package reached is read.
-func loadErrors(dir string, pkgs []*packages.Package) []string {
-	var lines []string
+func loadErrors(dir string, pkgs []*packages.Package) []finding.Finding {
+	var fs []finding.Finding
 	packages.Visit(pkgs, nil, func(p *packages.Package) {
 		for _, e := range p.Errors {
-			lines = append(lines, loadError(dir, p, e))
+			fs = append(fs, loadError(dir, p, e))
 		}
 	})
-	return lines
+	return fs
 }
 
-func loadError(dir string, p *packages.Package, e packages.Error) string {
-	msg := "load: " + p.PkgPath + " does not load: " + oneLine(e.Msg)
+func loadError(dir string, p *packages.Package, e packages.Error) finding.Finding {
+	f := finding.Finding{Rule: "load", Line: finding.NoLine, Subject: p.PkgPath + " does not load: " + oneLine(e.Msg)}
 	if where, ok := inModule(dir, e.Pos); ok {
-		return position(dir, where, msg)
+		f.File, f.Line = rel(dir, where.file), where.line
+		return f
 	}
 	if e.Pos != "" && e.Pos != "-" {
-		msg += " (" + rel(dir, e.Pos) + ")"
+		f.Subject += " (" + rel(dir, e.Pos) + ")"
 	}
-	return msg
+	return f
 }
 
 // WHY: go list's advice spans lines, and a finding is one.
@@ -159,7 +173,9 @@ func noPackage(dir, goos, pattern string) Result {
 	if file == "" {
 		return Result{}
 	}
-	return found([]string{position(dir, at{file, 1}, "load: "+pattern+" loaded no package for "+goos+", though the module holds Go files")})
+	return Result{Findings: []finding.Finding{{
+		Rule: "load", File: rel(dir, file), Line: 1, Subject: pattern + " loaded no package for " + goos + ", though the module holds Go files",
+	}}}
 }
 
 func firstGoFile(dir string) (string, error) {

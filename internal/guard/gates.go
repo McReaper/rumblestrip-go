@@ -21,7 +21,7 @@ import (
 // a change to it waits for the owner's approval.
 const GatesFile = ".rumblestrip/gates.json"
 
-const gatesWhy = ": the owner chooses which checks judge the app, so they approve it before merge, and it takes effect once merged"
+const gatesWhy = "the owner chooses which checks judge the app, so they approve it before merge, and it takes effect once merged"
 
 // WHY: the owner approves which gates judge the app, and reads the sheet,
 // not the file: it says which gate goes off or back on, and the reason the
@@ -71,7 +71,7 @@ func movedGates(f File, before, after map[string]string) []Finding {
 		default:
 			continue
 		}
-		out = append(out, Finding{"protected-gates", GatesFile, gateLine(f, id, off), "T2: " + subject + gatesWhy})
+		out = append(out, Finding{Rule: "protected-gates", Criterion: "T2", File: GatesFile, Line: gateLine(f, id, off), Subject: subject, Fix: gatesWhy})
 	}
 	return out
 }

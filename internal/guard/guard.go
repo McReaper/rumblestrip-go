@@ -7,15 +7,13 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 )
 
-// Finding is one rule a change breaks.
-type Finding struct {
-	Rule    string
-	File    string
-	Line    int
-	Message string
-}
+// Finding is one rule a change breaks, or a change for the owner: what
+// every gate finds.
+type Finding = finding.Finding
 
 // Limits a change must stay within.
 const (
@@ -93,21 +91,10 @@ func Judge(ctx context.Context, c Change, d Diff) (out []Finding, err error) {
 	return append(append(append(out, api...), caps...), tools...), nil
 }
 
-// Subject is what a finding is about, in the owner's words: its message
-// without the criterion before it and the instruction to the agent after
-// it, a message being "criterion: subject: instruction".
-func (f Finding) Subject() string {
-	_, rest, _ := strings.Cut(f.Message, ": ")
-	if i := strings.LastIndex(rest, ": "); i >= 0 {
-		rest = rest[:i]
-	}
-	return rest
-}
-
 // NeedsApproval reports whether f is a change the owner may approve rather
 // than a rule broken: the spec, the harness, a dependency or the go line, a
 // library's API, a new power over the world, or an MCP tool.
-func (f Finding) NeedsApproval() bool {
+func NeedsApproval(f Finding) bool {
 	return strings.HasPrefix(f.Rule, "protected-")
 }
 
@@ -115,13 +102,13 @@ func (f Finding) NeedsApproval() bool {
 // run against its own base can tell: CI's. Locally, a branch also holds the
 // branches below it in its stack: the spec's, or the parts a big change
 // was split into.
-func (f Finding) PullRequestOnly() bool {
+func PullRequestOnly(f Finding) bool {
 	return f.Rule == "spec-alone" || strings.HasPrefix(f.Rule, "size-")
 }
 
 // Informs reports whether f is for the owner to read on the sheet, and
 // neither waits for them nor blocks: an MCP tool's new words.
-func (f Finding) Informs() bool {
+func Informs(f Finding) bool {
 	return strings.HasPrefix(f.Rule, "info-")
 }
 
@@ -133,7 +120,7 @@ func (f Finding) Informs() bool {
 func Blocking(fs []Finding, pullRequest bool) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() && !f.Informs() && (pullRequest || !f.PullRequestOnly()) {
+		if !NeedsApproval(f) && !Informs(f) && (pullRequest || !PullRequestOnly(f)) {
 			out = append(out, f)
 		}
 	}
@@ -154,7 +141,9 @@ var (
 	generated     = regexp.MustCompile(`^// Code generated .* DO NOT EDIT\.$`)
 )
 
-const silenced = "T2: a finding is fixed, not silenced: remove the suppression and fix what it hid"
+func silenced(file string, line int) Finding {
+	return Finding{Rule: "bypass-suppression", Criterion: "T2", File: file, Line: line, Subject: "a finding is fixed, not silenced", Fix: "remove the suppression and fix what it hid"}
+}
 
 func bypasses(f File) []Finding {
 	if f.Status == 'D' {
@@ -166,8 +155,8 @@ func bypasses(f File) []Finding {
 	var out []Finding
 	if hidingDir.MatchString(f.Path) {
 		out = append(out, Finding{
-			"bypass-hidden-dir", f.Path, 0,
-			"T2: the go tool never builds, vets or tests a directory starting with _ or .: move the code where it is checked",
+			Rule: "bypass-hidden-dir", Criterion: "T2", File: f.Path,
+			Subject: "the go tool never builds, vets or tests a directory starting with _ or .", Fix: "move the code where it is checked",
 		})
 	}
 	for _, l := range f.Added {
@@ -183,15 +172,17 @@ func bypasses(f File) []Finding {
 func lineBypasses(file string, l Line) []Finding {
 	var out []Finding
 	text := strings.TrimSpace(l.Text)
-	add := func(rule, msg string) { out = append(out, Finding{rule, file, l.N, msg}) }
+	add := func(rule, subject, fix string) {
+		out = append(out, Finding{Rule: rule, Criterion: "T2", File: file, Line: l.N, Subject: subject, Fix: fix})
+	}
 	if suppression.MatchString(text) || shellSuppression.MatchString(text) {
-		add("bypass-suppression", silenced)
+		out = append(out, silenced(file, l.N))
 	}
 	if strings.HasPrefix(text, "//go:linkname") || strings.HasPrefix(text, "//go:debug") || text == `import "C"` {
-		add("bypass-directive", "T2: //go:linkname, //go:debug and cgo reach past the type system and the checks: remove it")
+		add("bypass-directive", "//go:linkname, //go:debug and cgo reach past the type system and the checks", "remove it")
 	}
 	if generated.MatchString(text) && !isGeneratedPath(file) {
-		add("bypass-generated", "T2: the generated-code header turns linters off: only files under gen/ or named *_gen.go may carry it")
+		add("bypass-generated", "the generated-code header turns linters off", "only files under gen/ or named *_gen.go may carry it")
 	}
 	return out
 }
@@ -201,7 +192,7 @@ func toolSuppressions(f File) []Finding {
 	var out []Finding
 	for _, l := range f.Added {
 		if shellSuppression.MatchString(l.Text) || script && psSuppression.MatchString(l.Text) {
-			out = append(out, Finding{"bypass-suppression", f.Path, l.N, silenced})
+			out = append(out, silenced(f.Path, l.N))
 		}
 	}
 	return out

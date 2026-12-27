@@ -6,10 +6,12 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
 	"github.com/McReaper/rumblestrip-go/internal/platform/plural"
 )
@@ -22,8 +24,6 @@ const (
 	maxRows        = 50
 	maxMessage     = 300
 )
-
-var findingAt = regexp.MustCompile(`^([^\s:]+):(\d+):(?:\d+:)? ?(.*)$`)
 
 // ReportGitHub annotates the findings' lines in out, as GitHub Actions
 // reads a step's output, and leaves in summaryDir, when it is set, each
@@ -97,24 +97,28 @@ func gateAnnotations(r Result) []string {
 // WHY: GitHub pins an annotation with no file to the workflow's file, where
 // it reads as the workflow's fault; a finding with no line is the
 // summary's and the log's.
-func annotation(title, finding string) (string, bool) {
-	m := findingAt.FindStringSubmatch(finding)
-	if m == nil {
+func annotation(title string, f finding.Finding) (string, bool) {
+	if f.File == "" || f.Line == finding.NoLine {
 		return "", false
 	}
-	return "::error file=" + ghactions.EscapeProperty(m[1]) + ",line=" + m[2] + ",title=" + ghactions.EscapeProperty(title) + "::" + ghactions.Escape(shorten(forPeople(m[3]))) + "\n", true
+	return "::error file=" + ghactions.EscapeProperty(f.File) + ",line=" + strconv.Itoa(f.Line) + ",title=" + ghactions.EscapeProperty(title) + "::" + ghactions.Escape(shorten(forPeople(f))) + "\n", true
 }
 
-var (
-	ruleFirst = regexp.MustCompile(`^[a-z][a-z0-9-]*: (?:[A-Z]\d*: )?`)
-	subtest   = regexp.MustCompile(`\bTest\w+(?:/[^\s:]+)+`)
-)
+var subtest = regexp.MustCompile(`\bTest\w+(?:/[^\s:]+)+`)
 
-// WHY: the log's line leads with the rule and the criterion, for the agent
-// to look up; a person reads the sentence. Go writes a subtest's name with
-// underscores for spaces: a person reads the words.
-func forPeople(s string) string {
-	s = ruleFirst.ReplaceAllString(s, "")
+// WHY: the agent looks a rule and its criterion up by their codes; a
+// person reads the sentence. A test's name, or a rule a tool names in
+// words (PSAvoidUsingWriteHost), starts with a capital and says what
+// broke: it stays. Go writes a subtest's name with underscores for spaces:
+// a person reads the words.
+func forPeople(f finding.Finding) string {
+	s := f.Subject
+	if f.Fix != "" {
+		s += ": " + f.Fix
+	}
+	if r, _ := utf8.DecodeRuneInString(f.Rule); unicode.IsUpper(r) {
+		s = f.Rule + ": " + s
+	}
 	return subtest.ReplaceAllStringFunc(s, func(name string) string {
 		parts := strings.Split(name, "/")
 		for i := 1; i < len(parts); i++ {
@@ -162,31 +166,28 @@ func gateSection(r Result) string {
 	return b.String()
 }
 
-func writeRows(b *strings.Builder, findings []string) {
+func writeRows(b *strings.Builder, findings []finding.Finding) {
 	b.WriteString("| Where | What |\n| --- | --- |\n")
 	for i, f := range findings {
 		if i == maxRows {
 			fmt.Fprintf(b, "\nAnd %d more, in the job's log.\n", len(findings)-maxRows)
 			break
 		}
-		where, what := place(f)
-		fmt.Fprintf(b, "| %s | %s |\n", where, cell(forPeople(what)))
+		fmt.Fprintf(b, "| %s | %s |\n", place(f), cell(forPeople(f)))
 	}
 	b.WriteString("\n")
 }
 
 // WHY: a finding names a file and a line, or, when what failed lies outside
 // the module (a test library's helper), the package it failed in.
-func place(f string) (where, what string) {
-	if m := findingAt.FindStringSubmatch(f); m != nil {
-		return "`" + m[1] + ":" + m[2] + "`", m[3]
+func place(f finding.Finding) string {
+	switch {
+	case f.File == "":
+		return ""
+	case f.Line == finding.NoLine:
+		return "`" + f.File + "`"
 	}
-	if dir, rest, ok := strings.Cut(f, ": "); ok && !strings.ContainsAny(dir, " \t") {
-		if fi, err := os.Stat(dir); err == nil && fi.IsDir() {
-			return "`" + dir + "`", rest
-		}
-	}
-	return "", f
+	return "`" + f.File + ":" + strconv.Itoa(f.Line) + "`"
 }
 
 func cell(s string) string {

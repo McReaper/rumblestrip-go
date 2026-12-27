@@ -42,8 +42,8 @@ func stepFile(dir string, f File) []Finding {
 
 func stepFinding(file string, line int, subject string) Finding {
 	return Finding{
-		Rule: "protected-steps", File: file, Line: line,
-		Message: "T2: " + subject + ": a step decides what its scenario checks, so the owner approves it like the scenario",
+		Rule: "protected-steps", Criterion: "T2", File: file, Line: line, Subject: subject,
+		Fix: "a step decides what its scenario checks, so the owner approves it like the scenario",
 	}
 }
 

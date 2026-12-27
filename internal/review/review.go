@@ -51,10 +51,10 @@ func Build(ctx context.Context, c guard.Change) (Sheet, error) {
 		return Sheet{}, err
 	}
 	for _, f := range fs {
-		if f.Informs() {
-			s.Info = append(s.Info, Item{File: f.File, Line: f.Line, Text: f.Subject()})
+		if guard.Informs(f) {
+			s.Info = append(s.Info, Item{File: f.File, Line: f.Line, Text: f.Subject})
 		}
-		if !f.NeedsApproval() {
+		if !guard.NeedsApproval(f) {
 			continue
 		}
 		s.theirs = append(s.theirs, f)
@@ -67,7 +67,7 @@ func Build(ctx context.Context, c guard.Change) (Sheet, error) {
 }
 
 func item(ctx context.Context, dir string, f guard.Finding) Item {
-	text := f.Subject()
+	text := f.Subject
 	if f.Rule == "protected-dependency" {
 		text += " (" + dependencyLicense(ctx, dir, f) + ")"
 	}

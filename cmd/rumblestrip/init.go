@@ -100,7 +100,10 @@ func writeFiles(ctx context.Context, out io.Writer, o initOptions) error {
 			return fmt.Errorf("rumblestrip init: %w", err)
 		}
 	}
-	fs, err := initrepo.Files(initrepo.Options{Version: v, Owner: o.owner, OwnerEmail: o.ownerEmail, UpdatesBot: o.updatesBot, ClientID: o.clientID})
+	// WHY: the settings deny a force push to origin's default branch by its
+	// name.
+	branch := strings.TrimPrefix(git.Base(ctx, ".", ""), "origin/")
+	fs, err := initrepo.Files(initrepo.Options{Version: v, Owner: o.owner, OwnerEmail: o.ownerEmail, UpdatesBot: o.updatesBot, ClientID: o.clientID, Branch: branch})
 	if err != nil {
 		return err
 	}
