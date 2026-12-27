@@ -199,12 +199,13 @@ jobs:
       - name: Which commits has the owner approved?
         # Those the owner approved since they last requested changes, as
         # rumblestrip approved reads them: another member's approval counts
-        # for nothing. Each one's tree goes to rumblestrip review, from the
-        # API, so a commit a rebase left behind still counts: a protected
-        # file whose content is the one approved stays approved. A tree
-        # GitHub no longer gives approves nothing. The commit is fetched too,
-        # if the checkout lacks it: a power or a library's break is read
-        # again there once the code moves.
+        # for nothing. It writes each one's tree, from the API, for
+        # rumblestrip review, so a commit a rebase left behind still counts:
+        # a protected file whose content is the one approved stays
+        # approved. A tree GitHub no longer gives approves nothing; any
+        # other failure stops the job. The commit is fetched too, if the
+        # checkout lacks it: a power or a library's break is read again
+        # there once the code moves.
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
@@ -215,21 +216,20 @@ jobs:
         shell: bash
         run: |
           set -eu
-          mkdir -p "$RUNNER_TEMP/approved-trees"
-          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER")
+          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER" --trees "$RUNNER_TEMP/approved-trees")
           head=false
           for sha in $commits; do
             if [ "$sha" = "$HEAD" ]; then head=true; fi
-            tree="$RUNNER_TEMP/approved-trees/$sha"
-            gh api "repos/$REPO/git/trees/$sha?recursive=1" \
-              --jq '.tree[] | select(.type == "blob") | "\(.sha) \(.path)"' > "$tree" ||
-              { rm -f "$tree"; echo "::notice::GitHub gives no tree of approved commit $sha: what it approved holds no longer"; }
             git cat-file -e "$sha^{commit}" 2> /dev/null ||
               git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
               echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status
+        # rumblestrip review posts the comment, the label and the status. A
+        # bot's dependency update gets a comment and labels only when
+        # something of the owner's waits, or waited: the sheet says what.
+        # One that changes nothing of theirs merges without a word.
         id: sheet
         env:
           GH_TOKEN: ${{ github.token }}
@@ -242,40 +242,9 @@ jobs:
           UPDATE: ${{ needs.version.outputs.update }}
         shell: bash
         run: |
-          set -eu
-          review() { rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" "$@"; }
-          state=$(review --approval)
-          # A bot's dependency update gets a comment and labels only when
-          # something of the owner's waits, or waited: the sheet says what.
-          # One that changes nothing of theirs merges without a word.
-          url="https://github.com/$REPO/pull/$PR"
-          read_what="Rumblestrip's comment says what to read"
-          quiet=false
-          if [ "$UPDATE" = true ] && [ "$state" = none ] && [ -z "$(gh api "repos/$REPO/issues/$PR/comments?per_page=100" \
-            --jq '.[] | select(.body | startswith("<!-- rumblestrip -->")) | .id' | head -n 1)" ]; then
-            quiet=true
-          fi
-          if [ "$quiet" = false ]; then
-            sheet="$RUNNER_TEMP/sheet.md"
-            review > "$sheet"
-            url=$(rumblestrip comment --repo "$REPO" --pr "$PR" --sheet "$sheet")
-            review --labels | while read -r label; do
-              name=${label#?}
-              case $label in
-                +*) gh label create "$name" --repo "$REPO" --force --color FBCA04 --description "Waiting for the owner's approval: Rumblestrip's comment says what to read" > /dev/null
-                    gh pr edit "$PR" --repo "$REPO" --add-label "$name" > /dev/null ;;
-                -*) gh pr edit "$PR" --repo "$REPO" --remove-label "$name" > /dev/null 2>&1 || true ;;
-              esac
-            done
-          fi
-          case $state in
-            waiting) status=pending; description="Waiting for $OWNER's approval: $read_what" ;;
-            approved) status=success; description="Approved by $OWNER" ;;
-            *) status=success; description="Nothing to approve" ;;
-          esac
-          gh api "repos/$REPO/statuses/$HEAD" --method POST -f state="$status" -f context="Rumblestrip / Owner approval" \
-            -f description="$description" -f target_url="$url" > /dev/null
-          echo "approval=$state" >> "$GITHUB_OUTPUT"
+          approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" \
+            --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
+          echo "$approval" >> "$GITHUB_OUTPUT"
 
   check:
     # The job the ruleset requires: every gate passed. It runs whatever the
@@ -315,22 +284,10 @@ jobs:
           HEAD_REF: ${{ github.event.pull_request.head.ref }}
         shell: bash
         run: |
-          for _ in 1 2 3 4 5 6 7 8 9 10 11 12; do
-            stack=$(gh api "repos/$REPO/pulls/$PR" -H "X-GitHub-Api-Version: 2026-03-10" --jq '.stack.number // empty')
-            if [ -n "$stack" ]; then
-              echo "in stack $stack"
-              exit 0
-            fi
-            sleep 5
-          done
-          echo "::error title=Not in a stack::pull request #$PR is on $BASE_PR but in no stack: run gh stack link $BASE_PR $HEAD_REF, naming first every pull request of the stack $BASE_PR is in, if any, bottom to top"
-          {
-            echo "### ❌ Not in a stack"
-            echo
-            echo "This pull request goes into \`$BASE_PR\`, not the default branch, and is in no stack: GitHub would never move it onto the default branch once the one below merged. The agent makes the two one stack."
-          } >> "$GITHUB_STEP_SUMMARY"
-          exit 1
+          rumblestrip ci stack --repo "$REPO" --pr "$PR" --base "$BASE_PR" --head "$HEAD_REF" --step-summary "$GITHUB_STEP_SUMMARY"
       - name: Did every gate pass?
+        # rumblestrip ci verdict reads the run's jobs, writes the run's
+        # summary and the comment's status line, and fails when a gate did.
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -346,58 +303,9 @@ jobs:
           OFF: ${{ needs.version.outputs.off }}
         shell: bash
         run: |
-          set -eu
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
-            --jq '.jobs[] | select(.name | test(" / (Check|Merge)$") | not) | "\(.conclusion // "pending")\t\(.name | sub("^.* / "; ""))\t\(.html_url)"')
-          failed() { printf '%s\n' "$jobs" | awk -F '\t' -v link="$1" '$2 != "" && $1 != "success" && $1 != "skipped" {printf "%s%s", sep, (link ? "[" $2 "](" $3 ")" : $2); sep=", "}'; }
-          names=$(failed 0)
-          links=$(failed 1)
-          if [ -n "$names" ]; then
-            count=$(printf '%s' "$names" | awk -F ', ' '{print NF}')
-            if [ "$count" -eq 1 ]; then what="1 check fails"; them=it; else what="$count checks fail"; them=them; fi
-            status="❌ $what: $links. The agent fixes $them; the checks run again on its next push."
-            if [ "$APPROVAL" = waiting ]; then status="$status Meanwhile, what is yours to approve is below."; fi
-          elif [ "$NEEDS" != "success success success" ]; then
-            what="a job of Rumblestrip did not finish"
-            names=$what
-            status="❌ A job of Rumblestrip did not finish: re-run the failed jobs. That is Rumblestrip's or the runner's fault, not the change's."
-          elif [ "${CHANGES_CI:-}" = true ] && [ "$APPROVAL" = waiting ]; then
-            status="✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not."
-          elif [ "${CHANGES_CI:-}" = true ]; then
-            status="✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not."
-          elif [ "${HAS_APP:-true}" != true ] && [ "$BASE" = "$DEFAULT" ]; then
-            # Merge would stop on "No App to merge as", and can't say so here.
-            status="✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run \`rumblestrip init\` again in its clone."
-          elif [ "$APPROVAL" = waiting ]; then
-            status="✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."
-          elif [ "$BASE" != "$DEFAULT" ]; then
-            status="✅ Every check passes. It merges once the pull request below it in the stack has."
-          else
-            status="✅ Every check passes. Rumblestrip merges it now."
-          fi
-          {
-            printf 'Rumblestrip version\tWhich commit of Rumblestrip runs: the one this repository pins.\n'
-            printf 'Review sheet\tRumblestrip'"'"'s comment, the label, and your approval status.\n'
-            for f in "$RUNNER_TEMP"/rumblestrip-summary/*.row; do
-              if [ -f "$f" ]; then cat "$f"; fi
-            done
-          } > "$RUNNER_TEMP/rows.tsv"
-          {
-            printf '%s\n\n| | Check | What it checks |\n| --- | --- | --- |\n' "$status"
-            printf '%s\n' "$jobs" | ROWS="$RUNNER_TEMP/rows.tsv" awk -F '\t' '
-              BEGIN { while ((getline l < ENVIRON["ROWS"]) > 0) { split(l, f, "\t"); what[f[1]] = f[2] } }
-              $2 != "" { printf "| %s | [%s](%s) | %s |\n", ($1 == "success" ? "✅" : ($1 == "skipped" ? "➖" : "❌")), $2, $3, what[$2] }'
-            printf '%s' "${OFF:-[]}" | jq -r '.[] | "| ⏸️ | \(.title) | Turned off by the owner: \(.why) |"'
-            echo
-            for f in "$RUNNER_TEMP"/rumblestrip-summary/*.md; do
-              if [ -f "$f" ]; then cat "$f"; fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-          rumblestrip comment --repo "$REPO" --pr "$PR" --status "$status"
-          if [ -n "$names" ]; then
-            echo "$what: $names"
-            exit 1
-          fi
+          rumblestrip ci verdict --repo "$REPO" --pr "$PR" --run "$RUN" --base "$BASE" --default "$DEFAULT" --needs "$NEEDS" \
+            --approval "$APPROVAL" --changes-ci "$CHANGES_CI" --has-app "$HAS_APP" --off "$OFF" \
+            --summary "$RUNNER_TEMP/rumblestrip-summary" --step-summary "$GITHUB_STEP_SUMMARY"
 
   merge:
     # A pull request into the default branch merges once every gate passed
