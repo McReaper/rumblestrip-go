@@ -1,6 +1,7 @@
 package pretool
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -48,10 +49,89 @@ func gh(args []string) Refusal {
 	return ""
 }
 
-// WHY: the rulesets are the owner's, whatever gh api does with them.
+var (
+	apiMerge = regexp.MustCompile(`pulls/[^/]+/merge\b|(^|/)merges\b|\b(mergePullRequest|enablePullRequestAutoMerge|mergeBranch|enqueuePullRequest)\b`)
+	apiRef   = regexp.MustCompile(`git/refs\b|(^|/)contents/|\b(createRef|updateRefs?|deleteRef|createCommitOnBranch)\b`)
+	apiRules = regexp.MustCompile(`rulesets|\b(create|update|delete)RepositoryRuleset\b`)
+)
+
+// WHY: gh api merges a pull request or a branch, or moves a branch, as gh
+// pr merge and git push do, by its endpoint and method, or a GraphQL
+// mutation; its other fields are text. A read can't write, whatever it
+// reads, but the rulesets.
 func api(args []string) Refusal {
-	if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "rulesets") }) {
+	c := apiCallOf(args)
+	target := c.endpoint + " " + c.query
+	switch {
+	case hasUnknown(c.method) || c.writes() && hasUnknown(c.endpoint):
+		return built
+	case apiRules.MatchString(target):
 		return "T2: the rulesets are the owner's: never change them"
+	case !c.writes():
+		return ""
+	case apiMerge.MatchString(target):
+		return merging
+	case apiRef.MatchString(target):
+		return "T2: a branch moves by a push, which the hook judges: push with git"
+	case strings.HasSuffix(c.endpoint, "graphql") && (c.input || hasUnknown(c.query) || strings.HasPrefix(c.query, "@")):
+		return "T2: a GraphQL query from a file or built at run time can't be told: write it out in -f query="
 	}
 	return ""
+}
+
+type apiCall struct {
+	endpoint, method, query string
+	fields, input           bool
+}
+
+// WHY: with a field or --input, and no method, gh api posts.
+func (c apiCall) writes() bool {
+	if c.method == "" {
+		return c.fields || c.input
+	}
+	return !strings.EqualFold(c.method, "GET")
+}
+
+// WHY: gh api's first word that is neither a flag nor a flag's value is
+// its endpoint; a flag takes its value joined, -XPUT or --method=PUT, or
+// as the next word.
+func apiCallOf(args []string) apiCall {
+	var c apiCall
+	for i := 0; i < len(args); i++ {
+		name, value, joined := apiFlag(args[i])
+		if !joined && slices.Contains(strings.Fields("-X --method -f --raw-field -F --field -H --header --input -q --jq -t --template --cache -p --preview --hostname"), name) && i+1 < len(args) {
+			i++
+			value = args[i]
+		}
+		c.set(name, value)
+	}
+	return c
+}
+
+func apiFlag(word string) (name, value string, joined bool) {
+	switch {
+	case strings.HasPrefix(word, "--"):
+		return strings.Cut(word, "=")
+	case strings.HasPrefix(word, "-") && len(word) > 2:
+		return word[:2], word[2:], true
+	}
+	return word, "", false
+}
+
+func (c *apiCall) set(name, value string) {
+	switch name {
+	case "-X", "--method":
+		c.method = value
+	case "-f", "--raw-field", "-F", "--field":
+		c.fields = true
+		if q, ok := strings.CutPrefix(value, "query="); ok {
+			c.query = q
+		}
+	case "--input":
+		c.input = true
+	default:
+		if !strings.HasPrefix(name, "-") && c.endpoint == "" {
+			c.endpoint = name
+		}
+	}
 }

@@ -62,6 +62,7 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		"alias p='git push -f'; p":                      "an alias hides",
 		"git push origin \"$BRANCH\"":                   "built at run time",
 		"find . -exec git push -f \\;":                  "a force push rewrites",
+		"gh api -X PUT repos/o/r/pulls/12/merge":        "never merge it",
 		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":           "another config file",
 		"git -c remote.origin.push=+HEAD:main push":     "push refspec",
 		"git merge --no-verify feat/x":                  "a merge runs its hooks",
