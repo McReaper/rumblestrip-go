@@ -59,9 +59,11 @@ jobs:
         # A rule the change brings judges all of Rumblestrip here, so what it
         # finds is fixed in this change, not in the next one. Its gates are
         # rumblestrip check's, less those .rumblestrip/gates.json turns off.
+        # Its base is the pull request's own: in a stack, the run's base_ref
+        # names the stack's base, and the guard would count the whole stack.
         if: github.event_name == 'pull_request'
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.event.pull_request.base.ref }}
         run: |
           docker exec --env BASE ci sh -euc '
             go build -o /tmp/rumblestrip ./cmd/rumblestrip
