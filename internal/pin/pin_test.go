@@ -24,6 +24,12 @@ func TestACallerPinsRumblestripOnItsUsesLine(t *testing.T) {
 	if got, ok := pin.First([]byte(caller), "renovate"); ok {
 		t.Errorf("First(renovate) = %+v, want none", got)
 	}
+	uses := "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit
+	for _, l := range []string{"#" + uses + " # v0.1.0", uses + " # v0.1.0 more", uses + "0", uses + " v0.1.0", "  - run: echo '" + uses + "'"} {
+		if got, ok := pin.ReadLine(l); ok {
+			t.Errorf("ReadLine(%q) = %+v, want no pin", l, got)
+		}
+	}
 	if got := pin.Image(commit); got != "ghcr.io/mcreaper/rumblestrip:sha-"+commit {
 		t.Errorf("Image = %s", got)
 	}

@@ -8,7 +8,6 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
-	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -57,7 +56,7 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 	if r.list {
 		return listGates(out, r.o)
 	}
-	r.o.Base = git.Base(cmd.Context(), dir, r.o.Base)
+	r.o.Base = baseOf(cmd.Context(), dir, r.o.Base)
 	results, err := check.Run(cmd.Context(), r.o)
 	if err != nil {
 		return err

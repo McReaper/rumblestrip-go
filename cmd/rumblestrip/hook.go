@@ -13,7 +13,6 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
-	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gitleaks"
 	"github.com/McReaper/rumblestrip-go/internal/pretool"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
@@ -109,7 +108,7 @@ func sessionStartHook(cmd *cobra.Command, _ []string) error {
 // nothing has changed yet, so the docs come as what a change to the code
 // will owe.
 func docsOwed(ctx context.Context, dir string) []staledocs.Doc {
-	r, err := staledocs.Status(ctx, dir, git.Base(ctx, dir, ""))
+	r, err := staledocs.Status(ctx, dir, baseOf(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}
@@ -177,7 +176,7 @@ func beforePush(cmd *cobra.Command, dir string) error {
 	if root, err := moduleRoot(dir); err == nil {
 		o.Dir = root
 	}
-	o.Base = git.Base(cmd.Context(), o.Dir, "")
+	o.Base = baseOf(cmd.Context(), o.Dir, "")
 	results, err := check.Run(cmd.Context(), o)
 	if err != nil {
 		if _, werr := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: the check before the push couldn't run: "+err.Error()); werr != nil {
@@ -228,7 +227,7 @@ func moduleRoot(dir string) (string, error) {
 }
 
 func bypassLines(ctx context.Context, dir string) []string {
-	d, err := guard.Read(ctx, dir, git.Base(ctx, dir, ""))
+	d, err := guard.Read(ctx, dir, baseOf(ctx, dir, ""))
 	if err != nil {
 		return nil
 	}

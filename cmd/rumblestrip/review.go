@@ -13,7 +13,6 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
-	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/version"
 	"github.com/spf13/cobra"
@@ -95,7 +94,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
-	o.base = git.Base(ctx, dir, o.base)
+	o.base = baseOf(ctx, dir, o.base)
 	s, err := review.Build(ctx, dir, o.base)
 	if err != nil {
 		return review.Sheet{}, err

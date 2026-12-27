@@ -12,7 +12,6 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/mutate"
-	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/spf13/cobra"
 )
 
@@ -43,7 +42,7 @@ func runMutate(ctx context.Context, out io.Writer, o mutateOptions) error {
 	if err != nil {
 		return fmt.Errorf("mutate: %w", err)
 	}
-	o.base = git.Base(ctx, dir, o.base)
+	o.base = baseOf(ctx, dir, o.base)
 	r, err := mutate.Run(ctx, dir, o.base)
 	if err != nil {
 		return fmt.Errorf("mutate: %w", err)

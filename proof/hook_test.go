@@ -78,15 +78,24 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 }
 
 // WHY: an app's default branch may be another than main. The hooks judge
-// a change against origin's, as origin/HEAD names it: here trunk, where a
-// commit that hides code from the checks is refused before it is made.
+// a change against origin's: here trunk, where a commit that hides code
+// from the checks is refused before it is made. In the image, git can't
+// ask a private origin, so the launcher names the branch git on the host
+// reads; otherwise origin/HEAD does.
 func TestTheHooksJudgeAChangeAgainstOriginsDefaultBranch(t *testing.T) {
 	dir := changeOf(t, caseNamed(t, "guard-bypass"))
 	gitIn(t, dir, "update-ref", "refs/remotes/origin/trunk", "base")
-	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
-	out, code := hookRun(t, bash(t, dir, "git commit -m more"), "pre-tool")
-	if code != 2 || !strings.Contains(out, "fix these before you commit") || !strings.Contains(out, "suppress.go:8: bypass-suppression") {
-		t.Errorf("a commit with a bypass, on a branch of trunk: exit %d\n%s", code, out)
+	for _, named := range []string{"the launcher", "origin/HEAD"} {
+		if named == "the launcher" {
+			t.Setenv("RUMBLESTRIP_DEFAULT_BRANCH", "origin/trunk")
+		} else {
+			t.Setenv("RUMBLESTRIP_DEFAULT_BRANCH", "")
+			gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+		}
+		out, code := hookRun(t, bash(t, dir, "git commit -m more"), "pre-tool")
+		if code != 2 || !strings.Contains(out, "fix these before you commit") || !strings.Contains(out, "suppress.go:8: bypass-suppression") {
+			t.Errorf("a commit with a bypass, on a branch of trunk %s names: exit %d\n%s", named, code, out)
+		}
 	}
 }
 

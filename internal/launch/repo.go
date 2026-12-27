@@ -8,6 +8,7 @@
 package launch
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -25,12 +26,19 @@ import (
 // Rumblestrip version.
 var ErrNoPin = errors.New("pins no Rumblestrip version: the owner runs rumblestrip init")
 
+// DefaultBranchEnv is the variable that gives the checks in the image
+// origin's default branch, as git on the host names it.
+const DefaultBranchEnv = "RUMBLESTRIP_DEFAULT_BRANCH"
+
 // Repo is the checkout a command runs in, as the launcher needs it.
 type Repo struct {
 	Root     string // the checkout's top level, as git names it
 	Prefix   string // where the command runs, from Root, ending in /
 	Pin      string // the commit rumblestrip.yml pins
 	Autocrlf string // core.autocrlf here, which git in the image takes too
+	// DefaultBranch is origin's default branch, as git here names it, which
+	// the checks in the image take; empty when git can't tell.
+	DefaultBranch string
 	// Worktree is the git directory of a linked worktree, from the main
 	// checkout's, "worktrees/<name>"; empty in a main checkout.
 	Worktree  string
@@ -55,11 +63,20 @@ func Load(ctx context.Context, dir string) (Repo, error) {
 		return Repo{}, err
 	}
 	r.Prefix = strings.TrimSpace(prefix)
-	r.Autocrlf = config(ctx, dir, "core.autocrlf")
-	if r.Autocrlf == "" {
-		r.Autocrlf = "false"
-	}
+	r.Autocrlf = cmp.Or(config(ctx, dir, "core.autocrlf"), "false")
+	r.DefaultBranch = defaultBranch(ctx, dir)
 	return r, r.readWorktree(ctx)
+}
+
+// WHY: with no origin/HEAD, git asks origin for its default branch. git in
+// the image has none of the user's credentials to ask a private one, so
+// git here asks.
+func defaultBranch(ctx context.Context, dir string) string {
+	branch, err := git.DefaultBranch(ctx, dir)
+	if err != nil {
+		return ""
+	}
+	return branch
 }
 
 // WHY: a linked worktree's .git is a file naming its git directory, inside

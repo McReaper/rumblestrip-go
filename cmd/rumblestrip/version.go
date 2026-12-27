@@ -10,6 +10,7 @@ import (
 
 	"github.com/spf13/cobra"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gomod"
 	"github.com/McReaper/rumblestrip-go/internal/version"
 )
@@ -35,7 +36,7 @@ func proxyTag(stderr io.Writer) version.Tag {
 	return func(ctx context.Context, commit string) (string, error) {
 		ctx, cancel := context.WithTimeout(ctx, tagWait)
 		defer cancel()
-		v, err := gomod.Version(ctx, rumblestripModule, commit)
+		v, err := gomod.Version(ctx, pin.Module, commit)
 		if errors.Is(err, context.DeadlineExceeded) {
 			err = fmt.Errorf("the module proxy didn't answer in %s", tagWait)
 		}

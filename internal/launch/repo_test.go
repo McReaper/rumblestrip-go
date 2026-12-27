@@ -44,6 +44,19 @@ func pinned(t *testing.T) string {
 	return dir
 }
 
+// WHY: git on the host names origin's default branch, from origin/HEAD;
+// with no origin, it names none.
+func TestTheLauncherReadsOriginsDefaultBranchOnTheHost(t *testing.T) {
+	dir := pinned(t)
+	if r, err := launch.Load(t.Context(), dir); err != nil || r.DefaultBranch != "" {
+		t.Errorf("no origin: Load = %+v, %v, want no default branch", r, err)
+	}
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	if r, err := launch.Load(t.Context(), dir); err != nil || r.DefaultBranch != "origin/trunk" {
+		t.Errorf("origin/HEAD at trunk: Load = %+v, %v, want origin/trunk", r, err)
+	}
+}
+
 // WHY: the launcher reads the pin from the checkout's rumblestrip.yml, and
 // where in the checkout the command runs; git's line endings there default
 // to none.

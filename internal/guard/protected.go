@@ -192,7 +192,7 @@ func renamed(d Diff) []Finding {
 		return nil
 	}
 	what := "the module line moves to " + d.HeadModule
-	if d.HeadModule == rumblestrip {
+	if d.HeadModule == pin.Module {
 		what += ", Rumblestrip's own path, and approving it lifts the size limit, since Rumblestrip judges its own size"
 	}
 	return []Finding{{

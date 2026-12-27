@@ -7,6 +7,9 @@ import "regexp"
 // Repository is Rumblestrip's repository on GitHub, as owner/name.
 const Repository = "McReaper/rumblestrip-go"
 
+// Module is the path of Rumblestrip's Go module.
+const Module = "github.com/" + Repository
+
 // ImageRepository is the repository of Rumblestrip's image on ghcr.io.
 const ImageRepository = "mcreaper/rumblestrip"
 
