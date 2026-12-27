@@ -26,10 +26,12 @@ const (
 )
 
 // Check judges sandbox pull requests as whoever API acts as. Published
-// says whether Rumblestrip's image has a tag.
+// says whether Rumblestrip's image has a tag. At names the commit the
+// judge runs at, which must be the candidate's.
 type Check struct {
 	API       ghapi.API
 	Published func(ctx context.Context, tag string) (bool, error)
+	At        func(ctx context.Context) (string, error)
 }
 
 // Report is what a check saw, line by line, and what it found wrong.
@@ -66,6 +68,9 @@ func (c Check) Run(ctx context.Context, number int) (Report, error) {
 		return r, err
 	}
 	r.saw("The pull request: %s, at %.7s, moves Rumblestrip to %s (%s).", pr.url, pr.head, pr.to.version, pr.to.commit)
+	if err := c.atCandidate(ctx, pr.to.commit); err != nil {
+		return r, err
+	}
 	if err := c.ready(ctx, pr.to.commit); err != nil {
 		return r, err
 	}
@@ -81,6 +86,20 @@ func (c Check) Run(ctx context.Context, number int) (Report, error) {
 		r.saw("Left for the owner: approve and merge %s, then tag %s. GitHub refuses the approval of whoever opened the pull request (#126): if that is the owner, they merge it without one.", pr.url, pr.to.commit)
 	}
 	return r, nil
+}
+
+// WHY: the judge plans the gates from its own code, so it judges only from
+// the candidate's commit: a clone ahead of it or behind it would plan
+// another list.
+func (c Check) atCandidate(ctx context.Context, commit string) error {
+	at, err := c.At(ctx)
+	if err != nil {
+		return fmt.Errorf("the commit this clone is at: %w", err)
+	}
+	if at != commit {
+		return fmt.Errorf("this clone is at %.7s, not at %.7s, the candidate: run git checkout %s here, then this again", at, commit, commit)
+	}
+	return nil
 }
 
 // WHY: init moves every caller to one Rumblestrip, so the pins the pull
