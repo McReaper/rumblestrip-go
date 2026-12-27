@@ -46,7 +46,7 @@ func TestArchitectureJudgesAnAppWithoutEveryPart(t *testing.T) {
 	}
 	small["internal/platform/clock/clock.go"] = "package clock\n\nimport \"example.com/small/internal/notes\"\n\nvar _ = notes.Run\n"
 	r := archGate(t, smallApp(t, small))
-	if len(r.Findings) != 1 || !strings.Contains(r.Findings[0], "internal/platform/clock/clock.go:3: platform-import: E1: the platform imports module example.com/small/internal/notes") {
+	if len(r.Findings) != 1 || !strings.Contains(r.Findings[0].String(), "internal/platform/clock/clock.go:3: platform-import: E1: the platform imports module example.com/small/internal/notes") {
 		t.Errorf("a small app's platform importing a module: %v, want its platform-import alone", r.Findings)
 	}
 }
@@ -67,7 +67,7 @@ func TestArchitectureCountsEachProgramsFunctionsOnce(t *testing.T) {
 	}
 	small["cmd/small/more.go"] = "package main\n\nfunc e() {}\n"
 	r := archGate(t, smallApp(t, small))
-	if len(r.Findings) != 1 || !strings.HasPrefix(r.Findings[0], "cmd/small/more.go:3: cmd-functions: E7: package main in cmd/small declares 7 functions, more than 6") {
+	if len(r.Findings) != 1 || !strings.HasPrefix(r.Findings[0].String(), "cmd/small/more.go:3: cmd-functions: E7: package main in cmd/small declares 7 functions, more than 6") {
 		t.Errorf("a seventh function: %v, want its cmd-functions alone, on it", r.Findings)
 	}
 }

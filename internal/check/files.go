@@ -62,7 +62,7 @@ func actionlintGate(ctx context.Context, o Options) Result {
 		return Result{Err: err}
 	}
 	out, err := run.Command(ctx, o.Dir, append([]string{"actionlint", "-oneline"}, files...)...)
-	return ran{out, err}.result(1, out.Stdout)
+	return ran{out, err}.result(1, nonEmpty(out.Stdout))
 }
 
 var zizmorLine = regexp.MustCompile(`^::\w+ file=([^,]+),line=(\d+),title=([^:]+)::[^:]*:\d+: (.*)$`)
@@ -103,7 +103,7 @@ func shellcheckGate(ctx context.Context, o Options) Result {
 		return Result{Err: err}
 	}
 	out, err := run.Command(ctx, o.Dir, append([]string{"shellcheck", "--norc", "-f", "gcc"}, scripts...)...)
-	return ran{out, err}.result(1, out.Stdout)
+	return ran{out, err}.result(1, nonEmpty(out.Stdout))
 }
 
 // WHY: a git hook has no extension; its first line says it is a script.

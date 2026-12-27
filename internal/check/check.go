@@ -16,6 +16,7 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
+	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 	"github.com/McReaper/rumblestrip-go/internal/pr"
@@ -48,8 +49,8 @@ type Result struct {
 	Gate     string
 	Title    string
 	Purpose  string
-	Findings []string
-	Notes    []string
+	Findings []finding.Finding
+	Notes    []finding.Finding
 	Err      error
 	// Off says why the owner turned the gate off: it didn't run.
 	Off string
@@ -215,8 +216,14 @@ func failed(err error) Result {
 }
 
 func found(lines []string) Result {
-	slices.Sort(lines)
-	return Result{Findings: slices.Compact(lines)}
+	return Result{Findings: unique(read(lines))}
+}
+
+// WHY: the log lists a gate's findings in the order of their lines, each
+// once: a per-system gate finds most things on every system.
+func unique(fs []finding.Finding) []finding.Finding {
+	slices.SortFunc(fs, func(a, b finding.Finding) int { return strings.Compare(a.String(), b.String()) })
+	return slices.CompactFunc(fs, func(a, b finding.Finding) bool { return a.String() == b.String() })
 }
 
 func rel(dir, file string) string {
