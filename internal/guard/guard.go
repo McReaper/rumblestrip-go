@@ -105,6 +105,12 @@ func (f Finding) PullRequestOnly() bool {
 	return f.Rule == "spec-alone" || strings.HasPrefix(f.Rule, "size-")
 }
 
+// Informs reports whether f is for the owner to read on the sheet, and
+// neither waits for them nor blocks: an MCP tool's new words.
+func (f Finding) Informs() bool {
+	return strings.HasPrefix(f.Rule, "info-")
+}
+
 // Blocking returns the findings that fail the guard: the broken rules.
 // What is the owner's to approve never does, here or in CI: the review
 // sheet's job holds the merge for it, through the owner's approval status.
@@ -113,7 +119,7 @@ func (f Finding) PullRequestOnly() bool {
 func Blocking(fs []Finding, pullRequest bool) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() && (pullRequest || !f.PullRequestOnly()) {
+		if !f.NeedsApproval() && !f.Informs() && (pullRequest || !f.PullRequestOnly()) {
 			out = append(out, f)
 		}
 	}

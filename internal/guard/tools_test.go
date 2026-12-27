@@ -28,7 +28,7 @@ func addNote() mcp.Tool {
 func subjects(fs []guard.Finding) []string {
 	var out []string
 	for _, f := range fs {
-		if f.File != "cmd/notes" || f.Rule != "protected-tools" || !f.NeedsApproval() {
+		if f.File != "cmd/notes" || (f.Rule != "protected-tools" || !f.NeedsApproval()) && f.Rule != "info-tools" {
 			out = append(out, "not the owner's, in cmd/notes: "+f.Message)
 		}
 		out = append(out, f.Subject())
@@ -41,7 +41,8 @@ func server(tools ...mcp.Tool) []guard.Server {
 }
 
 // WHY: what an agent's call may hold changes, in the owner's words, and
-// an argument named like a schema's keyword is an argument.
+// an argument named like a schema's keyword is an argument. New words
+// tell the agent how to call: the sheet shows them, nothing waits.
 func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 	changed := addNote()
 	changed.InputSchema = map[string]any{
@@ -66,9 +67,30 @@ func TestEachChangeToAToolsCallIsTheOwnersInPlainWords(t *testing.T) {
 		"the `add_note` tool's result changes",
 		"the `add_note` tool's effect moves from adding only to overwriting or deleting",
 		"a new tool, `list_notes`",
+		"the `add_note` tool's argument `title` now reads `the title, in another word`",
 	}
 	if diff := cmp.Diff(want, got); diff != "" {
 		t.Errorf("(-want +got):\n%s", diff)
+	}
+	reworded := addNote()
+	reworded.Description = "Adds a note."
+	reworded.InputSchema["examples"] = []any{map[string]any{"title": "Bread"}}
+	reworded.InputSchema["required"] = []any{"title"}
+	fs := guard.ToolChanges(server(addNote()), server(reworded))
+	if len(fs) != 1 || fs[0].NeedsApproval() || !fs[0].Informs() || len(guard.Blocking(fs, true)) != 0 ||
+		fs[0].Subject() != "the `add_note` tool's description now reads `Adds a note.`" {
+		t.Errorf("a new description and example: %v; want the description, for information", fs)
+	}
+}
+
+// WHY: the names an object requires and the values an enum allows are
+// sets, in any order, however deep in the schema.
+func TestASetReorderedIsNoChange(t *testing.T) {
+	before, after := addNote(), addNote()
+	before.OutputSchema = map[string]any{"properties": map[string]any{"kind": map[string]any{"enum": []any{"a", "b"}}}, "required": []any{"id", "kind"}}
+	after.OutputSchema = map[string]any{"properties": map[string]any{"kind": map[string]any{"enum": []any{"b", "a"}}}, "required": []any{"kind", "id"}}
+	if got := guard.ToolChanges(server(before), server(after)); len(got) != 0 {
+		t.Errorf("a reordered enum and required: %v", got)
 	}
 }
 
