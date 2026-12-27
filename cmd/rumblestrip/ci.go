@@ -20,7 +20,7 @@ import (
 
 func ciCommand(out io.Writer) *cobra.Command {
 	cmd := &cobra.Command{Use: "ci", Short: "Take the decisions an app's merge check takes on GitHub (CI's)", Args: cobra.NoArgs}
-	cmd.AddCommand(ciGatesCommand(out), ciStackCommand(out), ciVerdictCommand(out))
+	cmd.AddCommand(ciGatesCommand(out), ciStackCommand(out), ciVerdictCommand(out), ciMergeCommand(out))
 	return cmd
 }
 
@@ -29,8 +29,7 @@ func ciGatesCommand(out io.Writer) *cobra.Command {
 	cmd := required(leaf("gates", "Print the gates that judge a pull request, those the owner turned off, whether it is a bot's dependency update alone, and whether it changes the CI, as the step's outputs", func(cmd *cobra.Command) error {
 		return runCIGates(cmd, out, c)
 	}), "repo", "pr", "author", "head", "base")
-	cmd.Flags().StringVar(&c.Repo, "repo", "", "the pull request's repository, owner/name")
-	cmd.Flags().IntVar(&c.Number, "pr", 0, "the pull request's number")
+	pullRequestFlags(cmd, &c.Repo, &c.Number)
 	cmd.Flags().StringVar(&c.Author, "author", "", "the login that opened it")
 	cmd.Flags().StringVar(&c.UpdatesBot, "updates-bot", "", "the caller's updates bot, whose pull requests are dependency updates, besides Dependabot's and Renovate's")
 	cmd.Flags().StringVar(&c.Head, "head", "", "the commit the run judges")
@@ -74,6 +73,12 @@ func outputs(out io.Writer, values ...output) error {
 		return fmt.Errorf("ci: %w", err)
 	}
 	return nil
+}
+
+// WHY: every CI command acts on a pull request, which two flags name.
+func pullRequestFlags(cmd *cobra.Command, repo *string, number *int) {
+	cmd.Flags().StringVar(repo, "repo", "", "the pull request's repository, owner/name")
+	cmd.Flags().IntVar(number, "pr", 0, "the pull request's number")
 }
 
 // WHY: CI's commands act on what their flags name: one left out, empty,
@@ -128,8 +133,7 @@ func ciStackCommand(out io.Writer) *cobra.Command {
 	cmd := required(leaf("stack", "Wait a minute for a pull request on another branch than the default one to be in a stack, and fail saying how to stack it if it isn't", func(cmd *cobra.Command) error {
 		return runCIStack(cmd, out, o)
 	}), "repo", "pr", "base", "head", "step-summary")
-	cmd.Flags().StringVar(&o.stacked.Repo, "repo", "", "the pull request's repository, owner/name")
-	cmd.Flags().IntVar(&o.stacked.Number, "pr", 0, "the pull request's number")
+	pullRequestFlags(cmd, &o.stacked.Repo, &o.stacked.Number)
 	cmd.Flags().StringVar(&o.stacked.Base, "base", "", "the branch it goes into")
 	cmd.Flags().StringVar(&o.stacked.Head, "head", "", "its own branch")
 	cmd.Flags().StringVar(&o.summary, "step-summary", "", "the run's summary, where it says why it fails")
@@ -173,8 +177,7 @@ func ciVerdictCommand(out io.Writer) *cobra.Command {
 		return runCIVerdict(cmd, out, o)
 	}), "repo", "pr", "run", "needs", "step-summary")
 	f := cmd.Flags()
-	f.StringVar(&o.run.Repo, "repo", "", "the pull request's repository, owner/name")
-	f.IntVar(&o.run.Number, "pr", 0, "the pull request's number")
+	pullRequestFlags(cmd, &o.run.Repo, &o.run.Number)
 	f.Int64Var(&o.run.ID, "run", 0, "the run's ID")
 	f.StringVar(&o.run.Base, "base", "", "the branch the pull request goes into")
 	f.StringVar(&o.run.Default, "default", "", "the repository's default branch")
@@ -215,4 +218,45 @@ func runCIVerdict(cmd *cobra.Command, out io.Writer, o verdictOptions) error {
 		return err
 	}
 	return errFindings
+}
+
+func ciMergeCommand(out io.Writer) *cobra.Command {
+	var m ci.Merge
+	cmd := required(leaf("merge", "Merge a pull request through GitHub's asynchronous merge, and say in the comment where it went", func(cmd *cobra.Command) error {
+		return runCIMerge(cmd, out, m)
+	}), "repo", "pr", "head", "default", "owner")
+	pullRequestFlags(cmd, &m.Repo, &m.Number)
+	f := cmd.Flags()
+	f.StringVar(&m.Head, "head", "", "the commit the run judged, which the merge must be of")
+	f.StringVar(&m.Default, "default", "", "the repository's default branch, which it goes into")
+	f.StringVar(&m.Owner, "owner", "", "the owner's login, the merge commit's co-author")
+	f.StringVar(&m.Release, "release", "", "the Rumblestrip that merges it, which the merge commit names")
+	return cmd
+}
+
+// WHY: the comment's status line says where the merge went, and so does
+// the log; a merge GitHub didn't make fails the step with an annotation.
+// GitHub answers 5xx now and then.
+func runCIMerge(cmd *cobra.Command, out io.Writer, m ci.Merge) error {
+	api := ghapi.Retrying{API: ghapi.GH{}}
+	m.API = api
+	merged, err := m.Land(cmd.Context())
+	var refused ci.Refusal
+	switch {
+	case errors.As(err, &refused):
+		merged.Status = refused.Status
+		_, err = fmt.Fprintf(out, "::error title=%s::%s\n", refused.Title, refused.Detail)
+	case err == nil:
+		_, err = fmt.Fprintln(out, merged.Log)
+	}
+	if err == nil && merged.Status != "" {
+		err = comment.Comment{API: api, Repo: m.Repo, Number: m.Number}.Restatus(cmd.Context(), merged.Status)
+	}
+	if err == nil && merged.Status != "" {
+		_, err = fmt.Fprintln(out, merged.Status)
+	}
+	if err == nil && refused.Status != "" {
+		return errFindings
+	}
+	return err
 }
