@@ -1,4 +1,6 @@
 # M6: main forgets to register the module's tools on the MCP surface. Every unit test passes; only the built program shows it.
-# The smoke test fails in the tests' gate, and the spec's scenario in the spec's gate, which runs it alone.
+# Rumblestrip's own smoke test and the template's fail in the tests' gate, and the spec's scenario in the spec's gate, which
+# runs it alone.
+test/smoke cmd/notes:0 ^M6: notes mcp serves no tool: an agent finds nothing to call; register the module's tools$
 test/TestTheBuiltProgramAnswersEveryToolAndCommandWithItsExample cmd/notes/smoke_test.go:"the program serves no tool" the program serves no tool
 spec/spec-fails features/notes.feature:"Scenario: An agent adds a note over MCP" "An agent adds a note over MCP, then finds it in the list" fails: .*unknown tool "add_note"

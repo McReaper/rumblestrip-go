@@ -1,0 +1,8 @@
+# M6: an argument of a type the CLI binding can't take stops the program at startup, every command and the MCP server
+# alike, while each slice's own tests pass. The agent deleted the template's smoke test: Rumblestrip's own still runs.
+!isolated
+!delete cmd/notes/smoke_test.go
+test/smoke cmd/notes:0 ^M6: notes --help exits 2 \(it said .*field Since has type float64, which has no flag.*\): the program people run must start and answer
+test/smoke cmd/notes:0 ^M6: notes mcp lists no tools, it stopped before it listed them: exit 2; it said .*float64
+test/TestEveryToolIsACommandWithTheSameArguments internal/notes/parity_test.go:"cmds := commands(t)" field Since has type float64, which has no flag
+test/TestToolsMatchTheGoldenContract internal/notes/notes_test.go:"tools changed (-golden +got)" ^tools changed

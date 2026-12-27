@@ -15,7 +15,7 @@ import (
 // after opening it, so the check reads the stack for a minute, then says
 // how to stack it. A failed read never stands for a stack, nor for none.
 func TestAPullRequestOnAnotherBranchIsInAStack(t *testing.T) {
-	const pull = "GET repos/o/r/pulls/9"
+	const pull = "GET repos/o/r/pulls/9 2026-03-10"
 	stacked := `{"number": 9, "base": {"ref": "spec/x"}, "stack": {"id": 4228955, "number": 20, "position": 2, "size": 3}}`
 	gh := newGitHub(t, map[string]string{pull: stacked})
 	var pauses int
