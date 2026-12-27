@@ -21,24 +21,20 @@ import (
 // WHY: only pkg/ holds libraries other programs import, and only an
 // incompatible change breaks them: that one is the owner's call (E5). An
 // app's contract with its users is its spec.
-func apiChanges(ctx context.Context, dir string, d Diff) (items []Finding, err error) {
-	pkgs := libraryPackages(d)
+func apiChanges(ctx context.Context, r *reading) (items []Finding, err error) {
+	pkgs := libraryPackages(r.d)
 	if len(pkgs) == 0 {
 		return nil, nil
 	}
-	module, err := modulePath(dir)
+	module, err := modulePath(r.Dir)
 	if err != nil {
 		return nil, err
 	}
-	old, err := os.MkdirTemp("", "rumblestrip-review-*")
+	old, err := r.baseTree(ctx)
 	if err != nil {
-		return nil, fmt.Errorf("make the base's directory: %w", err)
-	}
-	defer func() { err = errors.Join(err, os.RemoveAll(old)) }()
-	t := trees{head: dir, base: old, module: module}
-	if err := t.extractBase(ctx, d.Base); err != nil {
 		return nil, err
 	}
+	t := trees{head: r.Dir, base: old, module: module}
 	for _, p := range pkgs {
 		more, err := t.packageAPI(ctx, p)
 		if err != nil {
@@ -162,6 +158,40 @@ func readGoMod(dir string) (_ goMod, err error) {
 func modulePath(dir string) (string, error) {
 	m, err := readGoMod(dir)
 	return m.path, err
+}
+
+// WHY: a run of the guard reads the change once, and the base's tree once
+// too, extracted by the first rule that compares with it.
+type reading struct {
+	Change
+	d    Diff
+	tree string
+	err  error
+}
+
+func (r *reading) baseTree(ctx context.Context) (string, error) {
+	if r.tree == "" && r.err == nil {
+		r.tree, r.err = extractTree(ctx, r.Dir, r.d.Base)
+	}
+	return r.tree, r.err
+}
+
+func (r *reading) remove() error {
+	if r.tree == "" {
+		return nil
+	}
+	return os.RemoveAll(r.tree)
+}
+
+func extractTree(ctx context.Context, head, commit string) (string, error) {
+	dir, err := os.MkdirTemp("", "rumblestrip-base-*")
+	if err != nil {
+		return "", fmt.Errorf("make the base's directory: %w", err)
+	}
+	if err := (trees{head: head, base: dir}).extractBase(ctx, commit); err != nil {
+		return "", errors.Join(err, os.RemoveAll(dir))
+	}
+	return dir, nil
 }
 
 // WHY: git archive writes the base's tree without touching the repository:
