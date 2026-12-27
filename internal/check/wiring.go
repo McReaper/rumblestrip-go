@@ -48,7 +48,7 @@ func wiringFinding(fset *token.FileSet, pkg string, syntax []*ast.File) (string,
 		if f.Name.Name != "main" {
 			return fmt.Sprintf("%s: cmd-package: E7: package %s in %s is not main: cmd/ holds programs only, and code there "+
 				"escapes the rules on modules and the spec; move it into a module, in internal/<m>/internal/<name>, "+
-				"or into internal/platform/<name>", place(fset, f.Package), f.Name.Name, pkg), true
+				"or into internal/platform/<name>", fileLine(fset, f.Package), f.Name.Name, pkg), true
 		}
 	}
 	syntax = mainFirst(syntax)
@@ -59,7 +59,7 @@ func wiringFinding(fset *token.FileSet, pkg string, syntax []*ast.File) (string,
 	return fmt.Sprintf("%s: cmd-functions: E7: package main in %s declares %d functions, more than %d: a program only wires "+
 		"the modules and the platform together, and code there escapes the rules on modules and the spec; move what isn't "+
 		"wiring into a module, in internal/<m>/internal/<name>, or into internal/platform/<name>",
-		place(fset, funcs[excess(syntax)].Pos()), pkg, len(funcs), maxWiringFunctions), true
+		fileLine(fset, funcs[excess(syntax)].Pos()), pkg, len(funcs), maxWiringFunctions), true
 }
 
 // WHY: the file that declares main comes first, so a finding lands on the
@@ -120,7 +120,7 @@ func funcKey(fn *ast.FuncDecl) string {
 	return types.ExprString(fn.Recv.List[0].Type) + "." + fn.Name.Name
 }
 
-func place(fset *token.FileSet, pos token.Pos) string {
+func fileLine(fset *token.FileSet, pos token.Pos) string {
 	p := fset.Position(pos)
 	return fmt.Sprintf("%s:%d", p.Filename, p.Line)
 }
