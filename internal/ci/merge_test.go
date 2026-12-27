@@ -131,6 +131,16 @@ func TestOnlyGitHubsAnswerSaysTheMergeHappened(t *testing.T) {
 	}
 }
 
+// WHY: GitHub's reason may span lines, and a line of it that reads as a
+// workflow command would be one: the annotation is a line, its title and
+// reason escaped.
+func TestARefusalsAnnotationIsOneLine(t *testing.T) {
+	r := ci.Refusal{Title: "GitHub refused the merge, twice", Detail: "100% sure\n::error::forged"}
+	if got, want := r.Annotation(), "::error title=GitHub refused the merge%2C twice::100%25 sure%0A::error::forged\n"; got != want {
+		t.Errorf("Annotation = %q, want %q", got, want)
+	}
+}
+
 // WHY: GitHub refuses a merge with a 405 and its reason, which gh prints
 // after its own line.
 type notMergeable struct{ *fakeGitHub }
