@@ -139,7 +139,7 @@ Drift: hollow tests, written or changed to pass.
 - **Mutation runs on changed lines.**
   - `rumblestrip mutate` runs go-mutesting on a copy of the module. A mutant counts when it starts on a line the change adds. The gate fails under 0.8.
   - The threshold is the template's score, whose living mutants no test could see.
-  - Mutants that only drop an `if err != nil` return, or the nil check after it, are listed apart (ADR 4).
+  - Mutants that only drop an `if err != nil` return passing the error on, or the nil check after it, are listed apart (ADR 4).
   - Proof: `m6-weak-test`, `TestMutateFailsAChangeItsTestsDontPin`, `TestMutationReportsEveryLivedMutant`.
 - **Each step of the spec can fail.**
   - The spec is Gherkin under `features/`, run by godog on the built program.
@@ -147,7 +147,7 @@ Drift: hollow tests, written or changed to pass.
   - Proof: `spec-proof`, `spec-untested`, `TestSpecReportsEveryCase`.
 - **The spec runs what a change adds.**
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
-  - An `if err != nil { return … }` is left out, as in mutation (ADR 4). The infra, the wiring and the platform stay the unit tests'.
+  - What mutation lists apart is left out, and nothing else (ADR 4). The infra, the wiring and the platform stay the unit tests'.
   - Proof: `spec-unreached`.
 - **The program people run is tested.**
   - The template's smoke test calls every MCP tool and CLI command of the built program with its example.
