@@ -202,7 +202,7 @@ func gates(o Options) []gate {
 		gate{Gate{"spec", "spec", "Spec", "Each built scenario passes, and fails once a value it expects is altered."}, specGate},
 		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no nolint comment, no skipped test, no build tag that hides a file. " +
 			"A pull request changes " + strconv.Itoa(guard.MaxProductionLines) + " lines of code at most, in one module."}, guardGate},
-		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most."}, docsGate})
+		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most. AGENTS.md names only paths that exist, and each module's glossary defines each type of its domain."}, docsGate})
 	gs = append(gs, fileGates()...)
 	if o.Title != "" {
 		gs = append(gs, gate{Gate{"title", "title", "Title", "The pull request's title is a conventional commit of " + strconv.Itoa(pr.MaxTitle) + " characters at most."}, titleGate})

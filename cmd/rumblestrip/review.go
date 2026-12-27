@@ -158,5 +158,6 @@ func reviewRows(s review.Sheet) []reviewRow {
 		rows = append(rows, reviewRow{Section: "spec-" + string(c.Kind), File: c.File, Line: c.Line, Text: c.Name})
 	}
 	add("approval", s.Approval)
+	add("information", s.Info)
 	return rows
 }
