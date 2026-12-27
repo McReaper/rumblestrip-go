@@ -16,8 +16,8 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
-// WHY: the fake answers each call by its method and path, from answers, or
-// fails it with GitHub's status; a call it has no answer for fails the
+// WHY: the fake answers each call by its method, path and API version, if
+// any, from answers, or fails it with GitHub's status; a call it has no answer for fails the
 // test, so a test routes every call the code makes. It records each call.
 type fakeGitHub struct {
 	t       *testing.T
@@ -33,7 +33,7 @@ func newGitHub(t *testing.T, answers map[string]string) *fakeGitHub {
 
 func (f *fakeGitHub) Call(_ context.Context, r ghapi.Request) ([]byte, error) {
 	f.calls = append(f.calls, r)
-	key := r.Method + " " + r.Path
+	key := strings.TrimSpace(r.Method + " " + r.Path + " " + r.Version)
 	if status, ok := f.status[key]; ok {
 		return nil, fmt.Errorf("gh api: %w", &ghapi.HTTPError{Status: status, Message: fmt.Sprintf("down (HTTP %d)", status)})
 	}

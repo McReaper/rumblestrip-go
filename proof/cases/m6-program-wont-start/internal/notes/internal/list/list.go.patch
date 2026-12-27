@@ -1,0 +1,5 @@
+@@
+ type Args struct {
+ 	Limit *op.Limit `json:"limit,omitempty" ...`
++	Since float64   `json:"since,omitempty" jsonschema:"the oldest note to return, in days ago"`
+ }

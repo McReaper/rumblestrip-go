@@ -95,13 +95,14 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The `pre-tool` hook refuses:
     - merging, and pushing to the default branch;
     - a force push without a lease;
-    - skipping a commit's hooks;
+    - skipping git's hooks, setting `core.hooksPath` or `alias.*`;
     - changing a ruleset;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
+    - unparseable lines;
     - a commit with a staged secret.
-  - `post-edit` lints each edited package, and `pre-tool` runs the full check before each push.
-  - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse everything but setup.
-  - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` puts them where the agent can't undo them.
+  - `post-edit` lints each edited package. `pre-tool` runs the full check before each push.
+  - Until `rumblestrip setup` has pulled the image and the agent can act as its App, the hooks refuse all else.
+  - `.claude/settings.json` holds the deny rules. `docs/managed-settings.json` puts them where the agent can't undo them.
   - All this only slows the agent: GitHub's rules hold.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
@@ -148,9 +149,9 @@ Drift: hollow tests, written or changed to pass.
   - `rumblestrip spec` builds the program with coverage for the scenarios as written. A line the change adds to a slice or the domain that no scenario runs is behaviour the owner never approved, and fails.
   - What mutation lists apart is left out, and nothing else (ADR 4). The infra, the wiring and the platform stay the unit tests'.
   - Proof: `spec-unreached`.
-- **The program people run is tested.**
-  - The template's smoke test calls every MCP tool and CLI command of the built program with its example.
-  - Proof: `m6-broken-program`, `TestTheTemplatesTestsReportEveryCase`.
+- **The program people run starts.**
+  - Tests run each built program's `--help`, and an MCP server's `mcp` command, which must list a tool.
+  - Proof: `m6-broken-program`, `m6-program-wont-start`, `TestTheTemplatesTestsReportEveryCase`.
 - **Every test asserts something:** `rumblestrip-vet testassert`. Its package's helpers must assert.
   - Proof: `e6-tests`.
 - **No mocks.** depguard denies gomock and testify, so a test's fake implements the interface.
