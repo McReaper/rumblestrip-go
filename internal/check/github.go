@@ -1,4 +1,4 @@
-package main
+package check
 
 import (
 	"errors"
@@ -11,8 +11,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
+	"github.com/McReaper/rumblestrip-go/internal/platform/plural"
 )
 
 // WHY: GitHub shows ten error annotations a step and drops the rest, and
@@ -24,13 +25,16 @@ const (
 	maxMessage     = 300
 )
 
+// ReportGitHub annotates the findings' lines in out, as GitHub Actions
+// reads a step's output, and leaves in summaryDir, when it is set, each
+// gate's row of the run's summary, and its section when it failed.
+//
 // WHY: on GitHub a finding is read in two places besides the log: on its
 // line, in the pull request's files, and in the run's one summary, where
 // the owner reads what each check is for, then what a failing one wants
 // and whose the finding is to fix. Check writes that summary from what each
-// gate's job leaves in summaryDir: a row, the gate's title and what it
-// checks, and its section when it failed.
-func reportGitHub(out io.Writer, summaryDir string, results []check.Result) error {
+// gate's job leaves in summaryDir.
+func ReportGitHub(out io.Writer, summaryDir string, results []Result) error {
 	lines := annotations(results)
 	if _, err := io.WriteString(out, strings.Join(lines[:min(len(lines), maxAnnotations)], "")); err != nil {
 		return fmt.Errorf("annotate the findings: %w", err)
@@ -41,7 +45,7 @@ func reportGitHub(out io.Writer, summaryDir string, results []check.Result) erro
 	return writeSummary(summaryDir, results)
 }
 
-func writeSummary(dir string, results []check.Result) (err error) {
+func writeSummary(dir string, results []Result) (err error) {
 	if err := os.MkdirAll(dir, 0o750); err != nil {
 		return fmt.Errorf("write the summary: %w", err)
 	}
@@ -58,7 +62,7 @@ func writeSummary(dir string, results []check.Result) (err error) {
 	return nil
 }
 
-func writeGateSummary(root *os.Root, r check.Result) error {
+func writeGateSummary(root *os.Root, r Result) error {
 	if err := root.WriteFile(r.ID+".row", []byte(r.Title+"\t"+r.Purpose+"\n"), 0o600); err != nil {
 		return fmt.Errorf("write the summary: %w", err)
 	}
@@ -72,7 +76,7 @@ func writeGateSummary(root *os.Root, r check.Result) error {
 	return nil
 }
 
-func annotations(results []check.Result) []string {
+func annotations(results []Result) []string {
 	var out []string
 	for _, r := range results {
 		out = append(out, gateAnnotations(r)...)
@@ -80,7 +84,7 @@ func annotations(results []check.Result) []string {
 	return out
 }
 
-func gateAnnotations(r check.Result) []string {
+func gateAnnotations(r Result) []string {
 	var out []string
 	for _, f := range r.Findings {
 		if a, ok := annotation(r.Title, f); ok {
@@ -97,7 +101,7 @@ func annotation(title string, f finding.Finding) (string, bool) {
 	if f.File == "" || f.Line == finding.NoLine {
 		return "", false
 	}
-	return "::error file=" + escapeProperty(f.File) + ",line=" + strconv.Itoa(f.Line) + ",title=" + escapeProperty(title) + "::" + escapeData(shorten(forPeople(f))) + "\n", true
+	return "::error file=" + ghactions.EscapeProperty(f.File) + ",line=" + strconv.Itoa(f.Line) + ",title=" + ghactions.EscapeProperty(title) + "::" + ghactions.Escape(shorten(forPeople(f))) + "\n", true
 }
 
 var subtest = regexp.MustCompile(`\bTest\w+(?:/[^\s:]+)+`)
@@ -145,27 +149,19 @@ func shorten(s string) string {
 	return head + " … " + tail
 }
 
-func escapeData(s string) string {
-	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A").Replace(s)
-}
-
-func escapeProperty(s string) string {
-	return strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C").Replace(s)
-}
-
-func gateSection(r check.Result) string {
+func gateSection(r Result) string {
 	var b strings.Builder
 	switch {
 	case r.Err != nil:
 		fmt.Fprintf(&b, "### ❌ %s\n\nIt could not run: `%s`. That is Rumblestrip's or the runner's fault, not the change's: re-run the job.\n\n", r.Title, oneLine(r.Err.Error()))
 	case len(r.Findings) > 0:
-		fmt.Fprintf(&b, "### ❌ %s\n\nIt wants: %s It found %s, for the agent to fix:\n\n", r.Title, lowerFirst(r.Purpose), count(len(r.Findings), "problem"))
+		fmt.Fprintf(&b, "### ❌ %s\n\nIt wants: %s It found %s, for the agent to fix:\n\n", r.Title, lowerFirst(r.Purpose), plural.Count(len(r.Findings), "problem"))
 		writeRows(&b, r.Findings)
 	case len(r.Notes) > 0:
 		fmt.Fprintf(&b, "### ✅ %s\n\n%s\n\n", r.Title, r.Purpose)
 	}
 	if len(r.Notes) > 0 {
-		fmt.Fprintf(&b, "%s yours to approve: Rumblestrip's comment on the pull request lists them.\n\n", count(len(r.Notes), "change is", "changes are"))
+		fmt.Fprintf(&b, "%s yours to approve: Rumblestrip's comment on the pull request lists them.\n\n", plural.Count(len(r.Notes), "change is", "changes are"))
 	}
 	return b.String()
 }
@@ -198,22 +194,7 @@ func cell(s string) string {
 	return strings.ReplaceAll(shorten(s), "|", `\|`)
 }
 
-func oneLine(s string) string {
-	return strings.Join(strings.Fields(s), " ")
-}
-
 func lowerFirst(s string) string {
 	r, size := utf8.DecodeRuneInString(s)
 	return string(unicode.ToLower(r)) + s[size:]
-}
-
-func count(n int, one string, many ...string) string {
-	plural := one + "s"
-	if len(many) > 0 {
-		plural = many[0]
-	}
-	if n == 1 {
-		return "1 " + one
-	}
-	return fmt.Sprintf("%d %s", n, plural)
 }

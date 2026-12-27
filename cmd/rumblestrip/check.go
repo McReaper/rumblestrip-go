@@ -62,7 +62,7 @@ func runCheck(cmd *cobra.Command, out io.Writer, r checkRun) error {
 		return err
 	}
 	if r.github {
-		if err := reportGitHub(out, r.summary, results); err != nil {
+		if err := check.ReportGitHub(out, r.summary, results); err != nil {
 			return err
 		}
 	}

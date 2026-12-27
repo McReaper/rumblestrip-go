@@ -10,6 +10,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
 	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
+	"github.com/McReaper/rumblestrip-go/internal/platform/plural"
 	"github.com/McReaper/rumblestrip-go/internal/platform/registry"
 	"github.com/spf13/cobra"
 )
@@ -49,7 +50,7 @@ func runDoctor(ctx context.Context, out io.Writer) error {
 		return err
 	}
 	if failing > 0 {
-		return fmt.Errorf("rumblestrip doctor: %s to fix", count(failing, "thing"))
+		return fmt.Errorf("rumblestrip doctor: %s to fix", plural.Count(failing, "thing"))
 	}
 	_, err = io.WriteString(out, "rumblestrip doctor: Rumblestrip has all it needs here\n")
 	return err

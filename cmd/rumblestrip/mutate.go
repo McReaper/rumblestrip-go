@@ -49,7 +49,7 @@ func runMutate(ctx context.Context, out io.Writer, o mutateOptions) error {
 		return fmt.Errorf("mutate: %w", err)
 	}
 	if o.github {
-		if err := reportGitHub(out, o.summary, []check.Result{mutationResult(r, o)}); err != nil {
+		if err := check.ReportGitHub(out, o.summary, []check.Result{mutationResult(r, o)}); err != nil {
 			return err
 		}
 	}
