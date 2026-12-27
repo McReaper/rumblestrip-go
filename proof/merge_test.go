@@ -17,9 +17,11 @@ import (
 // the ruleset refuses. The commit is the pull request's title and
 // description, with the owner as co-author and Rumblestrip's release, never
 // the agent's commits' messages. Rumblestrip's comment says where it went:
-// the merge commit, which only the default API version gives.
+// the merge commit, which only the default API version gives. Only
+// GitHub's answer says the merge happened: one it gives no uuid of fails
+// Merge, never passes for "already merged or queued". The step runs the
+// rumblestrip built here.
 func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *testing.T) {
-	script := stepRun(t, checkWorkflow, "Merge")
 	for _, c := range []struct {
 		name, state, result string
 		code                int
@@ -28,18 +30,17 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 	}{
 		{"green", "open false h1", "merged", 0, true, "merged", "✅ Merged into `main` as m1. Next in the stack: #9."},
 		{"refused", "open false h1", "failed Repository rule violations found", 1, true, "::error title=GitHub refused the merge::Repository rule violations found", "❌ GitHub refused the merge: Repository rule violations found"},
+		{"no uuid", "open false h1", "no uuid", 1, true, "::error title=GitHub gave no merge to follow::", "❌ GitHub gave no merge to follow: re-run the Merge job."},
 		{"merged by an earlier run", "closed true h1", "", 0, false, "already merged", ""},
 		{"pushed to since", "open false h2", "", 0, false, "its own run merges it", ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
-			tmp := t.TempDir()
 			gh := mergeGitHub(t, c.state, c.result)
-			out, code, log := runStep(t, script.with(statusFake+"sleep() { :; }\n", gh), "PR=7", "HEAD=h1",
-				"OWNER=octo", "RELEASE=v0.2.8", "DEFAULT=main", "RUNNER_TEMP="+tmp)
+			out, code, log := mergeStep(t, gh, "RELEASE=v0.2.8")
 			if code != c.code || !strings.Contains(out, c.says) {
 				t.Errorf("exit %d, want %d; output lacks %q:\n%s", code, c.code, c.says, out)
 			}
-			if merged := strings.Contains(log, " -X PUT repos/o/r/pulls/7/merge-async "); merged != c.merges {
+			if merged := strings.Contains(log, " --method PUT repos/o/r/pulls/7/merge-async "); merged != c.merges {
 				t.Errorf("merged %v, want %v:\n%s", merged, c.merges, log)
 			}
 			if !c.merges {
@@ -49,7 +50,7 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 			for _, f := range []struct{ name, got, want string }{
 				{"title", gh.field(t, "commit_title"), "feat(notes): a short title is refused (#7)"},
 				{"message", gh.field(t, "commit_message"), wantMessage},
-				{"status", readFile(t, filepath.Join(tmp, "status")), c.status},
+				{"status", statusLine(t, gh), c.status},
 			} {
 				if f.got != f.want {
 					t.Errorf("%s = %q, want %q", f.name, f.got, f.want)
@@ -59,10 +60,29 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 	}
 }
 
+// WHY: the Merge step, with the rumblestrip built here, on pull request #7
+// at h1, for octo. It returns what the step printed, its exit code, and
+// the calls it made.
+func mergeStep(t *testing.T, gh github, env ...string) (string, int, string) {
+	t.Helper()
+	script := stepRun(t, checkWorkflow, "Merge")
+	env = append([]string{"PR=7", "HEAD=h1", "OWNER=octo", "DEFAULT=main", "RUMBLESTRIP=" + built(t)}, env...)
+	return runStep(t, script.with(`rumblestrip() { "$RUMBLESTRIP" "$@"; }`+"\n", gh), env...)
+}
+
+// WHY: the status line the step last wrote in Rumblestrip's comment.
+func statusLine(t *testing.T, gh github) string {
+	t.Helper()
+	_, status, _ := strings.Cut(gh.field(t, "body"), "<!-- rumblestrip status -->\n")
+	status, _, _ = strings.Cut(status, "\n<!-- /rumblestrip status -->")
+	return status
+}
+
 // WHY: pull request #7 as GitHub gives it, its state, whether it merged and
 // its head given as "open false h1", its description ending with
 // Rumblestrip's line; the 2026-03-10 API version gives no merge commit. Its
-// asynchronous merge ends with result, its status then GitHub's message.
+// asynchronous merge ends with result, its status then GitHub's message,
+// or GitHub gives "no uuid" of it. Rumblestrip's comment is there.
 func mergeGitHub(t *testing.T, state, result string) github {
 	t.Helper()
 	f := strings.Fields(state)
@@ -77,26 +97,23 @@ func mergeGitHub(t *testing.T, state, result string) github {
 	if message != "" {
 		merge["details"] = map[string]string{"message": message}
 	}
+	started := `{"status": "queued", "details": {"uuid": "u1"}}`
+	if result == "no uuid" {
+		started = `{"status": "queued", "details": {}}`
+	}
+	sheet := "<!-- rumblestrip -->\n<!-- rumblestrip status -->\n✅ Every check passes. Rumblestrip merges it now.\n<!-- /rumblestrip status -->\n"
 	return fakeGitHub(t,
 		route{"GET repos/o/r/pulls/7 2026-03-10", []string{versioned}},
 		route{"GET repos/o/r/pulls/7", []string{jsonOf(t, pull)}},
 		route{"GET users/octo 2026-03-10", []string{`{"login": "octo", "id": 1, "type": "User"}`}},
-		route{"GET repos/o/r/pulls?state=open&base=feat/x 2026-03-10", []string{`[{"number": 9, "state": "open", "base": {"ref": "feat/x"}}]`}},
-		route{"PUT repos/o/r/pulls/7/merge-async 2026-03-10", []string{`{"status": "queued", "details": {"uuid": "u1"}}`}},
+		route{"GET repos/o/r/pulls?state=open&base=feat%2Fx 2026-03-10", []string{`[{"number": 9, "state": "open", "base": {"ref": "feat/x"}}]`}},
+		route{"PUT repos/o/r/pulls/7/merge-async 2026-03-10", []string{started}},
 		route{"GET repos/o/r/pulls/7/merge-async/u1 2026-03-10", []string{jsonOf(t, merge)}},
+		route{"GET repos/o/r/issues/7/comments?*", []string{jsonOf(t, []map[string]any{{"id": 42, "body": sheet}})}},
+		route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
+		route{"GET repos/o/r/rules/branches/main", []string{`[{"type": "pull_request", "ruleset_id": 1}]`}},
 	)
 }
-
-// WHY: rumblestrip comment writes the comment's status line: this one
-// keeps it in $RUNNER_TEMP/status, for the proof to read.
-const statusFake = `rumblestrip() {
-  echo "rumblestrip $*" >> "$LOG"
-  while [ $# -gt 0 ]; do
-    case $1 in --status) printf '%s' "$2" > "$RUNNER_TEMP/status"; shift ;; esac
-    shift
-  done
-}
-`
 
 func jsonOf(t *testing.T, v any) string {
 	t.Helper()
@@ -120,14 +137,12 @@ func readFile(t *testing.T, path string) string {
 // review sheet's job named no release, Merge stops and says why, rather
 // than write a trailer that names none.
 func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
-	script := stepRun(t, "../.github/workflows/rumblestrip-check.yml", "Merge")
-	tmp := t.TempDir()
 	gh := mergeGitHub(t, "open false h1", "")
-	out, code, log := runStep(t, script.with(statusFake+"sleep() { :; }\n", gh), "PR=7", "HEAD=h1", "OWNER=octo", "RELEASE=", "DEFAULT=main", "RUNNER_TEMP="+tmp)
+	out, code, log := mergeStep(t, gh, "RELEASE=")
 	if code != 1 || strings.Contains(log, "merge-async") || !strings.Contains(out, "::error title=Rumblestrip named no release::") {
 		t.Errorf("exit %d, want 1, no merge and the reason:\n%s\n%s", code, out, log)
 	}
-	if got, want := readFile(t, filepath.Join(tmp, "status")), "❌ Rumblestrip named no release for the merge commit: its image records no commit."; got != want {
+	if got, want := statusLine(t, gh), "❌ Rumblestrip named no release for the merge commit: its image records no commit."; got != want {
 		t.Errorf("status = %q, want %q", got, want)
 	}
 }

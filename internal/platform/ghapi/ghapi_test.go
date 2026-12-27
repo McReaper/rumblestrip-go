@@ -87,6 +87,16 @@ func TestRetryingTriesAgainAWriteThatMayBeSentTwice(t *testing.T) {
 	}
 }
 
+// WHY: a write GitHub may have done when it answered a 5xx, a merge say, is
+// sent once: what follows reads whether it was done.
+func TestRetryingSendsOnceWhatMustGoOnce(t *testing.T) {
+	f := &failing{status: 502}
+	_, err := ghapi.Retrying{API: f, Pause: noPause}.Call(t.Context(), ghapi.Request{Method: "PUT", Path: "x", Repeat: ghapi.Once})
+	if e, ok := errors.AsType[*ghapi.HTTPError](err); !ok || e.Status != 502 || f.calls != 1 {
+		t.Errorf("%v after %d calls, want GitHub's 502 after 1", err, f.calls)
+	}
+}
+
 func TestRetryingTriesAgainA5xxOnly(t *testing.T) {
 	f := &failing{status: 404}
 	if _, err := (ghapi.Retrying{API: f, Pause: noPause}).Call(t.Context(), ghapi.Request{Method: "GET", Path: "x"}); err == nil || f.calls != 1 {
