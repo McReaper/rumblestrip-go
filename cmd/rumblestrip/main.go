@@ -10,6 +10,7 @@
 //	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--trees dir]
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
 //	rumblestrip ci stack --repo <owner/repo> --pr <number> --base <branch> --head <branch> [--wait 1m] --step-summary <file>
+//	rumblestrip ci verdict --repo <owner/repo> --pr <number> --run <id> --base <branch> --default <branch> --needs <results> [--approval <state>] [--changes-ci true] [--has-app false] [--off <json>] --summary <dir> --step-summary <file>
 //	rumblestrip secrets
 //	rumblestrip version
 //	rumblestrip init [--owner <login>] [--version <tag>] [--client-id <id>] [--app-name <name>] [--updates-client-id <id>]; rumblestrip init app --name <name>; rumblestrip init github [--repo <owner/repo>] [--updates-client-id <id>]

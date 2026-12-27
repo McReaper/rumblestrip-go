@@ -286,6 +286,8 @@ jobs:
         run: |
           rumblestrip ci stack --repo "$REPO" --pr "$PR" --base "$BASE_PR" --head "$HEAD_REF" --step-summary "$GITHUB_STEP_SUMMARY"
       - name: Did every gate pass?
+        # rumblestrip ci verdict reads the run's jobs, writes the run's
+        # summary and the comment's status line, and fails when a gate did.
         if: ${{ !cancelled() }}
         env:
           GH_TOKEN: ${{ github.token }}
@@ -301,58 +303,9 @@ jobs:
           OFF: ${{ needs.version.outputs.off }}
         shell: bash
         run: |
-          set -eu
-          jobs=$(gh api "repos/$REPO/actions/runs/$RUN/jobs?filter=latest&per_page=100" --paginate \
-            --jq '.jobs[] | select(.name | test(" / (Check|Merge)$") | not) | "\(.conclusion // "pending")\t\(.name | sub("^.* / "; ""))\t\(.html_url)"')
-          failed() { printf '%s\n' "$jobs" | awk -F '\t' -v link="$1" '$2 != "" && $1 != "success" && $1 != "skipped" {printf "%s%s", sep, (link ? "[" $2 "](" $3 ")" : $2); sep=", "}'; }
-          names=$(failed 0)
-          links=$(failed 1)
-          if [ -n "$names" ]; then
-            count=$(printf '%s' "$names" | awk -F ', ' '{print NF}')
-            if [ "$count" -eq 1 ]; then what="1 check fails"; them=it; else what="$count checks fail"; them=them; fi
-            status="❌ $what: $links. The agent fixes $them; the checks run again on its next push."
-            if [ "$APPROVAL" = waiting ]; then status="$status Meanwhile, what is yours to approve is below."; fi
-          elif [ "$NEEDS" != "success success success" ]; then
-            what="a job of Rumblestrip did not finish"
-            names=$what
-            status="❌ A job of Rumblestrip did not finish: re-run the failed jobs. That is Rumblestrip's or the runner's fault, not the change's."
-          elif [ "${CHANGES_CI:-}" = true ] && [ "$APPROVAL" = waiting ]; then
-            status="✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not."
-          elif [ "${CHANGES_CI:-}" = true ]; then
-            status="✅ Every check passes, and you approved it. **Waiting for you:** merge it: it changes the CI, which Rumblestrip may not."
-          elif [ "${HAS_APP:-true}" != true ] && [ "$BASE" = "$DEFAULT" ]; then
-            # Merge would stop on "No App to merge as", and can't say so here.
-            status="✅ Every check passes. ❌ **No App to merge as:** the repository gives Rumblestrip none. Run \`rumblestrip init\` again in its clone."
-          elif [ "$APPROVAL" = waiting ]; then
-            status="✅ Every check passes. **Waiting for you:** read what is below, then approve the pull request; Rumblestrip merges it then."
-          elif [ "$BASE" != "$DEFAULT" ]; then
-            status="✅ Every check passes. It merges once the pull request below it in the stack has."
-          else
-            status="✅ Every check passes. Rumblestrip merges it now."
-          fi
-          {
-            printf 'Rumblestrip version\tWhich commit of Rumblestrip runs: the one this repository pins.\n'
-            printf 'Review sheet\tRumblestrip'"'"'s comment, the label, and your approval status.\n'
-            for f in "$RUNNER_TEMP"/rumblestrip-summary/*.row; do
-              if [ -f "$f" ]; then cat "$f"; fi
-            done
-          } > "$RUNNER_TEMP/rows.tsv"
-          {
-            printf '%s\n\n| | Check | What it checks |\n| --- | --- | --- |\n' "$status"
-            printf '%s\n' "$jobs" | ROWS="$RUNNER_TEMP/rows.tsv" awk -F '\t' '
-              BEGIN { while ((getline l < ENVIRON["ROWS"]) > 0) { split(l, f, "\t"); what[f[1]] = f[2] } }
-              $2 != "" { printf "| %s | [%s](%s) | %s |\n", ($1 == "success" ? "✅" : ($1 == "skipped" ? "➖" : "❌")), $2, $3, what[$2] }'
-            printf '%s' "${OFF:-[]}" | jq -r '.[] | "| ⏸️ | \(.title) | Turned off by the owner: \(.why) |"'
-            echo
-            for f in "$RUNNER_TEMP"/rumblestrip-summary/*.md; do
-              if [ -f "$f" ]; then cat "$f"; fi
-            done
-          } >> "$GITHUB_STEP_SUMMARY"
-          rumblestrip comment --repo "$REPO" --pr "$PR" --status "$status"
-          if [ -n "$names" ]; then
-            echo "$what: $names"
-            exit 1
-          fi
+          rumblestrip ci verdict --repo "$REPO" --pr "$PR" --run "$RUN" --base "$BASE" --default "$DEFAULT" --needs "$NEEDS" \
+            --approval "$APPROVAL" --changes-ci "$CHANGES_CI" --has-app "$HAS_APP" --off "$OFF" \
+            --summary "$RUNNER_TEMP/rumblestrip-summary" --step-summary "$GITHUB_STEP_SUMMARY"
 
   merge:
     # A pull request into the default branch merges once every gate passed
