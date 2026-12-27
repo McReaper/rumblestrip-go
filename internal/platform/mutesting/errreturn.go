@@ -33,6 +33,19 @@ func LeftOut(f *ast.File) []*ast.IfStmt {
 	return out
 }
 
+// CarriesErr reports whether s is an `if err != nil` whose one return
+// hands err back, yet LeftOut keeps it: a call or a code beside err, or a
+// format that doesn't wrap it with %w.
+//
+// WHY: such a return most often only meant to pass the error on. Mutation
+// and the spec count it as a decision, so the spec says how to pass it on.
+func CarriesErr(s *ast.IfStmt) bool {
+	r := errCheck(s)
+	return r != nil && !errReturn(s) && slices.ContainsFunc(r.Results, func(e ast.Expr) bool {
+		return holds(e, func(n ast.Node) bool { return name(n) == "err" })
+	})
+}
+
 func errCheck(s *ast.IfStmt) *ast.ReturnStmt {
 	if comparedToNil(s.Cond, token.NEQ) != "err" {
 		return nil
@@ -158,10 +171,16 @@ func stringLit(e ast.Expr) (string, bool) {
 }
 
 func hasCall(e ast.Expr) bool {
+	return holds(e, func(n ast.Node) bool {
+		_, call := n.(*ast.CallExpr)
+		return call
+	})
+}
+
+func holds(e ast.Expr, match func(ast.Node) bool) bool {
 	found := false
 	ast.Inspect(e, func(n ast.Node) bool {
-		_, call := n.(*ast.CallExpr)
-		found = found || call
+		found = found || match(n)
 		return !found
 	})
 	return found
@@ -206,7 +225,7 @@ func comparedToNil(cond ast.Expr, op token.Token) string {
 	return name(b.X)
 }
 
-func name(e ast.Expr) string {
+func name(e ast.Node) string {
 	if id, ok := e.(*ast.Ident); ok {
 		return id.Name
 	}

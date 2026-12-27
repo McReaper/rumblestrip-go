@@ -27,6 +27,9 @@
 +	if _, err := domain.ParseTitle(string(n.Title)); err != nil {
 +		return Out{}, ErrNotFound
 +	}
++	if _, err := domain.ParseTitle(string(title)); err != nil {
++		return Out{}, fmt.Errorf("add a note: %v", err)
++	}
  	if err := a.store.Save(ctx, n); err != nil {
 @@
 +

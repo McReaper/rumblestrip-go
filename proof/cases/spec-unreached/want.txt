@@ -2,6 +2,8 @@
 # first, so the owner never approved it. No scenario reaches the checks it adds after them either.
 # The error check that only passes the error on, and the nil check right after an error check, are
 # left out, as mutation leaves them out. The error check that answers ErrNotFound decides something,
-# so it is judged like any other code.
+# so it is judged like any other code. So is the one that hands the error back with %v, and its
+# finding says how to only pass the error on.
 spec/spec-unreached internal/notes/internal/add/add.go:"can't start with #" no scenario reaches this, so the owner never approved what it does
 spec/spec-unreached internal/notes/internal/add/add.go:"return Out{}, ErrNotFound" no scenario reaches this, so the owner never approved what it does
+spec/spec-unreached internal/notes/internal/add/add.go:"add a note: %v" no scenario reaches this, .* If it only passes the error on, return err or wrap it with %w\. Move any call in the wrap above the check\.
