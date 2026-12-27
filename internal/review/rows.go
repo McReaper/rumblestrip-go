@@ -1,17 +1,24 @@
 package review
 
 import (
-	"maps"
 	"slices"
 	"strings"
 )
 
 // LabelLines are the sheet's Labels as a step reads them, a line each, by
 // name: +name to add the label, -name to remove it.
+//
+// WHY: the names are sorted from a slice, not through maps.Keys: capslock
+// can't follow an iterator, and would give the package every power.
 func (s Sheet) LabelLines() string {
 	labels := s.Labels()
+	names := make([]string, 0, len(labels))
+	for name := range labels {
+		names = append(names, name)
+	}
+	slices.Sort(names)
 	var b strings.Builder
-	for _, name := range slices.Sorted(maps.Keys(labels)) {
+	for _, name := range names {
 		sign := "-"
 		if labels[name] {
 			sign = "+"

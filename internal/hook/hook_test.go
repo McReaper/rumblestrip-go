@@ -14,6 +14,10 @@ import (
 
 // WHY: a clone with a commit on main, which the launcher names as origin's
 // default branch, and the change the test stages on it.
+// WHY: a Go file whose line silences a linter, written so that this file
+// holds no such line.
+const suppressed = "package a\n\nfunc A() {} //" + "nolint\n"
+
 func clone(t *testing.T, staged map[string]string) string {
 	t.Helper()
 	t.Setenv(launch.DefaultBranchEnv, "main")
@@ -66,7 +70,7 @@ func bash(dir, command string) string {
 // shows it the agent, and nothing when the call may run: a gesture past
 // Rumblestrip, then what the commit or the push would carry.
 func TestPreToolSaysTheGestureFirstAndNothingForAnAllowedCall(t *testing.T) {
-	dir := clone(t, map[string]string{"a.go": "package a\n\nfunc A() {} //nolint\n"})
+	dir := clone(t, map[string]string{"a.go": suppressed})
 	if said := hook.PreTool(t.Context(), input(t, bash(dir, "go test ./...")), check.Options{}); said != "" {
 		t.Errorf("go test: the hook says %q, want nothing", said)
 	}
@@ -79,7 +83,7 @@ func TestPreToolSaysTheGestureFirstAndNothingForAnAllowedCall(t *testing.T) {
 // WHY: what the merge check refuses outright is stopped before the commit:
 // a suppression in the staged lines.
 func TestPreToolRefusesACommitThatCarriesABypass(t *testing.T) {
-	dir := clone(t, map[string]string{"a.go": "package a\n\nfunc A() {} //nolint\n"})
+	dir := clone(t, map[string]string{"a.go": suppressed})
 	said := hook.PreTool(t.Context(), input(t, bash(dir, "git commit -m x")), check.Options{})
 	if !strings.HasPrefix(said, "rumblestrip: fix these before you commit:\na.go:3: bypass-suppression: ") {
 		t.Errorf("a commit with a suppression: the hook says %q", said)
