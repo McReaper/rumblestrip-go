@@ -31,6 +31,25 @@ func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
 	}
 }
 
+// WHY: GitHub moves ubuntu-latest to a new Ubuntu when it decides, and a
+// job breaks with nothing changed here. Every job names its runner's
+// version, which Rumblestrip moves on purpose.
+func TestEveryJobPinsItsRunner(t *testing.T) {
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the workflows: %v", err)
+	}
+	for _, f := range files {
+		for _, m := range runsOn.FindAllStringSubmatch(readFile(t, f), -1) {
+			if strings.HasSuffix(m[1], "-latest") {
+				t.Errorf("%s runs a job on %s: name its version, as ubuntu-24.04", f, m[1])
+			}
+		}
+	}
+}
+
+var runsOn = regexp.MustCompile(`(?m)^ +runs-on: *(\S+)`)
+
 func jobs(t *testing.T, path string) map[string]string {
 	t.Helper()
 	data, err := os.ReadFile(path)

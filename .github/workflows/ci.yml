@@ -17,7 +17,7 @@ jobs:
     # isn't merged as an app (ADR 12). A release tag runs none of it: main
     # proved its commit.
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
       security-events: write # the image scan's report, in the Security tab
@@ -96,97 +96,18 @@ jobs:
           path: ${{ runner.temp }}/go
           key: ${{ steps.go-cache.outputs.cache-primary-key }}
       # The plugin's relay, with the real Docker, on an app made from the
-      # template: the rumblestrip it runs is this commit's, and the image it
-      # starts the one just built, tagged as the commit the app pins. A
-      # check that fails says what it saw.
+      # template: TestThePluginsHooksRunInThePinsImage says how. The image
+      # has no Docker, so that proof runs here, on the runner, built in the
+      # image for it, with this commit's rumblestrip, and the image just
+      # built as the one the app pins.
       - name: Run the plugin's hooks in the image, as on the agent's machine
         run: |
-          set -eu
-          relay="$GITHUB_WORKSPACE/plugin/bin/rumblestrip"
-          said="$RUNNER_TEMP/said"
-          fail() {
-            echo "::error::$1"
-            cat "$said"
-            exit 1
-          }
-          # hook <kind> <input>: one of the plugin's hooks, as Claude Code
-          # runs it. Its code goes to $code, all it printed to $said.
-          hook() {
-            printf '%s' "$2" > "$RUNNER_TEMP/input"
-            code=0
-            "$relay" hook "$1" < "$RUNNER_TEMP/input" > "$said" 2>&1 || code=$?
-          }
-          # guard <dir>: guard, which the agent runs itself, in dir.
-          guard() {
-            code=0
-            (cd "$1" && "$relay" guard --base "$base") > "$said" 2>&1 || code=$?
-          }
-          # expect <code> <words> <what>: the last call ended with code, and
-          # printed words.
-          expect() {
-            if [ "$code" != "$1" ] || { [ -n "$2" ] && ! grep -qF "$2" "$said"; }; then
-              fail "$3 ended with code $code, want $1${2:+ and \"$2\"}. What it printed follows."
-            fi
-          }
-          containers() {
-            docker ps --format '{{.Names}}' | grep -c '^rumblestrip-' || true
-          }
-          app="$RUNNER_TEMP/app"
-          cp -R template "$app"
-          cd "$app"
-          git init -q
-          mkdir -p .github/workflows
-          echo "    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@$GITHUB_SHA" > .github/workflows/rumblestrip.yml
-          git add -A
-          git -c user.name=ci -c user.email=ci@localhost commit -q -m app
-          base=$(git rev-parse HEAD)
-          # The relay installs the pin's rumblestrip with go install, which
-          # can't fetch a pull request's merge commit: this commit's, built
-          # in the image, takes its place.
-          bin="${XDG_CACHE_HOME:-$HOME/.cache}/rumblestrip/$GITHUB_SHA"
-          mkdir -p "$bin"
           docker exec --env CGO_ENABLED=0 ci go build -o /tmp/rumblestrip ./cmd/rumblestrip
-          docker cp ci:/tmp/rumblestrip "$bin/rumblestrip"
-          # Until the pin's image is on the machine, a hook refuses and says
-          # how to set it up.
-          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}'
-          expect 2 "run rumblestrip setup, which pulls it" "Before setup, a hook"
-          docker tag rumblestrip:ci "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA"
-          # No App acts here: the hooks refuse, saying why, but on
-          # rumblestrip setup.
-          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"go test ./..."}}'
-          expect 2 "The agent acts on GitHub as the App this repository names, and can't now" "With no App, a hook"
-          hook pre-tool '{"tool_name":"Bash","tool_input":{"command":"rumblestrip setup"}}'
-          expect 0 "" "With no App, the hook before rumblestrip setup"
-          # guard needs no App: it starts the checkout's container on the
-          # pin's image, and a finding comes back through docker exec with
-          # its code and its words.
-          guard "$app"
-          expect 0 "" "guard on the app as committed"
-          docker ps --filter name=rumblestrip- --format '{{.Image}}' | grep -x "ghcr.io/mcreaper/rumblestrip:sha-$GITHUB_SHA" > /dev/null ||
-            fail "guard's container doesn't run the image of the pin."
-          echo '//nolint:all' >> internal/notes/internal/add/add.go
-          guard "$app"
-          expect 1 "bypass-suppression" "guard on a //nolint"
-          git checkout -q -- .
-          # In a linked worktree, git in the container reads the main
-          # checkout's git directory, and the worktree's own .git stays as
-          # git wrote it.
-          git worktree add -q -b worktree "$RUNNER_TEMP/worktree"
-          host=$(cat "$RUNNER_TEMP/worktree/.git")
-          guard "$RUNNER_TEMP/worktree"
-          expect 0 "" "guard in a linked worktree"
-          [ "$(cat "$RUNNER_TEMP/worktree/.git")" = "$host" ] || fail "guard in a linked worktree changed the worktree's .git."
-          # A session's start in the checkout stops the worktree's container,
-          # which no check runs in, and its end stops the checkout's: no
-          # container of Rumblestrip's is left.
-          [ "$(containers)" = 2 ] || fail "After guard in the checkout and its worktree, $(containers) containers run, want 2."
-          hook session-start '{}'
-          expect 0 "can't now" "With no App, a session's start"
-          [ "$(containers)" = 1 ] || fail "After a session's start, $(containers) containers run, want 1: the checkout's."
-          hook session-end '{"reason":"prompt_input_exit"}'
-          expect 0 "" "A session's end"
-          [ "$(containers)" = 0 ] || fail "After a session's end, $(containers) containers run, want none."
+          docker exec --env CGO_ENABLED=0 ci go test -c -o /tmp/proof.test ./proof/
+          docker cp ci:/tmp/rumblestrip "$RUNNER_TEMP/rumblestrip"
+          docker cp ci:/tmp/proof.test "$RUNNER_TEMP/proof.test"
+          cd proof
+          PROOF_RUMBLESTRIP="$RUNNER_TEMP/rumblestrip" "$RUNNER_TEMP/proof.test" -test.run '^TestThePluginsHooksRunInThePinsImage$' -test.v
 
       # The gates block on a finding with a fixed version: an Ubuntu package,
       # which the daily apt layer picks up, and anything critical. The rest
@@ -256,7 +177,7 @@ jobs:
     # and release may write packages.
     needs: rumblestrip
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       packages: write
     env:
@@ -311,7 +232,7 @@ jobs:
     # made before main's run ends waits for it. A tag on a commit main
     # never published fails, and so does any error of the registry's.
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       packages: write
     env:
