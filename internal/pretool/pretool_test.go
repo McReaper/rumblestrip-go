@@ -20,6 +20,59 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"go test ./... && git commit --no-verify -m wip",
 		"git -c core.hooksPath=/dev/null commit -n -m wip",
 		"gh api repos/o/r/rulesets/1 --method PUT --input x.json",
+		"git commit -nm wip",
+		"git commit --no-verif -m wip",
+		"git push origin HEAD:refs/heads/main",
+		"git push origin refs/heads/master",
+		"git push origin --delete main",
+		"git push --mirror",
+		"git push --all origin",
+		"git push -fu origin feat/x",
+		"git push 'origin' \"+feat/x\"",
+		`\git push origin ma\in`,
+		"git -C dir push -f",
+		"git --git-dir .git push origin main",
+		"env git push -f",
+		"env -u HOME git push -f",
+		"command git push --force",
+		"exec /usr/bin/git push -f",
+		`'C:\Program Files\Git\cmd\git.exe' push -f`,
+		"sh -c 'git push -f'",
+		"bash -lc \"git commit --no-verify -m wip\"",
+		"eval 'git push' -f",
+		"(cd sub && git push origin main)",
+		"true | git push -f",
+		"echo \"$(git push -f)\"",
+		"git push 'origin",
+		"git commit -an -m wip",
+		"git commit -m wip -n",
+		"git commit -m -- -n",
+		"git commit -F msg.txt -n",
+		"git push -o ci.skip -f origin feat/x",
+		"git push --no-verify",
+		"git push --no-verif origin feat/x",
+		"git -c core.HooksPath=/dev/null commit -m wip",
+		"git --config-env=core.hooksPath=HOOKS commit -m wip",
+		"git --config-env core.hooksPath=HOOKS commit -m wip",
+		"git -c include.path=/tmp/x commit -m wip",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m wip",
+		"export GIT_CONFIG_PARAMETERS=\"'core.hookspath'='/dev/null'\"; git commit -m wip",
+		"env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= git commit -m wip",
+		"git config core.hooksPath /dev/null",
+		"git -c alias.p='push --force' p",
+		"git -c alias.ci=commit ci -m wip",
+		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f' git p",
+		"env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= ./x.sh",
+		"git config --global alias.p 'push -f'",
+		"git config set alias.p 'push -f'",
+		"bash <<EOF\ngit push -f\nEOF",
+		"sh -s <<'EOF'\ngit commit -nm wip\nEOF",
+		"bash <<<'git push -f'",
+		"env bash <<EOF\ngit push origin main\nEOF",
+		"bash -c 'echo \"$1\"; git push -f' _ \"it's\"",
+		"bash -c -o pipefail 'git push -f'",
+		"timeout -s KILL 5 git push -f",
+		"sudo -u bob git push -f",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -35,6 +88,29 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"gh pr create --base spec/export --fill",
 		"rumblestrip check",
 		"git log --oneline main",
+		"git -C dir push --force-with-lease",
+		"git commit -m \"wip && git push -f origin main\"",
+		"git commit -mnope",
+		"git commit -m \"$(cat <<'EOF'\nfeat: export\n\nNo git push -f; git commit -n.\nEOF\n)\"",
+		"git push origin --delete feat/old",
+		"git push -o ci.skip origin feat/x",
+		"git push -u origin \"$(git branch --show-current)\"",
+		"echo 'git push -f'",
+		"git commit -m -n",
+		"git commit --message -n",
+		"git push -o -f origin feat/x",
+		"git push --push-option -f origin feat/x",
+		"git -c user.name=x commit -m wip",
+		"git config user.email x@example.com",
+		"git config --get core.hooksPath",
+		"git config --unset core.hooksPath",
+		"git config get alias.p",
+		"git config --list",
+		"git config user.name \"Alias. X\"",
+		"cat <<EOF > notes.md\nNever git push -f: it's the owner's call.\nEOF",
+		"bash -c 'echo \"$1\"' _ \"it's\"",
+		"timeout 5 echo git push -f",
+		"env -i HOME=/tmp echo git push -f",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); r != "" {
 			t.Errorf("%q refused: %s", line, r)
@@ -58,9 +134,33 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 		"git commit -m 'feat: export'":                           false,
 		"echo git push":                                          false,
 		"git log --oneline origin/main..feat/export":             false,
+		"git commit -m \"wip; git push origin feat/x\"":          false,
+		"env git push":                                           true,
+		"sh -c 'go test ./... && git push'":                      true,
+		"git push 'origin":                                       true,
+		"bash <<<'git push'":                                     true,
+		"cat <<EOF\ngit push\nEOF":                               false,
 	} {
 		if got := pretool.Pushes(line); got != pushes {
 			t.Errorf("Pushes(%q) = %v, want %v", line, got, pushes)
+		}
+	}
+}
+
+// WHY: a commit is the moment to stop a secret before it enters the
+// history, so a line that can't be read counts as one.
+func TestWhatEntersTheHistoryIsACommit(t *testing.T) {
+	for line, commits := range map[string]bool{
+		"git commit -m 'feat: export'":       true,
+		"git add -A && git -C . commit -m x": true,
+		"sh -c 'git commit -m x'":            true,
+		"git commit -m 'x":                   true,
+		"echo git commit":                    false,
+		"git log --grep 'git commit'":        false,
+		"git push -u origin feat/export":     false,
+	} {
+		if got := pretool.Commits(line); got != commits {
+			t.Errorf("Commits(%q) = %v, want %v", line, got, commits)
 		}
 	}
 }

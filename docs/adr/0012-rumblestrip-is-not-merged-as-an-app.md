@@ -19,6 +19,7 @@ The friction it showed is the product's too: a major is taken for a new dependen
 ## How
 
 - `ci.yml` reads the base's `.rumblestrip/gates.json`, as an app's CI does, so a change can't turn off a gate that would fail it. A change to that file takes effect once merged.
+- `ci.yml` lists, against the base, what a pull request loosens in what judges every app: a case removed, a want removed or loosened, a gate turned off, and a change to `ci.yml` itself. The owner reads the list in the run's summary. It fails nothing, because Rumblestrip's own refactors move and rewrite wants, and a failure would block them.
 - No App merges a change of the agent's. The agent merges one only when the owner asks.
 
 ## Later

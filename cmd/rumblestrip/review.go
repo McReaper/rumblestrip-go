@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/comment"
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/version"
 	"github.com/spf13/cobra"
@@ -24,6 +26,19 @@ type reviewOptions struct {
 	approved bool
 	trees    string
 	tools    string
+	post     postOptions
+}
+
+// WHY: where CI posts the sheet: a pull request of a repository, at the
+// commit the run judges, for its owner, and whether it is a bot's
+// dependency update alone.
+type postOptions struct {
+	on     bool
+	repo   string
+	pr     int
+	head   string
+	owner  string
+	update bool
 }
 
 func reviewCommand(out io.Writer) *cobra.Command {
@@ -36,27 +51,27 @@ func reviewCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
 	cmd.Flags().StringVar(&o.trees, "approved-trees", "", "a directory of the trees of commits the owner approved, each file named by its commit: what they approved stays approved")
 	cmd.Flags().StringVar(&o.tools, "tools", "", "a file of the MCP tools the programs serve, as rumblestrip guard --list-tools wrote it where they could run: review then runs none of the change's code")
-	cmd.MarkFlagsMutuallyExclusive("labels", "json", "approval")
+	cmd.Flags().BoolVar(&o.post.on, "post", false, "post the sheet on the pull request instead, with the labels and the owner's approval status, and print approval=<where it stands> (CI's)")
+	cmd.Flags().StringVar(&o.post.repo, "repo", "", "with --post, the pull request's repository, owner/name")
+	cmd.Flags().IntVar(&o.post.pr, "pr", 0, "with --post, the pull request's number")
+	cmd.Flags().StringVar(&o.post.head, "head", "", "with --post, the commit the run judges, which the approval status is for")
+	cmd.Flags().StringVar(&o.post.owner, "owner", "", "with --post, the owner's login, whom the status names")
+	cmd.Flags().BoolVar(&o.post.update, "update", false, "with --post, the pull request is a bot's dependency update alone: it gets a comment only when something of the owner's waits, or waited")
+	cmd.MarkFlagsMutuallyExclusive("labels", "json", "approval", "post")
 	return cmd
 }
 
 func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
-	dir, err := filepath.Abs(".")
-	if err != nil {
-		return fmt.Errorf("review: %w", err)
+	if err := o.post.check(); err != nil {
+		return err
 	}
-	trees, err := guard.ReadTrees(o.trees)
+	s, err := buildSheet(ctx, o)
 	if err != nil {
-		return fmt.Errorf("review: %w", err)
-	}
-	s, err := review.Build(ctx, guard.Change{Dir: dir, Base: o.base, ToolsFile: o.tools})
-	if err != nil {
-		return fmt.Errorf("review: %w", err)
-	}
-	if s, err = s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Trees: trees}); err != nil {
 		return fmt.Errorf("review: %w", err)
 	}
 	switch {
+	case o.post.on:
+		return o.post.sheet(ctx, out, s)
 	case o.labels:
 		_, err = io.WriteString(out, labelLines(s.Labels()))
 	case o.asJSON:
@@ -68,6 +83,46 @@ func runReview(ctx context.Context, out io.Writer, o reviewOptions) error {
 	}
 	if err != nil {
 		return fmt.Errorf("print the review sheet: %w", err)
+	}
+	return nil
+}
+
+func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return review.Sheet{}, err
+	}
+	trees, err := guard.ReadTrees(o.trees)
+	if err != nil {
+		return review.Sheet{}, err
+	}
+	s, err := review.Build(ctx, guard.Change{Dir: dir, Base: o.base, ToolsFile: o.tools})
+	if err != nil {
+		return review.Sheet{}, err
+	}
+	return s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Trees: trees})
+}
+
+func (o postOptions) check() error {
+	if o.on && (o.repo == "" || o.pr <= 0 || o.head == "" || o.owner == "") {
+		return fmt.Errorf("review: --post names the pull request with --repo owner/name, --pr number, --head sha and --owner login")
+	}
+	return nil
+}
+
+// WHY: the approval goes to stdout, which the step appends to GitHub's
+// outputs. GitHub answers 5xx now and then.
+func (o postOptions) sheet(ctx context.Context, out io.Writer, s review.Sheet) error {
+	c := comment.Comment{API: ghapi.Retrying{API: ghapi.GH{}}, Repo: o.repo, Number: o.pr}
+	err := c.PostSheet(ctx, comment.Sheet{
+		Markdown: s.Markdown(version.Release(ctx, ownBuild(), version.Offline)), Labels: s.Labels(),
+		Approval: s.State, Head: o.head, Owner: o.owner, Update: o.update,
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintf(out, "approval=%s\n", s.State); err != nil {
+		return fmt.Errorf("review: %w", err)
 	}
 	return nil
 }

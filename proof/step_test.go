@@ -244,7 +244,8 @@ func (s workflowStep) readsNoFakes(t *testing.T, vars map[string]string) {
 // answers, which fails the proof too: a proof routes every call its step
 // makes. gh's other commands answer nothing, and fail the proof when they
 // ask for an answer. Each call is logged in $LOG, and each field it sends
-// is kept, for field.
+// is kept, for field: a -f field, or a key of the JSON object --input
+// sends.
 type github struct{ dir string }
 
 // WHY: a call's shell pattern, and its answers in turn.
@@ -279,7 +280,9 @@ func (g github) write(t *testing.T, name, text string) {
 	}
 }
 
-// WHY: the last value a call sent in its field name, as gh's -f sends it.
+// WHY: the last value a call sent in its field name, as gh's -f sends it,
+// or as a key of the JSON --input sends: a string as it is, any other
+// value as JSON.
 func (g github) field(t *testing.T, name string) string {
 	t.Helper()
 	return readFile(t, filepath.Join(g.dir, "field-"+name))
@@ -317,7 +320,12 @@ while [ $# -gt 0 ]; do
     fields=1
     printf '%s' "${2#*=}" > "$data/field-${2%%=*}"
     shift ;;
-  --input) fields=1; shift ;;
+  --input)
+    fields=1
+    for key in $(jq -r 'keys[]' "$2"); do
+      jq -j --arg key "$key" '.[$key] | if type == "string" then . else tojson end' "$2" > "$data/field-$key"
+    done
+    shift ;;
   -i | --include) include=1 ;;
   --paginate) ;;
   *) path=$1 ;;
