@@ -78,6 +78,27 @@ func TestRumblestripsRulesetMergesWhatCIPassedAndNoOneBypassesIt(t *testing.T) {
 	}
 }
 
+// WHY: a pull request in a GitHub stack has the branch below as its base,
+// and github.base_ref names the stack's base, main: a guard judging against
+// it counted the whole stack below (#253: 789 lines, not its own 394).
+// Every workflow reads the pull request's own base.
+func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
+	files, err := filepath.Glob("../.github/workflows/*.yml")
+	if err != nil || len(files) == 0 {
+		t.Fatalf("the workflows: %v", err)
+	}
+	for _, f := range files {
+		if strings.Contains(readFile(t, f), "github.base_ref") {
+			t.Errorf("%s reads github.base_ref, the stack's base: read github.event.pull_request.base.ref", f)
+		}
+	}
+	for _, step := range []string{"List what the change loosens, for the owner", "Judge Rumblestrip with the change's own Rumblestrip"} {
+		if got, want := stepRun(t, ciWorkflow, step).env["BASE"], "${{ github.event.pull_request.base.ref }}"; got != want {
+			t.Errorf("ci.yml's step %q takes BASE from %s, want %s", step, got, want)
+		}
+	}
+}
+
 func compactJSON(t *testing.T, data []byte) string {
 	t.Helper()
 	var b bytes.Buffer
