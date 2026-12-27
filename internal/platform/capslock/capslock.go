@@ -185,9 +185,13 @@ func siteOf(p []step) string {
 // WHY: the path starts in the package; the first step that leaves it says
 // whether the power is the package's own, through the standard library or
 // a third-party package, or inherited from another package of the module.
+// The module's root package is ".", as go list names its directory.
 func own(module string, i info) (Capability, bool) {
 	pkg := i.PackageDir
 	dir, ok := strings.CutPrefix(pkg, module+"/")
+	if pkg == module {
+		dir, ok = ".", true
+	}
 	if !ok || i.CapabilityName == "SAFE" || len(i.Path) < 2 {
 		return Capability{}, false
 	}

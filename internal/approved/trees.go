@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
@@ -65,7 +66,7 @@ func (t Trees) write(ctx context.Context, root *os.Root, sha string) error {
 	}
 	out, err := t.API.Call(ctx, ghapi.Request{Method: http.MethodGet, Path: fmt.Sprintf("repos/%s/git/trees/%s?recursive=1", t.Repo, sha)})
 	if e, ok := errors.AsType[*ghapi.HTTPError](err); ok && e.Status == http.StatusNotFound {
-		return t.say("::notice::GitHub gives no tree of approved commit " + sha + ": what it approved holds no longer")
+		return t.say("GitHub gives no tree of approved commit " + sha + ": what it approved holds no longer")
 	}
 	if err != nil {
 		return fmt.Errorf("approved: the tree of %s: %w", sha, err)
@@ -75,7 +76,7 @@ func (t Trees) write(ctx context.Context, root *os.Root, sha string) error {
 		return fmt.Errorf("approved: the tree of %s: %w", sha, err)
 	}
 	if got.Truncated {
-		err = t.say("::notice::GitHub gives only part of the tree of approved commit " + sha + ": a file it leaves out isn't approved")
+		err = t.say("GitHub gives only part of the tree of approved commit " + sha + ": a file it leaves out isn't approved")
 	}
 	if err != nil {
 		return err
@@ -93,8 +94,8 @@ func (got tree) files() string {
 	return b.String()
 }
 
-func (t Trees) say(line string) error {
-	if _, err := fmt.Fprintln(t.Notice, line); err != nil {
+func (t Trees) say(notice string) error {
+	if _, err := io.WriteString(t.Notice, ghactions.Command("notice", "", notice)); err != nil {
 		return fmt.Errorf("approved: %w", err)
 	}
 	return nil

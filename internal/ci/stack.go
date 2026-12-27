@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
 )
 
@@ -61,6 +62,11 @@ type NoStack struct {
 
 func (e NoStack) Error() string {
 	return fmt.Sprintf("pull request #%d is on %s but in no stack: run gh stack link %s %s, naming first every pull request of the stack %s is in, if any, bottom to top", e.Number, e.Base, e.Base, e.Head, e.Base)
+}
+
+// Annotation is the workflow command that says how to stack it.
+func (e NoStack) Annotation() string {
+	return ghactions.Command("error", "Not in a stack", e.Error())
 }
 
 // Section is what the run's summary says of it, for the owner.

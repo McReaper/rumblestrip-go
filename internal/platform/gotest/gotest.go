@@ -10,13 +10,16 @@ import (
 
 // Event is one line of go test -json: an action on a package, or on one of
 // its tests, the output that came with it, and, once it ended, how many
-// seconds it ran.
+// seconds it ran. A build's output and failure name the build, ImportPath,
+// and a package's failure names the build it failed with, FailedBuild.
 type Event struct {
-	Action  string  `json:"Action"`
-	Package string  `json:"Package"`
-	Test    string  `json:"Test"`
-	Output  string  `json:"Output"`
-	Elapsed float64 `json:"Elapsed"`
+	Action      string  `json:"Action"`
+	Package     string  `json:"Package"`
+	Test        string  `json:"Test"`
+	Output      string  `json:"Output"`
+	Elapsed     float64 `json:"Elapsed"`
+	ImportPath  string  `json:"ImportPath"`
+	FailedBuild string  `json:"FailedBuild"`
 }
 
 // Events decodes stream, skipping any line that isn't an event.

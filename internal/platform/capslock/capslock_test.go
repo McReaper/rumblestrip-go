@@ -59,7 +59,8 @@ func write(t *testing.T, path, content string) {
 // package outside the module, at that call's line; one inherited from
 // another package of the module, SAFE, a package outside the module or a
 // path with no call is none. Each package has each power once, at the
-// first call in sorted order, on any system.
+// first call in sorted order, on any system. The module's root package
+// has its own too, at ".".
 func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 	fakeAnswers(t, map[string]string{
 		"linux.json": `{"capabilityInfo": [
@@ -87,7 +88,14 @@ func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 				{"package": "example.com/app/internal/config"}]},
 			{"packageDir": "example.com/app/internal/web", "capabilityName": "NETWORK", "path": [
 				{"package": "example.com/app/internal/web"},
-				{"package": "golang.org/x/net/http2", "site": {"filename": "", "line": ""}}]}]}`,
+				{"package": "golang.org/x/net/http2", "site": {"filename": "", "line": ""}}]},
+			{"packageDir": "example.com/app", "capabilityName": "FILES", "path": [
+				{"package": "example.com/app"},
+				{"package": "os", "site": {"filename": "main.go", "line": "6"}}]},
+			{"packageDir": "example.com/app", "capabilityName": "EXEC", "path": [
+				{"package": "example.com/app"},
+				{"package": "example.com/app/internal/store", "site": {"filename": "main.go", "line": "9"}},
+				{"package": "os/exec", "site": {"filename": "run.go", "line": "20"}}]}]}`,
 		"windows.json": `{"capabilityInfo": [
 			{"packageDir": "example.com/app/internal/store", "capabilityName": "FILES", "path": [
 				{"package": "example.com/app/internal/store"},
@@ -101,6 +109,7 @@ func TestOwnKeepsEachPackagesOwnPowersOnceAtTheirFirstCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []capslock.Capability{
+		{Dir: ".", Name: "FILES", File: "main.go", Line: 6, Via: "os"},
 		{Dir: "internal/store", Name: "EXEC", File: "internal/store/run.go", Line: 20, Via: "os/exec"},
 		{Dir: "internal/store", Name: "FILES", File: "internal/store/store.go", Line: 12, Via: "os"},
 		{Dir: "internal/store", Name: "SYSTEM_CALLS", File: "internal/store/store_windows.go", Line: 7, Via: "golang.org/x/sys/windows"},
