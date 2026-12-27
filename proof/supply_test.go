@@ -36,6 +36,7 @@ func TestCheckFailsOnAPowerShellScript(t *testing.T) {
 // WHY: tools.txt is what CI installs and what the doc names; the versions
 // Rumblestrip runs must be those.
 func TestRumblestripRunsTheVersionsToolsTxtPins(t *testing.T) {
+	parallel(t)
 	data, err := os.ReadFile("../tools.txt")
 	if err != nil {
 		t.Fatal(err)

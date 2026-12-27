@@ -30,6 +30,7 @@ func mutateFindings(t *testing.T, out string) []finding {
 // WHY: on GitHub the owner reads mutation like the other checks: each
 // change the tests missed, at its line, in the run's summary.
 func TestMutateWritesItsLinesAndItsSectionOfTheSummary(t *testing.T) {
+	parallel(t)
 	summaryDir := t.TempDir()
 	out, code := runRumblestrip(t, changeOf(t, caseNamed(t, "m6-weak-test")), "mutate", "--base", "base", "--github", "--summary", summaryDir)
 	if code != 1 || !regexp.MustCompile(`(?m)^::error file=[^,]+\.go,line=\d+,title=Mutation::the tests still pass when a change `).MatchString(out) {
@@ -46,6 +47,7 @@ func TestMutateWritesItsLinesAndItsSectionOfTheSummary(t *testing.T) {
 }
 
 func TestMutateFailsAChangeItsTestsDontPin(t *testing.T) {
+	parallel(t)
 	c := caseNamed(t, "m6-weak-test")
 	out, code := runRumblestrip(t, changeOf(t, c), "mutate", "--base", "base")
 	if code != 1 || !strings.Contains(out, "killed 4 of the 7 mutants") {
@@ -66,6 +68,7 @@ func TestMutateFailsAChangeItsTestsDontPin(t *testing.T) {
 // in the tree and fails on the copy, here for a fixture git ignores, would
 // kill every mutant, and the weak test would pass with a perfect score.
 func TestMutateFailsWhenTheTestsFailOnTheCopy(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "m6-weak-test"))
 	pkg := "internal/notes/internal/m6case/"
 	commitFile(t, dir, map[string]string{
@@ -84,6 +87,7 @@ func TestMutateFailsWhenTheTestsFailOnTheCopy(t *testing.T) {
 // excludes, one only for another system: mutation leaves it out, says so,
 // and still mutates the rest of the change.
 func TestMutateLeavesOutAPackageBuiltOnlyForAnotherSystem(t *testing.T) {
+	parallel(t)
 	other := "windows"
 	if runtime.GOOS == "windows" {
 		other = "linux"

@@ -49,6 +49,7 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 // commit waits until it holds no secret: one committed stays in the
 // history, where only a rewrite removes it.
 func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, trialCase{name: "no change"})
 	for line, want := range map[string]string{
 		"git -C . push origin main":                     "through a pull request only",
@@ -82,6 +83,7 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 // configures the checks, the hook lets it edit the gates file alone, which
 // the guard then holds for the owner.
 func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dir, ".git"), 0o750); err != nil {
 		t.Fatal(err)
@@ -107,6 +109,7 @@ func TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile(t *testing.
 // a subdirectory, through a symlink, into git's own directory, whose hooks
 // and settings could silence the checks, or as NotebookEdit names it.
 func TestThePreToolHookJudgesAnEditWhereItWrites(t *testing.T) {
+	parallel(t)
 	dir := t.TempDir()
 	for _, d := range []string{".git/hooks", ".github", "sub"} {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.FromSlash(d)), 0o750); err != nil {
@@ -231,6 +234,7 @@ func editOf(t *testing.T, file string) string {
 // WHY: a rule the agent meets only at the end is learned late; after each
 // edit, the package's findings reach it through the hook's exit code 2.
 func TestThePostEditHookTellsTheAgentWhatItsEditBroke(t *testing.T) {
+	parallel(t)
 	dir := overlay(t, caseNamed(t, "m1-simplicity"))
 	out, code := hookRun(t, editOf(t, filepath.Join(dir, "internal/notes/internal/m1case/m1.go")), "post-edit")
 	if code != 2 || !strings.Contains(out, "cognitive complexity 11") || !strings.Contains(out, "nested 3 deep") {

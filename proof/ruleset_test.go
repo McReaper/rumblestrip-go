@@ -31,6 +31,7 @@ type ruleset struct {
 // bypass would skip the proofs too. A change merges through a pull request
 // once ci.yml's job passes, and nobody may bypass that.
 func TestRumblestripsRulesetMergesWhatCIPassedAndNoOneBypassesIt(t *testing.T) {
+	parallel(t)
 	var r ruleset
 	readJSON(t, "../.github/ruleset.json", &r)
 	if len(r.BypassActors) != 0 {
@@ -59,6 +60,7 @@ func TestRumblestripsRulesetMergesWhatCIPassedAndNoOneBypassesIt(t *testing.T) {
 // is the owner's against the content they approved. No update rule, so
 // Rumblestrip's merge job can land the change.
 func TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners(t *testing.T) {
+	parallel(t)
 	var r ruleset
 	readJSON(t, "../internal/initrepo/files/ruleset.json", &r)
 	var types []string
@@ -119,6 +121,7 @@ func jobName(t *testing.T, body string) string {
 const approvalStatus = "Rumblestrip / Owner approval"
 
 func TestTheTagRulesetLetsOnlyTheOwnerTagARelease(t *testing.T) {
+	parallel(t)
 	var r ruleset
 	readJSON(t, "../internal/initrepo/files/ruleset-tags.json", &r)
 	if r.Target != "tag" || !slices.Equal(r.Conditions.RefName.Include, []string{"~ALL"}) {

@@ -37,6 +37,7 @@ func reviewFindings(t *testing.T, dir string) []finding {
 // list exactly what is theirs, the spec first, or they approve what they
 // never saw; and nothing else, or they stop reading it.
 func TestReviewListsWhatTheOwnerMustRead(t *testing.T) {
+	parallel(t)
 	for _, c := range loadCases(t) {
 		if !c.uses(reviewTool) {
 			continue
@@ -58,6 +59,7 @@ var footerVersion = regexp.MustCompile(`\)(?: [^ <]+)?</sub>`)
 var sheetLine = regexp.MustCompile(`(\.(?:go|feature|mod)):\d+(?::\d+)?`)
 
 func TestReviewWritesTheSheetForThePullRequest(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "t2-review-sheet"))
 	out, code := runRumblestrip(t, dir, "review", "--base", "base")
 	want, err := os.ReadFile("testdata/review-sheet.md")
@@ -86,6 +88,7 @@ func TestReviewWritesTheSheetForThePullRequest(t *testing.T) {
 // ruleset requires, and the label, from where their approval stands: once
 // they approved the commit, both say so.
 func TestReviewSaysWhereTheOwnersApprovalStands(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "t2-review-sheet"))
 	for _, c := range []struct {
 		args            []string

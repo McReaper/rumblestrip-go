@@ -34,6 +34,7 @@ type claudeSettings struct {
 // when Claude Code exits, not on /clear or /resume, which go on in the same
 // process.
 func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testing.T) {
+	parallel(t)
 	var project, managed, plugin claudeSettings
 	decodeJSON(t, initFiles(t)[".claude/settings.json"], &project)
 	readJSON(t, "../docs/managed-settings.json", &managed)
@@ -77,6 +78,7 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 // settings let it edit the gates file, and deny the other files Rumblestrip
 // keeps in .rumblestrip/. The pre-tool hook refuses any other file there.
 func TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile(t *testing.T) {
+	parallel(t)
 	var project claudeSettings
 	decodeJSON(t, initFiles(t)[".claude/settings.json"], &project)
 	var denied []string
@@ -94,6 +96,7 @@ func TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile(t *tes
 // agent's own commits and pull requests name Rumblestrip, not Claude, without
 // a prompt saying so, and the commits the release, as the merge job's do.
 func TestTheSettingsNameRumblestripInTheAgentsCommitsAndPullRequests(t *testing.T) {
+	parallel(t)
 	var settings struct {
 		Attribution struct {
 			Commit     string `json:"commit"`

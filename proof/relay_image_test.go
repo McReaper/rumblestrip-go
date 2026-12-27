@@ -26,6 +26,7 @@ const (
 // Without that rumblestrip, as in the image, the proof shows that ci.yml
 // runs it with one.
 func TestThePluginsHooksRunInThePinsImage(t *testing.T) {
+	parallel(t)
 	rumblestrip := os.Getenv("PROOF_RUMBLESTRIP")
 	if rumblestrip == "" {
 		ciRunsTheHooksProof(t)

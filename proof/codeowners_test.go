@@ -10,6 +10,7 @@ import (
 )
 
 func TestTheAppCodeOwnersHoldTheHarnessAndLeaveTheSpecToTheCheck(t *testing.T) {
+	parallel(t)
 	var owned []string
 	for l := range strings.Lines(initFiles(t)[".github/CODEOWNERS"]) {
 		if p, ok := strings.CutSuffix(strings.TrimSpace(l), " @OWNER"); ok {
@@ -31,6 +32,7 @@ func TestTheAppCodeOwnersHoldTheHarnessAndLeaveTheSpecToTheCheck(t *testing.T) {
 // WHY: GitHub takes a file's owners from the last pattern that matches it,
 // so the rereads, listed with no owner after the harness, need no one.
 func TestTheAppCodeOwnersLeaveTheRereadsToTheAgent(t *testing.T) {
+	parallel(t)
 	lines := slices.Collect(strings.Lines(initFiles(t)[".github/CODEOWNERS"]))
 	for i := range lines {
 		lines[i] = strings.TrimSpace(lines[i])

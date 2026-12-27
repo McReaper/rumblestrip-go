@@ -30,6 +30,7 @@ func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
 // target, and for no other list: a flag that narrowed them would judge a
 // Windows file the guard accepts on Linux alone.
 func TestCheckBuildsForTheSystemsTheGuardAllows(t *testing.T) {
+	parallel(t)
 	if out, code := runRumblestrip(t, t.TempDir(), "check", "--list", "--goos", "linux"); code != 1 || !strings.Contains(out, "unknown flag: --goos") {
 		t.Errorf("rumblestrip check --goos linux: exit %d, want the flag refused\n%s", code, out)
 	}
@@ -95,6 +96,7 @@ func TestTheGoGatesReadNoGoWork(t *testing.T) {
 // file of the harness, saying why (ADR 11). The check names it off and
 // why, so it never reads as passed; a gate the file names must exist.
 func TestCheckSkipsTheGatesTheOwnerTurnedOff(t *testing.T) {
+	parallel(t)
 	dir := overlay(t, caseNamed(t, "e1-boundaries"))
 	if _, code := runRumblestrip(t, dir, "check", "--only", "go-arch-lint"); code != 1 {
 		t.Fatalf("the layout's violations: exit %d, want 1", code)
@@ -127,6 +129,7 @@ func TestCheckSkipsTheGatesTheOwnerTurnedOff(t *testing.T) {
 // merged, and can't skip the gate that would fail it. Locally, the tree's
 // file decides.
 func TestAPullRequestCantTurnOffItsOwnGate(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, caseNamed(t, "e1-boundaries"))
 	commitFile(t, dir, map[string]string{".rumblestrip/gates.json": `{"off": {"go-arch-lint": "laid out by command, not by module"}}`})
 	pr := []string{"check", "--only", "go-arch-lint", "--base", "base", "--pull-request"}
@@ -148,6 +151,7 @@ func TestAPullRequestCantTurnOffItsOwnGate(t *testing.T) {
 // read is skipped with a note, and the gate runs: a typo that merged, or a
 // gate renamed since, never blocks the pull request that fixes it.
 func TestAPullRequestsGatesFileIsCheckedAndTheBasesNeverBlocks(t *testing.T) {
+	parallel(t)
 	dir := changeOf(t, trialCase{name: "no change"})
 	guard := []string{"check", "--only", "guard", "--base", "base", "--pull-request"}
 	for file, want := range map[string]string{

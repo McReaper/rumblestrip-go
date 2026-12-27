@@ -62,3 +62,18 @@ func atoi(t *testing.T, s string) int {
 	}
 	return n
 }
+
+// WHY: a proof with directories of its own and no shared state runs beside
+// the others, once go test has run the ones that can't: those that set the
+// environment, run gates in the proofs' own process, or run many gates at
+// once, each of which takes most of the machine's memory. Memory, not the
+// CPUs, bounds the others too: three at most run at once, whatever go
+// test's -parallel says.
+func parallel(t *testing.T) {
+	t.Helper()
+	t.Parallel()
+	proofSlots <- struct{}{}
+	t.Cleanup(func() { <-proofSlots })
+}
+
+var proofSlots = make(chan struct{}, 3)

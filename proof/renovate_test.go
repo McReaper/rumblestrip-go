@@ -18,6 +18,7 @@ import (
 // tools.txt, or a version to the Dockerfile, that no manager reads would
 // stay where it is, and its updates would never come.
 func TestRenovateReadsEveryPinnedTool(t *testing.T) {
+	parallel(t)
 	managers := renovateManagers(t)
 	tools := readFile(t, "../tools.txt")
 	for line := range strings.Lines(tools) {
@@ -50,6 +51,7 @@ func TestRenovateReadsEveryPinnedTool(t *testing.T) {
 // vulnerable version: an update would "fix" the case and the proof would
 // lose its violation.
 func TestRenovateLeavesTheCasesAlone(t *testing.T) {
+	parallel(t)
 	var config struct {
 		IgnorePaths []string `json:"ignorePaths"`
 	}
@@ -100,6 +102,7 @@ type renovateConfig []renovateManager
 // whole. An action's pin runs with the repository's tokens, and a major
 // changes an API, so the owner merges those.
 func TestRenovateMergesOnlyTheModulesAndTheTools(t *testing.T) {
+	parallel(t)
 	var config struct {
 		Automerge    bool `json:"automerge"`
 		PackageRules []struct {
@@ -181,6 +184,7 @@ func groups(re *regexp.Regexp, match []string) map[string]string {
 // Rumblestrip's Merge merges a green update of the modules, and the owner
 // merges the pins, which change the CI.
 func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
+	parallel(t)
 	var config struct {
 		MinimumReleaseAge    string   `json:"minimumReleaseAge"`
 		InternalChecksFilter string   `json:"internalChecksFilter"`
@@ -225,6 +229,7 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 // in what it matched, is init's for the next release, and the merge check
 // takes it as the bot's update.
 func TestTheAppsRenovateMovesThePluginsPinWithTheCallers(t *testing.T) {
+	parallel(t)
 	from := initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}
 	to := initrepo.Version{Tag: "v0.3.0", Commit: strings.Repeat("cd", 20)}
 	app := initFilesAt(t, from)
@@ -294,6 +299,7 @@ func patch(t *testing.T, before, after string) string {
 // GitHub sign the bot's commits, the only ones the merge check takes as an
 // update.
 func TestTheAppsRenovateRunsEveryNightAsTheUpdatesApp(t *testing.T) {
+	parallel(t)
 	caller := "../internal/initrepo/files/rumblestrip-renovate.yml"
 	on, js, _ := strings.Cut(readFile(t, caller), "\njobs:\n")
 	if !strings.Contains(on, "\n  schedule:\n") || strings.Contains(on, "pull_request") || !strings.Contains(on, "\npermissions: {}\n") {
@@ -333,6 +339,7 @@ func TestTheAppsRenovateRunsEveryNightAsTheUpdatesApp(t *testing.T) {
 // own renovate.yml runs its steps every night, so a step that breaks
 // breaks here first.
 func TestRumblestripsNightlyRenovateRunsTheAppsSteps(t *testing.T) {
+	parallel(t)
 	steps := func(path string) string {
 		_, body, ok := strings.Cut(jobs(t, path)["renovate"], "\n    steps:\n")
 		if !ok {

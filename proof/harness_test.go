@@ -305,6 +305,7 @@ func versioned(line string) []string {
 // WHY: every case's go and toolchain lines equal the template's until
 // Renovate moves them, so only a version no case has shows they follow it.
 func TestACaseTakesTheTemplatesToolchainUnlessItPinsIt(t *testing.T) {
+	parallel(t)
 	c := trialCase{name: "toolchain", dir: t.TempDir()}
 	patch := "@@\n-toolchain go1.0.0\n+toolchain go1.0.0\n@@\n-go 1.0.0\n+go 1.0.0 // proof: x\n"
 	if err := os.WriteFile(filepath.Join(c.dir, "go.mod.patch"), []byte(patch), 0o600); err != nil {

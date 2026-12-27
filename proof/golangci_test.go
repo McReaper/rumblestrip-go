@@ -70,6 +70,7 @@ func TestGolangciReportsEveryCase(t *testing.T) {
 }
 
 func TestEveryEnabledLinterHasACase(t *testing.T) {
+	parallel(t)
 	proven := map[string]bool{}
 	for _, c := range loadCases(t) {
 		for _, w := range c.wants {

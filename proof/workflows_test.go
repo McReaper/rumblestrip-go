@@ -15,6 +15,7 @@ import (
 // it counted the whole stack below (#253: 789 lines, not its own 394).
 // Every workflow reads the pull request's own base.
 func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
+	parallel(t)
 	files, err := filepath.Glob("../.github/workflows/*.yml")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the workflows: %v", err)
@@ -35,6 +36,7 @@ func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
 // job breaks with nothing changed here. Every job names its runner's
 // version, which Rumblestrip moves on purpose.
 func TestEveryJobPinsItsRunner(t *testing.T) {
+	parallel(t)
 	files, err := filepath.Glob("../.github/workflows/*.yml")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("the workflows: %v", err)
@@ -79,6 +81,7 @@ func jobs(t *testing.T, path string) map[string]string {
 // sheet's job of that run, from a workflow of its own, whose jobs never
 // show as skipped on the pull request.
 func TestTheOwnersApprovalReRunsTheMergeCheckFromAWorkflowOfItsOwn(t *testing.T) {
+	parallel(t)
 	for path, want := range map[string][]string{
 		"../internal/initrepo/files/rumblestrip.yml":          {"/rumblestrip-check.yml@", "    name: Pull request\n"},
 		"../internal/initrepo/files/rumblestrip-approval.yml": {"/rumblestrip-approval.yml@", "actions: write", "statuses: read"},
@@ -112,6 +115,7 @@ func TestTheOwnersApprovalReRunsTheMergeCheckFromAWorkflowOfItsOwn(t *testing.T)
 // whose Check skips; and Check runs whatever the jobs before it did, so it
 // fails rather than skips.
 func TestTheRequiredCheckNeverSkips(t *testing.T) {
+	parallel(t)
 	pr := jobs(t, "../internal/initrepo/files/rumblestrip.yml")["pr"]
 	if !strings.Contains(pr, "    if: github.event.action != 'edited' || github.event.changes.title || github.event.changes.base\n") {
 		t.Errorf("rumblestrip.yml's job runs on every edit:\n%s", pr)
@@ -132,6 +136,7 @@ func TestTheRequiredCheckNeverSkips(t *testing.T) {
 // job's token. The review sheet's job alone writes statuses, through
 // rumblestrip review --post, whose status the sheet's proof reads.
 func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
+	parallel(t)
 	for id, body := range jobs(t, "../.github/workflows/rumblestrip-check.yml") {
 		writes := strings.Contains(body, "statuses: write")
 		if writes != (id == "review") {

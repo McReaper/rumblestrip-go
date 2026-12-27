@@ -16,6 +16,7 @@ import (
 // anywhere else would have none. Elsewhere, os/exec may only look a tool
 // up, which starts nothing.
 func TestOnlyRunStartsAProcess(t *testing.T) {
+	parallel(t)
 	var found []string
 	for _, root := range []string{"../cmd", "../internal"} {
 		err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {

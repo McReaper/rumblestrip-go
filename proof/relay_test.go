@@ -117,6 +117,7 @@ func (r relay) calls(t *testing.T) string {
 // call, with the hook's input, and its exit code. A session's end with
 // nothing installed says nothing and installs nothing.
 func TestThePluginRunsThePinnedRumblestrip(t *testing.T) {
+	parallel(t)
 	r := newRelay(t)
 	if got := r.given(`{"reason":"other"}`).run(t, "", "hook", "session-end"); got.code != 0 || got.out+got.err != "" {
 		t.Errorf("a session's end, nothing installed, ended %d: %q %q", got.code, got.out, got.err)
@@ -143,6 +144,7 @@ func TestThePluginRunsThePinnedRumblestrip(t *testing.T) {
 // the relay. A session's start tells the agent; its end says nothing. A
 // pin that doesn't install leaves nothing behind.
 func TestThePluginRefusesAPinItCantRun(t *testing.T) {
+	parallel(t)
 	for _, c := range []struct{ who, env, want string }{
 		{"a newer pin", "FAKE_PROTOCOL=2", "Rumblestrip abababababab, which this repository pins, is newer than its Claude Code plugin: ask the user to update the plugin, with claude plugin update rumblestrip@rumblestrip-go, then /reload-plugins."},
 		{"an older pin", "FAKE_PROTOCOL=0", "Rumblestrip abababababab, which this repository pins, is older than its Claude Code plugin: the owner moves the pin to Rumblestrip's latest release."},
@@ -173,6 +175,7 @@ func TestThePluginRefusesAPinItCantRun(t *testing.T) {
 // WHY: outside a repository rumblestrip init set up, there is no version
 // to run, and the relay says why.
 func TestThePluginNeedsAPinnedRepository(t *testing.T) {
+	parallel(t)
 	r := newRelay(t)
 	r.dir = t.TempDir()
 	if got := r.run(t, "", "check"); got.code != 2 || got.err != "rumblestrip: not in a git repository\n" {
@@ -191,6 +194,7 @@ func TestThePluginNeedsAPinnedRepository(t *testing.T) {
 // every file its manifests and hooks name must be there, the wrapper they
 // call executable, and each skill named as Claude Code lists it.
 func TestThePluginShipsWhatItsManifestsAndHooksName(t *testing.T) {
+	parallel(t)
 	var market struct {
 		Plugins []struct {
 			Name   string `json:"name"`
