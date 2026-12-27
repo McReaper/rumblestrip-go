@@ -125,7 +125,7 @@ func runCIStack(cmd *cobra.Command, out io.Writer, o stackOptions) error {
 		return err
 	}
 	if err := ghactions.AppendSummary(o.summary, none.Section()); err != nil {
-		return err
+		return fmt.Errorf("ci: %w", err)
 	}
 	return errFindings
 }
@@ -174,6 +174,9 @@ func runCIVerdict(cmd *cobra.Command, out io.Writer, o verdictOptions) error {
 	v, err := ci.Judge(cmd.Context(), api, r)
 	if err == nil {
 		err = ghactions.AppendSummary(o.stepSummary, v.Summary)
+		if err != nil {
+			err = fmt.Errorf("ci: %w", err)
+		}
 	}
 	if err == nil {
 		err = comment.Comment{API: api, Repo: r.Repo, Number: r.Number}.Restatus(cmd.Context(), v.Status)

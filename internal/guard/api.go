@@ -63,7 +63,9 @@ type trees struct {
 	head, base, module string
 }
 
-func (t trees) packageAPI(ctx context.Context, p string) ([]Finding, error) {
+// WHY: the base's API is exported beside its tree, never into it: the
+// powers and the MCP tools read the tree next.
+func (t trees) packageAPI(ctx context.Context, p string) (_ []Finding, err error) {
 	before, after := hasGo(filepath.Join(t.base, p)), hasGo(filepath.Join(t.head, p))
 	switch {
 	case !before:
@@ -71,7 +73,12 @@ func (t trees) packageAPI(ctx context.Context, p string) ([]Finding, error) {
 	case !after:
 		return []Finding{apiBreak(p, "the package is removed")}, nil
 	}
-	export := filepath.Join(t.base, ".rumblestrip-api-export")
+	scratch, err := os.MkdirTemp("", "rumblestrip-api-*")
+	if err != nil {
+		return nil, fmt.Errorf("make the API's directory: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.RemoveAll(scratch)) }()
+	export := filepath.Join(scratch, "export")
 	if _, err := output(ctx, t.base, "apidiff", "-w", export, t.module+"/"+p); err != nil {
 		return nil, err
 	}
