@@ -75,9 +75,9 @@ func words(args []*syntax.Word) []string {
 }
 
 // WHY: what only the run gives, a variable, a substitution or another
-// expansion, reads as unknown, a mark the parser leaves in no word: the
-// hook refuses a gesture it can't read whole.
-const unknown = "\x00"
+// expansion, reads as unknown, a word no one types and the shell parses
+// as a word: the hook refuses a gesture it can't read whole.
+const unknown = "\ue000"
 
 func literal(parts []syntax.WordPart, quoted bool) string {
 	var b strings.Builder
@@ -168,9 +168,13 @@ func wrapper(name string, args []string) ([][]string, error) {
 	return append(configs(args[:k]), found...), err
 }
 
-// WHY: a script only the run completes can't be read as what it runs.
+var namesGit = regexp.MustCompile(`\b(git|gh|hub)\b`)
+
+// WHY: in a script only the run completes, what the run gives may hold
+// any syntax: one that names git, gh or hub is refused. The rest reads as
+// written, a program only the run names refused.
 func parse(text string) ([][]string, error) {
-	if strings.Contains(text, unknown) {
+	if strings.Contains(text, unknown) && namesGit.MatchString(text) {
 		return [][]string{{unknown}}, nil
 	}
 	return commands(text)
@@ -298,13 +302,14 @@ func pushGrammar() grammar {
 	return grammar{"o", "", []string{"--repo", "--recurse-submodules", "--receive-pack", "--exec", "--push-option"}}
 }
 
-// WHY: git reads -fu as -f -u. After --, every word is an operand.
-func options(args []string, g grammar) (shorts string, longs, operands []string) {
+// WHY: git reads -fu as -f -u. After --, every word is an operand: the
+// operands before dashed can be options.
+func options(args []string, g grammar) (shorts string, longs, operands []string, dashed int) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
 		case a == "--":
-			return shorts, longs, append(operands, args[i+1:]...)
+			return shorts, longs, append(operands, args[i+1:]...), len(operands)
 		case slices.Contains(g.longs, a):
 			longs = append(longs, a)
 			i++
@@ -318,7 +323,7 @@ func options(args []string, g grammar) (shorts string, longs, operands []string)
 			operands = append(operands, a)
 		}
 	}
-	return shorts, longs, operands
+	return shorts, longs, operands, len(operands)
 }
 
 func (g grammar) flags(cluster string) (set string, next int) {
@@ -341,11 +346,11 @@ func abbreviates(longs ...string) func(string) bool {
 }
 
 // WHY: a refspec writes its destination, after the colon or the whole of
-// it, a branch by its short name or under refs/heads/.
+// it, a branch by its short name, under heads/ or refs/heads/.
 func toDefaultBranch(branch string) func(string) bool {
 	return func(refspec string) bool {
 		dst := strings.TrimPrefix(refspec[strings.LastIndex(refspec, ":")+1:], "+")
-		dst = strings.TrimPrefix(dst, "refs/heads/")
+		dst = strings.TrimPrefix(strings.TrimPrefix(dst, "refs/"), "heads/")
 		return slices.Contains([]string{"main", "master", cmp.Or(branch, "main")}, dst)
 	}
 }

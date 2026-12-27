@@ -95,12 +95,12 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The `pre-tool` hook refuses:
     - merging, pushing to the default branch, changing a ruleset;
     - a force push without a lease;
-    - skipping git's hooks, aliases, other config files, push refspecs;
+    - skipping hooks, aliases, other config files, push refspecs;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
     - lines unparseable or built at run time;
     - a commit with a staged secret.
   - `post-edit` lints each edited package. `pre-tool` runs the full check before each push.
-  - Before `rumblestrip setup`, the hooks refuse all else.
+  - Before `rumblestrip setup`, hooks refuse all else.
   - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` where the agent can't undo them.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
@@ -354,7 +354,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 - **Code bent to fit a wrong scenario:** the `new-feature` skill fixes the scenario instead.
 - **A unit test weakened with its code:** mutation only sees the lines the change adds.
 - **A power the program had, used anew:** only the tests judge it.
-- **What the hook can't read:** a script file, earlier git config, a bare `git push`. CI and the ruleset judge it.
+- **What the hook can't read:** a script, earlier config, a bare `git push`. CI and the ruleset judge it.
 
 ## Principles
 

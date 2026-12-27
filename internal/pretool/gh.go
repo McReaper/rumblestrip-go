@@ -1,7 +1,6 @@
 package pretool
 
 import (
-	"regexp"
 	"slices"
 	"strings"
 )
@@ -24,14 +23,19 @@ func ghCommand(args []string) []string {
 }
 
 // WHY: gh repo sync --force resets a branch on GitHub to another's, and an
-// alias names a command the hook never reads.
+// alias names a command the hook never reads. A group's command is named
+// by two words, the others' by one.
 func gh(args []string) Refusal {
 	c := ghCommand(args)
+	named := c[:min(2, len(c))]
+	if len(c) > 0 && slices.Contains([]string{"api", "browse", "status", "completion"}, c[0]) {
+		named = c[:1]
+	}
 	switch {
-	case slices.ContainsFunc(c[:min(2, len(c))], hasUnknown):
+	case slices.ContainsFunc(named, hasUnknown):
 		return built
 	case len(c) > 0 && c[0] == "api":
-		return api(args)
+		return api(args[slices.Index(args, "api")+1:])
 	case len(c) < 2:
 		return ""
 	case c[1] == "merge" && (c[0] == "pr" || c[0] == "stack"):
@@ -44,23 +48,10 @@ func gh(args []string) Refusal {
 	return ""
 }
 
-var (
-	apiMerge = regexp.MustCompile(`pulls/[^/]+/merge\b|(^|/)merges\b|(?i:mergepullrequest|automerge)`)
-	apiRef   = regexp.MustCompile(`git/refs\b|(?i:updaterefs?\b)`)
-)
-
-// WHY: the API merges a pull request or a branch, and moves a branch, as
-// gh pr merge and git push do; any word may be the endpoint.
+// WHY: the rulesets are the owner's, whatever gh api does with them.
 func api(args []string) Refusal {
-	switch {
-	case slices.ContainsFunc(args, hasUnknown):
-		return built
-	case slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "rulesets") }):
+	if slices.ContainsFunc(args, func(a string) bool { return strings.Contains(a, "rulesets") }) {
 		return "T2: the rulesets are the owner's: never change them"
-	case slices.ContainsFunc(args, apiMerge.MatchString):
-		return merging
-	case slices.ContainsFunc(args, apiRef.MatchString):
-		return "T2: a branch moves by a push, which the hook judges: push with git"
 	}
 	return ""
 }

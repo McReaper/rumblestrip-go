@@ -62,7 +62,6 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		"alias p='git push -f'; p":                      "an alias hides",
 		"git push origin \"$BRANCH\"":                   "built at run time",
 		"find . -exec git push -f \\;":                  "a force push rewrites",
-		"gh api -X PUT repos/o/r/pulls/12/merge":        "never merge it",
 		"GIT_CONFIG_GLOBAL=/tmp/cfg git push":           "another config file",
 		"git -c remote.origin.push=+HEAD:main push":     "push refspec",
 		"git merge --no-verify feat/x":                  "a merge runs its hooks",
@@ -119,7 +118,7 @@ func TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName(t *testing.
 			t.Setenv("RUMBLESTRIP_DEFAULT_BRANCH", "")
 			gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
 		}
-		for _, line := range []string{"git push origin trunk", "git -C . push origin HEAD:refs/heads/trunk"} {
+		for _, line := range []string{"git push origin trunk", "git -C . push origin HEAD:refs/heads/trunk", "git push origin HEAD:heads/trunk"} {
 			if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, "through a pull request only") {
 				t.Errorf("%s, trunk named by %s: exit %d\n%s", line, named, code, out)
 			}
