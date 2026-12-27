@@ -58,6 +58,7 @@ func TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret(t *testing.T) 
 		"git -c core.hooksPath=/dev/null commit -m wip": "instead of moving them",
 		"git push --no-verify":                          "a push runs its hooks",
 		"git -c alias.p='push -f' p":                    "a git alias hides",
+		"bash <<EOF\ngit push -f\nEOF":                  "a force push rewrites",
 	} {
 		if out, code := hookRun(t, bash(t, dir, line), "pre-tool"); code != 2 || !strings.Contains(out, want) {
 			t.Errorf("%s: exit %d\n%s", line, code, out)

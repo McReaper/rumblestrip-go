@@ -83,9 +83,9 @@ func skipsHooks(args []string) bool {
 
 // WHY: hooks moved, or a config file included that may move them, skip
 // the checks a commit and a push run. An alias names a command the hook
-// never reads.
+// never reads. Setting such a key is refused, not reading or removing it.
 func configured(args []string) Refusal {
-	entry := strings.ToLower(strings.Join(args, " "))
+	entry := strings.ToLower(configKey(args))
 	switch {
 	case strings.Contains(entry, "hookspath") || strings.Contains(entry, "include"):
 		return "T2: git runs its hooks from where the repository puts them: fix what they report instead of moving them"
@@ -93,6 +93,23 @@ func configured(args []string) Refusal {
 		return "T2: a git alias hides what git runs: run the git command itself"
 	}
 	return ""
+}
+
+// WHY: git config reads, lists or removes with --get, --list, --unset or
+// their subcommands, and otherwise sets its first operand, or the one
+// after set.
+func configKey(args []string) string {
+	_, longs, operands := options(args, grammar{"f", "", []string{"--file", "--blob", "--type", "--default", "--comment"}})
+	reads := slices.ContainsFunc(longs, func(l string) bool {
+		return strings.HasPrefix(l, "--get") || strings.HasPrefix(l, "--unset") || l == "--list"
+	})
+	switch {
+	case reads || len(operands) == 0 || slices.Contains([]string{"get", "list", "unset", "remove-section", "rename-section", "edit"}, operands[0]):
+		return ""
+	case operands[0] == "set" && len(operands) > 1:
+		return operands[1]
+	}
+	return operands[0]
 }
 
 // WHY: --mirror makes the remote's refs the local ones, deleting the rest,
@@ -139,15 +156,21 @@ func edit(dir, file string) Refusal {
 	return ""
 }
 
-// Commits reports whether line commits, or can't be parsed: the moment to
-// stop a bypass or a secret before it enters the history.
+// Commits reports whether line commits: the moment to stop a bypass or a
+// secret before it enters the history. A line that doesn't parse may.
 func Commits(line string) bool {
 	found, err := commands(line)
-	return err != nil || slices.ContainsFunc(found, func(w []string) bool { return len(w) >= 2 && w[0] == "git" && w[1] == "commit" })
+	for _, w := range found {
+		if len(w) >= 2 && w[0] == "git" && w[1] == "commit" {
+			return true
+		}
+	}
+	return err != nil
 }
 
-// Pushes reports whether line pushes the agent's work, by git or gh stack,
-// or can't be parsed: the moment it leaves the machine, to be checked whole.
+// Pushes reports whether line pushes the agent's work, by git or gh stack:
+// the moment it leaves the machine, to be checked whole. A line that
+// doesn't parse may.
 //
 // WHY: gh stack link pushes the branches it names before it stacks them,
 // and nothing for a pull request it names by number or URL. gh pr create
@@ -155,17 +178,17 @@ func Commits(line string) bool {
 // pull request holds what a push already sent.
 func Pushes(line string) bool {
 	found, err := commands(line)
-	return err != nil || slices.ContainsFunc(found, pushes)
-}
-
-func pushes(w []string) bool {
-	switch {
-	case len(w) >= 2 && w[0] == "git" && w[1] == "push":
-		return true
-	case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync"}, w[2]):
-		return true
+	for _, w := range found {
+		switch {
+		case len(w) >= 2 && w[0] == "git" && w[1] == "push":
+			return true
+		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && slices.Contains([]string{"push", "submit", "sync"}, w[2]):
+			return true
+		case len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && w[2] == "link" && namesABranch(w[3:]):
+			return true
+		}
 	}
-	return len(w) >= 3 && w[0] == "gh" && w[1] == "stack" && w[2] == "link" && namesABranch(w[3:])
+	return err != nil
 }
 
 // WHY: an argument that is neither a flag, a number nor a URL is a branch.

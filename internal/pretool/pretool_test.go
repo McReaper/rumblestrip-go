@@ -62,6 +62,17 @@ func TestTheGesturesPastRumblestripsJudgementAreRefused(t *testing.T) {
 		"git -c alias.p='push --force' p",
 		"git -c alias.ci=commit ci -m wip",
 		"GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.p GIT_CONFIG_VALUE_0='push -f' git p",
+		"env GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0= ./x.sh",
+		"git config --global alias.p 'push -f'",
+		"git config set alias.p 'push -f'",
+		"bash <<EOF\ngit push -f\nEOF",
+		"sh -s <<'EOF'\ngit commit -nm wip\nEOF",
+		"bash <<<'git push -f'",
+		"env bash <<EOF\ngit push origin main\nEOF",
+		"bash -c 'echo \"$1\"; git push -f' _ \"it's\"",
+		"bash -c -o pipefail 'git push -f'",
+		"timeout -s KILL 5 git push -f",
+		"sudo -u bob git push -f",
 	} {
 		if pretool.Check(pretool.Tool{Name: "Bash", Command: line}) == "" {
 			t.Errorf("%q passes", line)
@@ -91,6 +102,15 @@ func TestTheAgentsOwnWorkFlowsFreely(t *testing.T) {
 		"git push --push-option -f origin feat/x",
 		"git -c user.name=x commit -m wip",
 		"git config user.email x@example.com",
+		"git config --get core.hooksPath",
+		"git config --unset core.hooksPath",
+		"git config get alias.p",
+		"git config --list",
+		"git config user.name \"Alias. X\"",
+		"cat <<EOF > notes.md\nNever git push -f: it's the owner's call.\nEOF",
+		"bash -c 'echo \"$1\"' _ \"it's\"",
+		"timeout 5 echo git push -f",
+		"env -i HOME=/tmp echo git push -f",
 	} {
 		if r := pretool.Check(pretool.Tool{Name: "Bash", Command: line}); r != "" {
 			t.Errorf("%q refused: %s", line, r)
@@ -118,6 +138,8 @@ func TestWhatSendsTheWorkToGitHubIsAPush(t *testing.T) {
 		"env git push":                                           true,
 		"sh -c 'go test ./... && git push'":                      true,
 		"git push 'origin":                                       true,
+		"bash <<<'git push'":                                     true,
+		"cat <<EOF\ngit push\nEOF":                               false,
 	} {
 		if got := pretool.Pushes(line); got != pushes {
 			t.Errorf("Pushes(%q) = %v, want %v", line, got, pushes)
