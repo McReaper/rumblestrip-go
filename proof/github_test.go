@@ -142,7 +142,7 @@ func TestRumblestripsJobsRunInTheImageOfTheirCommit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"gate", "review", "check", "merge"} {
+	for _, name := range []string{"gate", "tools", "review", "check", "merge"} {
 		job := jobOf(t, string(data), name)
 		if !strings.Contains(job, "      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}\n") {
 			t.Errorf("the %s job runs in no image of the version job's commit:\n%s", name, job)

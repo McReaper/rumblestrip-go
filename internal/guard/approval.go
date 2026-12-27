@@ -34,6 +34,8 @@ type Approval struct {
 // goes on without asking again, and touching the file reopens the
 // approval. A power or a library's break is read from the whole program,
 // and covered by what an approved commit's sheet said (see head.reread).
+// WHY: the sheet words an MCP tool's change the same whatever its schema:
+// only an approval of HEAD, the tool the owner read, covers it.
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
 		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !f.NeedsApproval() }), nil
@@ -47,7 +49,7 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	}
 	var out, again []Finding
 	for _, f := range fs {
-		if !f.NeedsApproval() || f.File == "" {
+		if !f.NeedsApproval() || f.File == "" || f.Rule == "protected-tools" {
 			continue
 		}
 		if readsTheProgram(f) {

@@ -64,7 +64,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the harness;
     - a new dependency;
     - the `go` and `module` lines;
-    - a library's API, through apidiff;
+    - a library's API or an MCP tool;
     - a new power over the world, which capslock reads.
   - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
@@ -158,7 +158,6 @@ Drift: hollow tests, written or changed to pass.
   - Proof: `m3-libraries`.
 - **Guided:**
   - property tests with `rapid`, and native fuzzing;
-  - golden files;
   - the `new-feature` skill: the spec first, in its own pull request, then the build, unit tests first.
 
 No coverage gate: mutation counts uncovered code.
@@ -295,10 +294,10 @@ Proof: `e4-typed-ids`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The spec says what they do, and a golden snapshot holds `tools/list`. Every tool is also a CLI command with the same arguments.
-- **Libraries.** apidiff compares the API with the base, and an incompatible change is the owner's to approve.
+- **MCP tools.** The guard holds for the owner a tool added or removed, its arguments, result or effect changed, and a server that answers nothing. A server can lie.
+- **Libraries.** An incompatible change, as apidiff reads it, is the owner's.
 
-Proof: `e5-api-break`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
+Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
 
 ## E6: refactorability (partial)
 

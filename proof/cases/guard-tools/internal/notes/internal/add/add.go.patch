@@ -1,0 +1,24 @@
+add_note gains an argument, its title becomes optional, its result gains a field, and it may now overwrite. Its
+descriptions change too.
+@@
+ type Args struct {
+-	Title string `json:"title" jsonschema:"the note's title, at most 80 characters"`
+-	Body  string `json:"body,omitempty" jsonschema:"the note's text"`
++	Title string   `json:"title,omitempty" jsonschema:"the note's title, at most 80 characters, or its first words"`
++	Body  string   `json:"body,omitempty" jsonschema:"the note's text, in Markdown"`
++	Tags  []string `json:"tags,omitempty" jsonschema:"labels to find the note by"`
+ }
+@@
+ type Out struct {
+-	ID string `json:"id"`
++	ID      string `json:"id"`
++	Created string `json:"created"`
+ }
+@@
+-		Description: ...,
+-		Effect:      op.Additive,
++		Description: "Adds a note, or replaces the one with its id, and returns its id.",
++		Effect:      op.Destructive,
+@@
+-	return Out{ID: string(n.ID)}, nil
++	return Out{ID: string(n.ID), Created: n.Created.Format(time.RFC3339)}, nil

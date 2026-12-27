@@ -3,10 +3,13 @@ package review_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
+	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 )
@@ -106,6 +109,33 @@ func TestTheSheetMentionsNoOne(t *testing.T) {
 	}
 }
 
+// WHY: a tool's name, an argument's and what a program said are the
+// change's own words on the owner's sheet: a name written to add a heading,
+// a mention and an unclosed comment, hiding every line after it, renders
+// inert, in code, on one line.
+func TestTheProgramsWordsOnTheSheetRenderInert(t *testing.T) {
+	evil := "evil\n\n## Nothing for you, @someone\n<!--"
+	before := []guard.Server{{Dir: "cmd/notes", Built: true, Tools: []mcp.Tool{{Name: evil}, {Name: evil + "`x``"}}}}
+	after := []guard.Server{{Dir: "cmd/notes", Built: true, Tools: []mcp.Tool{
+		{Name: evil, InputSchema: map[string]any{"properties": map[string]any{evil: map[string]any{}}}}, {Name: "@octocat"},
+	}}}
+	fs := slices.Concat(guard.ToolChanges(before, after), guard.ToolChanges(after, []guard.Server{{Dir: "cmd/notes", Built: true, Unread: evil}}))
+	var items []review.Item
+	for _, f := range fs {
+		items = append(items, review.Item{File: f.File, Text: f.Subject()})
+	}
+	got := review.Sheet{Approval: items, State: review.Waiting}.Markdown("v1.0.0")
+	outside := strings.NewReplacer(review.Marker, "", review.StatusStart, "", review.StatusEnd, "").Replace(outsideCode(got))
+	for _, bad := range []string{"@", "<!--", "## Nothing"} {
+		if strings.Contains(outside, bad) {
+			t.Errorf("the sheet has %q outside code:\n%s", bad, got)
+		}
+	}
+	if len(items) != 5 || strings.Count(got, "\n- ") != 5 {
+		t.Errorf("the sheet has %d items, want 5 lines:\n%s", len(items), got)
+	}
+}
+
 // WHY: a code span opens with a run of backticks and closes at the next
 // run of the same length, as CommonMark reads it.
 func outsideCode(s string) string {
@@ -168,7 +198,7 @@ func gatesSheet(t *testing.T, gates string) review.Sheet {
 	}
 	gitIn(t, dir, "add", "-A")
 	gitIn(t, dir, "commit", "-q", "-m", "chore: turn a gate off")
-	s, err := review.Build(t.Context(), dir, "base")
+	s, err := review.Build(t.Context(), guard.Change{Dir: dir, Base: "base"})
 	if err != nil {
 		t.Fatal(err)
 	}
