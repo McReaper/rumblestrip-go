@@ -184,7 +184,7 @@ func compileFindings(text string) []Finding {
 	}
 	if len(out) == 0 {
 		first, _, _ := strings.Cut(strings.TrimSpace(text), "\n")
-		out = append(out, Finding{Rule: "spec-build", Criterion: "T2", File: Dir, Subject: "the spec's steps don't compile: " + strings.TrimSpace(first)})
+		out = append(out, Finding{Rule: "spec-build", Criterion: "T2", File: Dir, Subject: strings.TrimSpace("the spec's steps don't compile: " + first)})
 	}
 	return out
 }
