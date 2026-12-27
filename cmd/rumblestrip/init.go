@@ -10,13 +10,12 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 	"github.com/McReaper/rumblestrip-go/internal/platform/gomod"
 	"github.com/spf13/cobra"
 )
-
-const rumblestripModule = "github.com/McReaper/rumblestrip-go"
 
 type initOptions struct {
 	owner      string
@@ -120,7 +119,7 @@ func pinned(ctx context.Context, tag string) (initrepo.Version, error) {
 	if tag == "" {
 		return initrepo.Version{}, errors.New("rumblestrip init: this rumblestrip was built from a checkout: name the release to pin with --version")
 	}
-	commit, err := gomod.Commit(ctx, rumblestripModule, tag)
+	commit, err := gomod.Commit(ctx, pin.Module, tag)
 	if err != nil {
 		return initrepo.Version{}, fmt.Errorf("rumblestrip init: %w", err)
 	}
@@ -162,7 +161,7 @@ func noReply(ctx context.Context, c ghapp.Client, login string) (string, error) 
 // WHY: go install and go run record the version they built; a checkout's
 // build says (devel), and names no release to pin.
 func ownVersion() string {
-	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Path == rumblestripModule && strings.HasPrefix(info.Main.Version, "v") {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Path == pin.Module && strings.HasPrefix(info.Main.Version, "v") {
 		return info.Main.Version
 	}
 	return ""

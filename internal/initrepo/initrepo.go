@@ -23,6 +23,7 @@ import (
 	"text/template"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapp"
 )
 
@@ -31,10 +32,7 @@ var files embed.FS
 
 // Version is the Rumblestrip release a repository pins: its tag, and the commit
 // the tag names, which the CI pins by.
-type Version struct {
-	Tag    string
-	Commit string
-}
+type Version = pin.Version
 
 // Options say what the files name: the Rumblestrip version, the owner's login,
 // the owner's address the agent's commits name them co-author by, the
@@ -262,10 +260,9 @@ func writeFile(root *os.Root, f File) error {
 }
 
 var (
-	pin            = regexp.MustCompile(`rumblestrip-check\.yml@([0-9a-f]{40}) # (\S+)`)
 	ownerLine      = regexp.MustCompile(`(?m)^      owner: (\S+)$`)
 	updatesBotLine = regexp.MustCompile(`(?m)^      updates-bot: (\S+)$`)
-	anyPin         = regexp.MustCompile(`@[0-9a-f]{40}(?: # (\S+))?`)
+	anyPin         = regexp.MustCompile(`@[0-9a-f]{40}(?: # \S+)?`)
 	botLogin       = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*\[bot\]$`)
 )
 
@@ -274,11 +271,11 @@ var errNoPin = errors.New("rumblestrip.yml pins no rumblestrip commit and releas
 // Pin returns the Rumblestrip version rumblestripYML, a repository's
 // rumblestrip.yml, pins.
 func Pin(rumblestripYML []byte) (Version, error) {
-	m := pin.FindSubmatch(rumblestripYML)
-	if m == nil {
+	v, ok := pin.First(rumblestripYML, "check")
+	if !ok || v.Tag == "" {
 		return Version{}, errNoPin
 	}
-	return Version{Tag: string(m[2]), Commit: string(m[1])}, nil
+	return v, nil
 }
 
 // Pinned returns the Rumblestrip commit rumblestripYML, a repository's

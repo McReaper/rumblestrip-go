@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 )
 
 var moduleOf = regexp.MustCompile(`^((?:[^/]+/)*?internal/([^/]+))/`)
@@ -20,8 +22,6 @@ func Module(p string) (dir, name string, ok bool) {
 	}
 	return m[1], m[2], true
 }
-
-const rumblestrip = "github.com/McReaper/rumblestrip-go"
 
 // WHY: the owner reads the spec, not the code (ADR 9), so approving a big
 // change read nothing: the agent splits it, and a stack keeps each part on
@@ -47,7 +47,7 @@ func size(d Diff) []Finding {
 // and its cases and its template are apps it judges, each a Go module of
 // its own: its size is its own code's lines, in no module.
 func measure(d Diff) (lines int, modules []string) {
-	own := d.Module == rumblestrip
+	own := d.Module == pin.Module
 	for _, f := range d.Files {
 		if !isProduction(f.Path) || own && isFixture(f.Path) {
 			continue

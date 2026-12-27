@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/McReaper/rumblestrip-go/internal/pin"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
 )
 
@@ -18,7 +19,6 @@ var (
 	// WHY: past v1, a module's major version is part of its path: /v43, or
 	// .v3 on gopkg.in. The module the app had, at a new major, is a bump.
 	majorSuffix = regexp.MustCompile(`[/.]v[0-9]+$`)
-	pinLine     = regexp.MustCompile(`^\s*uses: McReaper/rumblestrip-go/\.github/workflows/rumblestrip-[a-z]+\.yml@([0-9a-f]{40})(?:\s+#\s*(\S+))?\s*$`)
 )
 
 // Harness is what tells the agent how to work and the merge check how to
@@ -111,17 +111,17 @@ func pinnedRelease(f File) string {
 		return ""
 	}
 	for _, l := range f.Gone {
-		if !pinLine.MatchString(l) {
+		if _, ok := pin.ReadLine(l); !ok {
 			return ""
 		}
 	}
 	version := ""
 	for _, l := range f.Added {
-		m := pinLine.FindStringSubmatch(l.Text)
-		if m == nil {
+		p, ok := pin.ReadLine(l.Text)
+		if !ok {
 			return ""
 		}
-		version = cmp.Or(m[2], m[1][:12])
+		version = cmp.Or(p.Tag, p.Commit[:12])
 	}
 	return version
 }
@@ -192,7 +192,7 @@ func renamed(d Diff) []Finding {
 		return nil
 	}
 	what := "the module line moves to " + d.HeadModule
-	if d.HeadModule == rumblestrip {
+	if d.HeadModule == pin.Module {
 		what += ", Rumblestrip's own path, and approving it lifts the size limit, since Rumblestrip judges its own size"
 	}
 	return []Finding{{

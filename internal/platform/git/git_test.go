@@ -99,3 +99,20 @@ func TestDefaultBranchIsOriginsWhetherOrNotOriginHEADIsSet(t *testing.T) {
 		t.Errorf("DefaultBranch, origin/HEAD unset: %q, %v, want origin/trunk", got, err)
 	}
 }
+
+// WHY: a change goes into origin's default branch unless the command
+// names another; a clone that can't tell still tries main.
+func TestTheBaseIsOriginsDefaultBranchElseMain(t *testing.T) {
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	if got := git.Base(t.Context(), dir, ""); got != "origin/main" {
+		t.Errorf("no origin: Base = %s, want origin/main", got)
+	}
+	gitIn(t, dir, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+	if got := git.Base(t.Context(), dir, ""); got != "origin/trunk" {
+		t.Errorf("origin/HEAD at trunk: Base = %s, want origin/trunk", got)
+	}
+	if got := git.Base(t.Context(), dir, "base"); got != "base" {
+		t.Errorf("base named: Base = %s, want base", got)
+	}
+}

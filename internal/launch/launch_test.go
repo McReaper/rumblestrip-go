@@ -101,3 +101,16 @@ func TestTheLauncherLeavesWhatRunsOnTheHost(t *testing.T) {
 		t.Errorf("review ran %+v", got)
 	}
 }
+
+// WHY: git in the image has none of the user's credentials to ask a
+// private origin its default branch: the checks there take the one git on
+// the host names.
+func TestTheChecksInTheImageTakeTheHostsDefaultBranch(t *testing.T) {
+	r := newRig(t).pulled()
+	r.repo.DefaultBranch = "origin/trunk"
+	exec := "--env GIT_CONFIG_VALUE_0=false --env RUMBLESTRIP_DEFAULT_BRANCH=origin/trunk " + r.repo.Container() + " rumblestrip hook session-start"
+	got := r.run(t, "{}", "hook", "session-start")
+	if calls := r.calls(); got.code != 0 || !slices.ContainsFunc(calls, func(c string) bool { return strings.HasSuffix(c, exec) }) {
+		t.Errorf("the session's start ended %d, docker called %q", got.code, calls)
+	}
+}
