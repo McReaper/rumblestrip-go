@@ -155,6 +155,27 @@ func TestRumblestripsJobsRunInTheImageOfTheirCommit(t *testing.T) {
 	}
 }
 
+// WHY: GitHub runs a step that names no shell in sh inside a job's
+// container, and in bash without pipefail on the runner: either way, a
+// pipe whose first command fails goes on as if it passed. Each step of
+// the check runs in bash with pipefail.
+func TestEachStepOfTheCheckFailsWhenAPipeDoes(t *testing.T) {
+	steps := regexp.MustCompile(`(?m)^      - name: (.+)\n((?:        .*\n|\n)*)`).FindAllStringSubmatch(readFile(t, checkWorkflow), -1)
+	ran := 0
+	for _, m := range steps {
+		if !strings.Contains(m[2], "        run: |\n") {
+			continue
+		}
+		ran++
+		if shell := stepRun(t, checkWorkflow, m[1]).shell; shell != "bash" {
+			t.Errorf("step %q runs in shell %q, not bash", m[1], shell)
+		}
+	}
+	if ran == 0 {
+		t.Error("rumblestrip-check.yml has no step that runs a script")
+	}
+}
+
 func jobOf(t *testing.T, workflow, name string) string {
 	t.Helper()
 	_, job, ok := strings.Cut(workflow, "\n  "+name+":\n")
