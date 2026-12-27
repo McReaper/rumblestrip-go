@@ -1,6 +1,8 @@
 package ghactions_test
 
 import (
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
@@ -21,5 +23,34 @@ func TestACommandsMessageAndPropertiesAreEscaped(t *testing.T) {
 		if got := ghactions.EscapeProperty(c.in); got != c.property {
 			t.Errorf("EscapeProperty(%q) = %q, want %q", c.in, got, c.property)
 		}
+	}
+}
+
+// WHY: GitHub reads a step's output as a name=value line: each value is
+// JSON, whatever it holds, a line break included.
+func TestOutputsAreALineEachWithAJSONValue(t *testing.T) {
+	got, err := ghactions.Outputs(ghactions.Output{Name: "gates", Value: []string{"a", "b"}}, ghactions.Output{Name: "why", Value: "two\nlines"}, ghactions.Output{Name: "ci", Value: true})
+	if want := "gates=[\"a\",\"b\"]\nwhy=\"two\\nlines\"\nci=true\n"; err != nil || got != want {
+		t.Errorf("Outputs = %q, %v; want %q", got, err, want)
+	}
+	if _, err := ghactions.Outputs(ghactions.Output{Name: "f", Value: func() {}}); err == nil {
+		t.Error("a value JSON can't hold: no error")
+	}
+}
+
+// WHY: each step adds its part to the run's summary, after the others'.
+func TestAppendSummaryAddsToTheRunsSummary(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "summary.md")
+	for _, part := range []string{"### One\n", "### Two\n"} {
+		if err := ghactions.AppendSummary(file, part); err != nil {
+			t.Fatal(err)
+		}
+	}
+	data, err := os.ReadFile(file)
+	if err != nil || string(data) != "### One\n### Two\n" {
+		t.Errorf("the summary = %q, %v", data, err)
+	}
+	if err := ghactions.AppendSummary(filepath.Join(t.TempDir(), "gone", "summary.md"), "x"); err == nil {
+		t.Error("a summary in no directory: no error")
 	}
 }

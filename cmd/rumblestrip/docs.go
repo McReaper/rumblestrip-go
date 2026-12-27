@@ -5,10 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"path/filepath"
-	"slices"
 	"strings"
-	"time"
 
 	"github.com/McReaper/rumblestrip-go/internal/launch"
 	"github.com/McReaper/rumblestrip-go/internal/staledocs"
@@ -89,27 +86,9 @@ func writeDocsJSON(out io.Writer, findings []staledocs.Finding) error {
 	return nil
 }
 
-// WHY: a doc is named as git lists it, from the repository's root, so
-// ./README.md and docs\guide.md name the same lines as README.md and
-// docs/guide.md.
 func markReread(ctx context.Context, out io.Writer, o rereadOptions) error {
-	watched, err := staledocs.Watched(ctx, ".")
+	docs, err := staledocs.MarkReread(ctx, ".", staledocs.Rereads{Docs: o.docs, Base: launch.Branch(o.base)})
 	if err != nil {
-		return fmt.Errorf("docs reread: %w", err)
-	}
-	commit, err := staledocs.Against(ctx, ".", launch.Branch(o.base))
-	if err != nil {
-		return fmt.Errorf("docs reread: %w", err)
-	}
-	docs := make([]string, 0, len(o.docs))
-	for _, a := range o.docs {
-		d := filepath.ToSlash(filepath.Clean(a))
-		if !slices.Contains(watched, d) {
-			return fmt.Errorf("docs reread: %s is no doc to reread: a markdown file of the repository, named from its root, that %s doesn't leave out", a, staledocs.File)
-		}
-		docs = append(docs, d)
-	}
-	if err := staledocs.Mark(".", docs, staledocs.Reread{Date: time.Now().Format(time.DateOnly), Commit: commit}); err != nil {
 		return fmt.Errorf("docs reread: %w", err)
 	}
 	if _, err := fmt.Fprintf(out, "Reread: %s. Commit %s with the change.\n", strings.Join(docs, ", "), staledocs.File); err != nil {
