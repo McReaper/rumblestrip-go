@@ -24,6 +24,7 @@ A change that gives a package of the app a power over the world it didn't have w
 - What a change does with a power the program had: a filter that shows the wrong notes, a file opened wider. The tests judge it.
 - A library that, on an update, starts bypassing Go's type safety or using reflection: the tests and the week Renovate waits after a release judge it.
 - capslock over-reports: it assumes every branch can run. A library call can bring several powers at once, and the owner reads them all.
+- capslock's call graph links each callback to every call of its type, and counts all of net/http as the network. A package has a power on its own when some path to it never comes back into the app. capslock's graph holds every path. A power only the graph shows stands at the package's folder, with no line. `internal/platform/capslock/safe.cm` names the standard library's functions known to report a power they lack, each proven by `guard-capability`. One not yet named still reaches the owner, and so does a named one a new Go renames.
 
 ## Later
 

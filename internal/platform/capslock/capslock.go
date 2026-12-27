@@ -6,7 +6,9 @@ package capslock
 import (
 	"cmp"
 	"context"
+	_ "embed"
 	"encoding/json"
+	"maps"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -77,13 +79,17 @@ type Program struct {
 // third-party package that reaches it. capslock reads one system at a time,
 // and a power a Windows file brings is the program's too.
 func Own(ctx context.Context, p Program) ([]Capability, error) {
-	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p.Dir, goos) })
+	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p, goos) })
 	var infos []info
+	graphed := map[[2]string]string{}
 	for _, r := range reads {
 		if r.err != nil {
 			return nil, r.err
 		}
 		infos = append(infos, r.infos...)
+		for k, via := range r.own {
+			keep(graphed, k, via)
+		}
 	}
 	seen := map[[2]string]bool{}
 	var caps []Capability
@@ -95,28 +101,89 @@ func Own(ctx context.Context, p Program) ([]Capability, error) {
 		seen[[2]string{c.Dir, c.Name}] = true
 		caps = append(caps, c)
 	}
-	return caps, nil
+	return append(caps, unsited(p.Module, graphed, seen)...), nil
 }
 
+// WHY: a system's example paths, and the powers its graph gives each
+// package on its own. A graph is read alone: a call one system makes and
+// one the other makes join in no path.
 type read struct {
 	infos []info
+	own   map[[2]string]string
 	err   error
 }
 
-func analyse(ctx context.Context, dir, goos string) read {
-	out, err := run.Command(ctx, dir, "capslock", "-goos", goos, "-packages", "./...", "-output", "json")
+// WHY: safe.cm, beside this file, lists the standard library's functions
+// whose reported powers are known false. capslock reads it on its
+// standard input: the checks run on Linux.
+//
+//go:embed safe.cm
+var safe string
+
+// WHY: capslock's json gives a path a function and power, with the line
+// of each call; its graph gives every call on any path, without. The
+// graph is read only for the packages and powers whose path in the json
+// comes back into the module, where a longer one may not.
+func analyse(ctx context.Context, p Program, goos string) read {
+	var r report
+	out, err := output(ctx, query{p.Dir, goos, "json"})
+	if err == nil && json.Unmarshal(out, &r) != nil {
+		err = &Unreadable{"capslock's report isn't JSON"}
+	}
+	back := cameBack(p.Module, r.CapabilityInfo)
+	if err != nil || len(back) == 0 {
+		return read{infos: r.CapabilityInfo, err: err}
+	}
+	out, err = output(ctx, query{p.Dir, goos, "graph"})
+	var g graph
+	if err == nil {
+		g, err = readGraph(p.Module, out)
+	}
 	if err != nil {
 		return read{err: err}
 	}
-	var r report
-	if out.Code != 0 || json.Unmarshal(out.Stdout, &r) != nil {
-		abs, aerr := filepath.Abs(dir)
-		if aerr != nil {
-			abs = dir
+	own := g.own()
+	maps.DeleteFunc(own, func(k [2]string, _ string) bool { return !back[k] })
+	return read{infos: r.CapabilityInfo, own: own}
+}
+
+// WHY: a package and power whose path leaves the package, then comes back
+// into the module.
+func cameBack(module string, infos []info) map[[2]string]bool {
+	back := map[[2]string]bool{}
+	for _, i := range infos {
+		k := slices.IndexFunc(i.Path, func(s step) bool { return s.Package != i.PackageDir })
+		if k > 0 && !inModule(module, i.Path[k].Package) && slices.ContainsFunc(i.Path[k:], func(s step) bool { return inModule(module, s.Package) }) {
+			back[[2]string{i.PackageDir, i.CapabilityName}] = true
 		}
-		return read{err: &Unreadable{reason(string(out.Stderr), abs)}}
 	}
-	return read{infos: r.CapabilityInfo}
+	return back
+}
+
+// WHY: one run of capslock on the module's directory, for a system, in
+// an output mode.
+type query struct {
+	dir, goos, output string
+}
+
+func output(ctx context.Context, q query) ([]byte, error) {
+	out, err := run.Run(ctx, run.Cmd{
+		Dir:   q.dir,
+		Argv:  []string{"capslock", "-goos", q.goos, "-packages", "./...", "-output", q.output, "-capability_map", "/dev/stdin"},
+		Stdin: strings.NewReader(safe),
+	})
+	if err == nil && out.Code != 0 {
+		err = unreadable(q.dir, out.Stderr)
+	}
+	return out.Stdout, err
+}
+
+func unreadable(dir string, stderr []byte) error {
+	abs, err := filepath.Abs(dir)
+	if err != nil {
+		abs = dir
+	}
+	return &Unreadable{reason(mapLog.ReplaceAllString(string(stderr), ""), abs)}
 }
 
 // WHY: capslock gives one example call path per function and power, in no
@@ -128,9 +195,11 @@ func sorted(infos []info) []info {
 	})
 }
 
+// WHY: a power with no call, the package's own code's, sorts last: one at
+// a call says more.
 func siteOf(p []step) string {
 	if len(p) < 2 {
-		return ""
+		return "\x7f"
 	}
 	return p[1].Site.Filename + ":" + p[1].Site.Line
 }
@@ -138,26 +207,36 @@ func siteOf(p []step) string {
 // WHY: the path starts in the package; the first step that leaves it says
 // whether the power is the package's own, through the standard library or
 // a third-party package, or inherited from another package of the module.
-// The module's root package is ".", as go list names its directory.
 func own(module string, i info) (Capability, bool) {
 	pkg := i.PackageDir
-	dir, ok := strings.CutPrefix(pkg, module+"/")
-	if pkg == module {
-		dir, ok = ".", true
-	}
-	if !ok || i.CapabilityName == "SAFE" || len(i.Path) < 2 {
+	dir, ok := dirOf(module, pkg)
+	if !ok || i.CapabilityName == "SAFE" || len(i.Path) == 0 {
 		return Capability{}, false
 	}
-	for _, s := range i.Path[1:] {
+	// WHY: a path with no call is a power the package's own code holds,
+	// like a conversion of an unsafe.Pointer: through no package, at no
+	// line.
+	if len(i.Path) == 1 {
+		return Capability{Dir: dir, Name: i.CapabilityName, File: dir}, true
+	}
+	for k, s := range i.Path[1:] {
 		if s.Package == pkg {
 			continue
 		}
-		if s.Package == module || strings.HasPrefix(s.Package, module+"/") {
+		// WHY: a path that comes back into the module, through a callback
+		// or a loop body, is that code's power, which its own path reports
+		// at its call. capslock links every callback of a type to every
+		// call of that type, the package's or not.
+		if slices.ContainsFunc(i.Path[k+1:], func(s step) bool { return inModule(module, s.Package) }) {
 			return Capability{}, false
 		}
 		return Capability{Dir: dir, Name: i.CapabilityName, File: path.Join(dir, s.Site.Filename), Line: lineOf(s), Via: s.Package}, true
 	}
 	return Capability{}, false
+}
+
+func inModule(module, pkg string) bool {
+	return pkg == module || strings.HasPrefix(pkg, module+"/")
 }
 
 // WHY: a power a package gets by importing a library, through its init,
@@ -187,3 +266,6 @@ func reason(stderr, dir string) string {
 // WHY: a compiler error reads file:line:column: message; the lines between
 // are its details, and capslock's own words.
 var compileError = regexp.MustCompile(`^[^\s:]+:\d+:\d+: `)
+
+// WHY: capslock logs the map it reads before anything else it says.
+var mapLog = regexp.MustCompile(`(?m)^.*Using custom capability map .*\n?`)

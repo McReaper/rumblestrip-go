@@ -1,0 +1,25 @@
+# Standard library functions capslock reports a power for that they lack.
+# capslock reads them as safe, so no path goes through them.
+#
+# capslock's call graph is one for the whole program, blind to where a
+# value came from. A loop body over strings anywhere seems called by every
+# iterator over strings, and a strings.Replacer seems to write to every
+# writer any Replacer was given. The guard-capability case proves each.
+#
+# A closure's $1 is its place in its function, which a new Go may change.
+# A name no function has any more marks nothing safe: its false power
+# reaches the owner again, which fails safe. A test checks each name
+# against the Go that runs the checks.
+
+# Replace takes a string and returns one. Its replacers write to a buffer
+# of their own, never to a writer.
+func (*strings.Replacer).Replace CAPABILITY_SAFE
+
+# Loop bodies over strings, inside net/http and os/exec, that only compare
+# them. capslock counts all of net/http as the network, and os/exec as
+# running programs. Only code that calls into the package reaches them,
+# and that call has the power already.
+func net/http.containsDotDot$1 CAPABILITY_SAFE
+func net/http.foreachHeaderElement$1 CAPABILITY_SAFE
+func net/http.parseRange$1 CAPABILITY_SAFE
+func os/exec.pathExt$1 CAPABILITY_SAFE

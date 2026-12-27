@@ -1,0 +1,7 @@
+The fetch calls a library that holds a generic function, at hand.
+@@
+ 	golang.org/x/text v0.45.0
++	web.example/lib v0.0.0
+@@
++
++replace web.example/lib => ./lib
