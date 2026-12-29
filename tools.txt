@@ -3,7 +3,7 @@
 github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0
 golang.org/x/vuln/cmd/govulncheck@v1.11.0
 golang.org/x/tools/cmd/deadcode@v0.54.0
-golang.org/x/exp/cmd/apidiff@v0.0.0-20261014143641-f0251eb4aa3e
+golang.org/x/exp/cmd/apidiff@v0.0.0-20261221221335-b60be12c2001
 go.uber.org/nilaway/cmd/nilaway@v0.0.0-20260918162853-acb8859b9031
 github.com/zricethezav/gitleaks/v8@v8.30.1
 github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
