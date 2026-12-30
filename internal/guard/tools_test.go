@@ -51,7 +51,7 @@ import (
 
 type Args struct {
 	Title  string ` + "`json:\"title\"`" + `
-	Body   string ` + "`json:\"body,omitempty\"`" + `
+	Body   string ` + "`json:\"body,omitzero\"`" + `
 	secret int
 }
 
