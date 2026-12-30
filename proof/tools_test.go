@@ -139,10 +139,14 @@ func gateFindings(t *testing.T, dir string, gates []string) []string {
 		if r.Err != nil || r.Off != "" {
 			t.Fatalf("%s did not run: %v%s", r.Gate, r.Err, r.Off)
 		}
-		// WHY: a remark fails nothing, yet a case wants it: the size.
-		lines = append(append(lines, logLines(slices.Concat(r.Findings, r.Notes))...), r.Remarks...)
+		lines = append(append(lines, logLines(slices.Concat(r.Findings, r.Notes))...), sizeNotes(r.Remarks)...)
 	}
 	return lines
+}
+
+// WHY: a remark fails nothing, yet a case wants the size's.
+func sizeNotes(remarks []string) []string {
+	return slices.DeleteFunc(slices.Clone(remarks), func(r string) bool { return !strings.Contains(r, ": size-") })
 }
 
 // WHY: a case wants a finding as the agent reads it, its line in the log.
