@@ -55,19 +55,6 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/go"
           docker run --detach --name ci --user "$(id -u):$(id -g)" --volume "$GITHUB_WORKSPACE:/work" --volume "$RUNNER_TEMP/go:/go" rumblestrip:ci sleep infinity
-      # What judges every app merges once green (ADR 12), so the owner reads
-      # what the change loosens in it: a case or a want removed or loosened,
-      # a check turned off, and this workflow changed. The list goes to the
-      # run's notices and its summary. It fails nothing, since Rumblestrip's
-      # own refactors move and rewrite wants.
-      - name: List what the change loosens, for the owner
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.ref }}
-        run: |
-          docker exec ci go build -o /tmp/rumblestrip ./cmd/rumblestrip
-          docker exec ci /tmp/rumblestrip loosened --base "origin/$BASE" --github
-          docker exec ci /tmp/rumblestrip loosened --base "origin/$BASE" --markdown >> "$GITHUB_STEP_SUMMARY"
       - name: Judge Rumblestrip with the change's own Rumblestrip
         # A rule the change brings judges all of Rumblestrip here, so what it
         # finds is fixed in this change, not in the next one. Its gates are

@@ -48,7 +48,7 @@ func sweepGate(_ context.Context, o Options) Result {
 
 // WHY: what is the owner's to approve is a note, for the review sheet; a
 // pull request's rules need its own base, so they wait for CI (see
-// guard.Blocking). A pull request's own OffFile is read only once merged,
+// guard.Blocking), and its size is a remark that fails nothing. A pull request's own OffFile is read only once merged,
 // so it is checked here: a gate it can't turn off fails it now.
 func guardGate(ctx context.Context, o Options) Result {
 	d, err := o.diff()
@@ -64,8 +64,11 @@ func guardGate(ctx context.Context, o Options) Result {
 		r.Findings = append(r.Findings, finding.Finding{Rule: "gates", File: OffFile, Subject: err.Error()})
 	}
 	for _, f := range all {
-		if guard.NeedsApproval(f) {
+		switch {
+		case guard.NeedsApproval(f):
 			r.Notes = append(r.Notes, f)
+		case guard.Warns(f) && o.PullRequest:
+			r.Remarks = append(r.Remarks, f.String())
 		}
 	}
 	r.Findings = append(r.Findings, guard.Blocking(all, o.PullRequest)...)

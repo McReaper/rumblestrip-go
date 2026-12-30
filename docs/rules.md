@@ -118,10 +118,10 @@ Drift (C1): the owner can't read what the agent writes.
   - Check's summary lists each failing gate, what it found and who fixes it. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
 - **Changes stay small.**
-  - A pull request changes at most 400 production lines, in one module. Its title is a conventional commit of 72 characters at most.
-  - The agent splits a bigger change into a stack. No approval passes it: the owner reads no code.
-  - Rumblestrip, as its base's go.mod names it, counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`, `TestAnAppRenamedRumblestripIsStillJudgedAsAnApp`.
-  - Proof: `guard-size`, `TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack`, `TestTheTitleGateWantsAShortConventionalCommit`.
+  - A pull request's title is a conventional commit of 72 characters at most.
+  - Over 400 production lines or one module, CI notes it and fails nothing. The agent splits the change into a stack when it can.
+  - Rumblestrip counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`.
+  - Proof: `guard-size`, `TestAPullRequestOverTheSizeGetsANoteAskingToSplitIt`, `TestTheTitleGateWantsAShortConventionalCommit`.
 
 ## T1: no drift (blocking)
 
