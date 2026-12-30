@@ -25,10 +25,6 @@ func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
 			t.Errorf("%s reads github.base_ref, the stack's base: read github.event.pull_request.base.ref", f)
 		}
 	}
-	step := "Judge Rumblestrip with the change's own Rumblestrip"
-	if got, want := stepRun(t, ciWorkflow, step).env["BASE"], "${{ github.event.pull_request.base.ref }}"; got != want {
-		t.Errorf("ci.yml's step %q takes BASE from %s, want %s", step, got, want)
-	}
 }
 
 // WHY: GitHub moves ubuntu-latest to a new Ubuntu when it decides, and a

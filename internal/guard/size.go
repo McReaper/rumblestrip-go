@@ -6,8 +6,6 @@ import (
 	"regexp"
 	"slices"
 	"strings"
-
-	"github.com/McReaper/rumblestrip-go/internal/pin"
 )
 
 var moduleOf = regexp.MustCompile(`^((?:[^/]+/)*?internal/([^/]+))/`)
@@ -43,25 +41,17 @@ func size(d Diff) []Finding {
 	return out
 }
 
-// WHY: Rumblestrip itself is laid out by command, not by module (ADR 11),
-// and its cases and its template are apps it judges, each a Go module of
-// its own: its size is its own code's lines, in no module.
 func measure(d Diff) (lines int, modules []string) {
-	own := d.Module == pin.Module
 	for _, f := range d.Files {
-		if !isProduction(f.Path) || own && isFixture(f.Path) {
+		if !isProduction(f.Path) {
 			continue
 		}
 		lines += len(f.Added) + f.Removed
-		if _, m, ok := Module(f.Path); ok && !own && !slices.Contains(modules, m) {
+		if _, m, ok := Module(f.Path); ok && !slices.Contains(modules, m) {
 			modules = append(modules, m)
 		}
 	}
 	return lines, modules
-}
-
-func isFixture(p string) bool {
-	return strings.HasPrefix(p, "proof/cases/") || strings.HasPrefix(p, "template/")
 }
 
 func isProduction(p string) bool {

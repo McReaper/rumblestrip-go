@@ -13,7 +13,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - `internal/initrepo/files/`: the files `rumblestrip init` writes into an app.
 - `internal/platform/`: git, GitHub and the tools, each started in one place, and `finding`, the one type every gate finds.
 - `.github/workflows/rumblestrip-*.yml`: the checks an app's CI calls. Their header comments say how they run. Their decisions are `rumblestrip ci`'s, in Go.
-- `.github/workflows/ci.yml`: judges and proves a change with its own Rumblestrip, in its own image, without the gates `.rumblestrip/gates.json` turns off. Rumblestrip isn't merged as an app (ADR 12).
+- `.github/workflows/ci.yml`: runs Rumblestrip's lint, analyzers and dead code on its own code, then proves every rule, in its own image. Rumblestrip isn't judged as an app (ADR 12).
 - `renovate.json` and `.github/workflows/renovate.yml`: Renovate, every night, as the updates App.
 - `plugin/`: the Claude Code plugin, with its skills, rules and hooks. `plugin/bin/rumblestrip` installs the `rumblestrip` the app pins and hands it each call: `rumblestrip plugin` (`internal/launch`) runs the hooks and the checks in the pin's image, and `app` and `init` on the host. The relay's header says how they agree.
 - `template/`: the app template, its own module. Every proof starts from it, and it passes every gate.
@@ -28,7 +28,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - A rule enters `docs/rules.md` only once a case proves it, with the exact finding.
 - Mark a case `!isolated` if it changes a file others build on, like go.mod.
 - Never run go-mutesting on `template`: it rewrites the source while tests run.
-- Rumblestrip passes its own rules: `golangci-lint run --config internal/lint/golangci.yml ./...` and rumblestrip-vet. It also builds for Windows, where its owner runs it: `GOOS=windows go vet ./...`.
+- Rumblestrip passes its own lint, analyzers and dead code: `rumblestrip check --only golangci-lint,rumblestrip-vet,deadcode`. It also builds for Windows, where its owner runs it: `GOOS=windows go vet ./...`.
 - `go get x@latest` can move the `go` line: check go.mod after it, and follow ADR 1.
 - Everything in English. Checks are Go, not scripts in another language. Conventional commits.
 - This repository's ruleset is `.github/ruleset.json`: a pull request, `ci.yml`'s job green, and no bypass. Apply it with `gh api repos/McReaper/rumblestrip-go/rulesets/26266513 --method PUT --input .github/ruleset.json`. It requires the CI job `rumblestrip`, so renaming one means renaming both.
