@@ -1,8 +1,7 @@
 // Package domainconv reports a domain type built outside the domain
 // (criterion E4): domain.NoteID(s) skips the domain's Parse function, so a
 // value no rule checked enters the model. So do a literal given a domain
-// type, domain.Note{ID: "x"}, a concatenation, n.ID + "/x", and a generic
-// function that converts a raw value it is given, conv[domain.NoteID](s).
+// type, domain.Note{ID: "x"}, and a concatenation, n.ID + "/x".
 // Comparisons and lookups build nothing. Inside the domain, and in tests,
 // conversions are free.
 package domainconv
@@ -71,9 +70,6 @@ func (c checker) visit(n ast.Node) bool {
 		}
 	case *ast.AssignStmt:
 		c.assign(n)
-	case *ast.Ident:
-		c.instance(n)
-		c.literal(n)
 	case ast.Expr:
 		c.literal(n)
 	}

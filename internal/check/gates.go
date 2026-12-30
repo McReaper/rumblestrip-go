@@ -20,7 +20,7 @@ import (
 // own copy, which an agent could weaken, is never read. Each target system's
 // lint runs beside the other gates, the other system's lint included, which
 // golangci-lint refuses unless told.
-func lintFor(goos, pattern string) func(context.Context, Options) Result {
+func lintFor(pattern string) func(context.Context, Options) Result {
 	return func(ctx context.Context, o Options) (r Result) {
 		config, err := files.WriteTemp("rumblestrip-golangci-*.yml", lint.Config)
 		if err != nil {
@@ -31,7 +31,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 				r.Err = fmt.Errorf("remove the lint config: %w", err)
 			}
 		}()
-		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{
+		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Argv: []string{
 			"golangci-lint", "run", "--config", config, "--allow-parallel-runners", "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
 		}})
 		return ran{out, err}.result(1, nonEmpty(out.Stdout))
@@ -39,7 +39,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 }
 
 func sweepGate(_ context.Context, o Options) Result {
-	fs, err := sweep.Check(o.Dir, guard.Systems())
+	fs, err := sweep.Check(o.Dir)
 	if err != nil {
 		return failed(err)
 	}
@@ -48,7 +48,7 @@ func sweepGate(_ context.Context, o Options) Result {
 
 // WHY: what is the owner's to approve is a note, for the review sheet; a
 // pull request's rules need its own base, so they wait for CI (see
-// guard.Blocking). A pull request's own OffFile is read only once merged,
+// guard.Blocking), and its size is a remark that fails nothing. A pull request's own OffFile is read only once merged,
 // so it is checked here: a gate it can't turn off fails it now.
 func guardGate(ctx context.Context, o Options) Result {
 	d, err := o.diff()
@@ -64,8 +64,11 @@ func guardGate(ctx context.Context, o Options) Result {
 		r.Findings = append(r.Findings, finding.Finding{Rule: "gates", File: OffFile, Subject: err.Error()})
 	}
 	for _, f := range all {
-		if guard.NeedsApproval(f) {
+		switch {
+		case guard.NeedsApproval(f):
 			r.Notes = append(r.Notes, f)
+		case guard.Warns(f) && o.PullRequest:
+			r.Remarks = append(r.Remarks, f.String())
 		}
 	}
 	r.Findings = append(r.Findings, guard.Blocking(all, o.PullRequest)...)

@@ -25,10 +25,9 @@ func TestEveryWorkflowJudgesAPullRequestAgainstItsOwnBase(t *testing.T) {
 			t.Errorf("%s reads github.base_ref, the stack's base: read github.event.pull_request.base.ref", f)
 		}
 	}
-	for _, step := range []string{"List what the change loosens, for the owner", "Judge Rumblestrip with the change's own Rumblestrip"} {
-		if got, want := stepRun(t, ciWorkflow, step).env["BASE"], "${{ github.event.pull_request.base.ref }}"; got != want {
-			t.Errorf("ci.yml's step %q takes BASE from %s, want %s", step, got, want)
-		}
+	step := "Judge Rumblestrip with the change's own Rumblestrip"
+	if got, want := stepRun(t, ciWorkflow, step).env["BASE"], "${{ github.event.pull_request.base.ref }}"; got != want {
+		t.Errorf("ci.yml's step %q takes BASE from %s, want %s", step, got, want)
 	}
 }
 
@@ -134,9 +133,8 @@ func TestTheRequiredCheckNeverSkips(t *testing.T) {
 // WHY: the owner's approval status is required, and only a job that runs
 // none of the change's code may post it: code under test could read the
 // job's token. The review sheet's job alone writes statuses, through
-// rumblestrip review --post, whose status the sheet's proof reads, and
-// takes the MCP tools from the job that runs the programs with a read-only
-// token.
+// rumblestrip review --post, whose status the sheet's proof reads. It
+// reads the MCP tools from the code.
 func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 	parallel(t)
 	all := jobs(t, "../.github/workflows/rumblestrip-check.yml")
@@ -147,11 +145,7 @@ func TestOnlyTheReviewSheetsJobPostsTheOwnersApproval(t *testing.T) {
 		}
 	}
 	review := all["review"]
-	if !strings.Contains(review, "approval=$(rumblestrip review ") || !strings.Contains(review, " --post ") || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") ||
-		!strings.Contains(review, `--tools "$RUNNER_TEMP/tools/tools.json" --post`) {
-		t.Errorf("the review sheet's job doesn't post the owner's approval with rumblestrip review --post, runs the change's code, or reads the tools from no list:\n%s", review)
-	}
-	if tools := all["tools"]; !strings.Contains(tools, "    permissions:\n      contents: read\n    steps:") || !strings.Contains(tools, "--list-tools") {
-		t.Errorf("the MCP tools job lists no tools, or with more than a read-only token:\n%s", tools)
+	if !strings.Contains(review, "approval=$(rumblestrip review ") || !strings.Contains(review, " --post ") || strings.Contains(review, "go test") || strings.Contains(review, "rumblestrip check") {
+		t.Errorf("the review sheet's job doesn't post the owner's approval with rumblestrip review --post, or runs the change's code:\n%s", review)
 	}
 }

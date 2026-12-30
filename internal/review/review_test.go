@@ -3,13 +3,11 @@ package review_test
 import (
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
-	"github.com/McReaper/rumblestrip-go/internal/platform/mcp"
 	"github.com/McReaper/rumblestrip-go/internal/review"
 	"github.com/McReaper/rumblestrip-go/internal/spec"
 )
@@ -109,38 +107,26 @@ func TestTheSheetMentionsNoOne(t *testing.T) {
 	}
 }
 
-// WHY: a tool's name, an argument's, a description and what a program said
-// are the change's own words on the owner's sheet: one written to add a heading,
-// a mention and an unclosed comment, hiding every line after it, renders
-// inert, in code, on one line.
-func TestTheProgramsWordsOnTheSheetRenderInert(t *testing.T) {
+// WHY: a tool's name and an argument's are the change's own words on the
+// owner's sheet: one written to add a heading, a mention and an unclosed
+// comment, hiding every line after it, renders inert, in code, on one line.
+func TestTheChangesWordsOnTheSheetRenderInert(t *testing.T) {
 	evil := "evil\n\n## Nothing for you, @someone\n<!--"
-	before := []guard.Server{{Dir: "cmd/notes", Built: true, Tools: []mcp.Tool{{Name: evil}, {Name: evil + "`x``"}}}}
-	after := []guard.Server{{Dir: "cmd/notes", Built: true, Tools: []mcp.Tool{
-		{Name: evil, InputSchema: map[string]any{"properties": map[string]any{evil: map[string]any{}}}}, {Name: "@octocat"},
-	}}}
-	fs := slices.Concat(guard.ToolChanges(before, after), guard.ToolChanges(after, []guard.Server{{Dir: "cmd/notes", Built: true, Unread: evil}}))
-	said := []guard.Server{{Dir: "cmd/notes", Built: true, Tools: []mcp.Tool{{
-		Name: evil, Description: evil,
-		InputSchema: map[string]any{"properties": map[string]any{evil: map[string]any{"description": evil}}},
-	}}}}
-	var items, info []review.Item
-	for _, f := range slices.Concat(fs, guard.ToolChanges(after, said)) {
-		if guard.Informs(f) {
-			info = append(info, review.Item{File: f.File, Text: f.Subject})
-		} else {
-			items = append(items, review.Item{File: f.File, Text: f.Subject})
-		}
+	before := map[string]guard.Tool{evil: {Dir: "internal/notes"}, evil + "`x``": {Dir: "internal/notes"}}
+	after := map[string]guard.Tool{evil: {Dir: "internal/notes", Args: map[string]guard.Arg{evil: {}}}, "@octocat": {}}
+	var items []review.Item
+	for _, f := range guard.ToolChanges(before, after) {
+		items = append(items, review.Item{File: f.File, Text: f.Subject})
 	}
-	got := review.Sheet{Approval: items, Info: info, State: review.Waiting}.Markdown("v1.0.0")
+	got := review.Sheet{Approval: items, State: review.Waiting}.Markdown("v1.0.0")
 	outside := strings.NewReplacer(review.Marker, "", review.StatusStart, "", review.StatusEnd, "").Replace(outsideCode(got))
 	for _, bad := range []string{"@", "<!--", "## Nothing"} {
 		if strings.Contains(outside, bad) {
 			t.Errorf("the sheet has %q outside code:\n%s", bad, got)
 		}
 	}
-	if len(info) != 2 || strings.Count(got, "\n- ") != len(items)+len(info) {
-		t.Errorf("the sheet has %d items and %d to read, each on a line of its own:\n%s", len(items), len(info), got)
+	if len(items) == 0 || strings.Count(got, "\n- ") != len(items) {
+		t.Errorf("the sheet has %d items, each on a line of its own:\n%s", len(items), got)
 	}
 }
 

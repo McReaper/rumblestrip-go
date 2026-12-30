@@ -12,7 +12,7 @@ name: rumblestrip-check
 # owner, and Check, the job the ruleset requires, passes once every one did. The review sheet's
 # job posts Rumblestrip's comment and the owner's approval status, which the
 # ruleset requires too: it runs none of the change's code, so the change
-# can't post that status itself. The MCP tools job runs the programs for it. Merge lands the pull request once both
+# can't post that status itself. Merge lands the pull request once both
 # hold. Check and Merge rewrite the comment's status line as it moves on.
 #
 # Rumblestrip is the commit this workflow runs at, read from the job's OIDC
@@ -163,50 +163,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 1
 
-  tools:
-    # The MCP tools the change's programs serve, at its base and its head,
-    # for the review sheet. The programs run here, as in a gate, with a
-    # token that reads the code and nothing else: the sheet's job, which
-    # posts the owner's approval, reads their lists and runs none of them.
-    name: MCP tools
-    needs: version
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    container:
-      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
-      options: --user root
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-      - name: List the tools at the base and the head
-        env:
-          BASE: ${{ github.event.pull_request.base.ref }}
-        shell: bash
-        run: |
-          toolchain=$(go mod edit -json | jq -r '.Toolchain // empty')
-          if [ -n "$toolchain" ]; then
-            export GOTOOLCHAIN="$toolchain"
-          fi
-          mkdir -p "$RUNNER_TEMP/tools"
-          rumblestrip guard --base "origin/$BASE" --list-tools > "$RUNNER_TEMP/tools/tools.json"
-      # A file, of any size, which the run keeps for the sheet's job when
-      # the owner's approval runs it again.
-      - name: Hand the lists to the review sheet's job
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rumblestrip-tools
-          path: ${{ runner.temp }}/tools/tools.json
-
   review:
     # The review sheet, one comment on the pull request updated on each
     # run; Rumblestrip's label; and the owner's approval status, which the
     # ruleset requires: pending while something is theirs to approve.
     name: Review sheet
-    needs: [version, tools]
+    needs: version
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     container:
@@ -263,12 +225,6 @@ jobs:
               echo "::notice::approved commit $sha can't be fetched: what it approved holds only while its files are unchanged"
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
-      - name: The MCP tools' lists
-        continue-on-error: true # none reads as tools no one could read
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: rumblestrip-tools
-          path: ${{ runner.temp }}/tools
       - name: Post the review sheet and the owner's approval status
         # rumblestrip review posts the comment, the label and the status. A
         # bot's dependency update gets a comment and labels only when
@@ -286,11 +242,8 @@ jobs:
           UPDATE: ${{ needs.version.outputs.update }}
         shell: bash
         run: |
-          # The tools' lists, as the MCP tools job read them: none reads as
-          # tools no one could read, for the owner.
-          mkdir -p "$RUNNER_TEMP/tools" && touch "$RUNNER_TEMP/tools/tools.json"
           approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-trees "$RUNNER_TEMP/approved-trees" \
-            --tools "$RUNNER_TEMP/tools/tools.json" --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
+            --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
           echo "$approval" >> "$GITHUB_OUTPUT"
 
   check:

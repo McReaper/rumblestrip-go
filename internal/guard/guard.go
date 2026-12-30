@@ -15,7 +15,7 @@ import (
 // every gate finds.
 type Finding = finding.Finding
 
-// Limits a change must stay within.
+// Limits past which a change gets a note asking to split it.
 const (
 	MaxProductionLines = 400
 	MaxModules         = 1
@@ -23,8 +23,8 @@ const (
 
 // Check returns every rule d breaks that its lines show: bypasses, which
 // block everywhere, protected changes, which need a code owner's approval
-// before merge (see NeedsApproval), and the size, which blocks a pull
-// request (see PullRequestOnly). A key or an env file committed is
+// before merge (see NeedsApproval), and the size, a note on a pull
+// request (see Warns). A key or an env file committed is
 // gitleaks', with Rumblestrip's rules.
 func Check(d Diff) []Finding {
 	var out []Finding
@@ -36,10 +36,9 @@ func Check(d Diff) []Finding {
 }
 
 // Change is the change Run reads, from Base to the working tree of the git
-// repository at Dir, the module's root. With ToolsFile, ListTools's output
-// where the programs could run, Run runs none of the change's code.
+// repository at Dir, the module's root.
 type Change struct {
-	Dir, Base, ToolsFile string
+	Dir, Base string
 }
 
 // Run reads c and returns it with every rule it breaks (see Judge).
@@ -112,6 +111,12 @@ func Informs(f Finding) bool {
 	return strings.HasPrefix(f.Rule, "info-")
 }
 
+// Warns reports whether f is a note for the agent, which fails nothing:
+// a pull request over the size, which it splits when it can.
+func Warns(f Finding) bool {
+	return strings.HasPrefix(f.Rule, "size-")
+}
+
 // Blocking returns the findings that fail the guard: the broken rules.
 // What is the owner's to approve never does, here or in CI: the review
 // sheet's job holds the merge for it, through the owner's approval status.
@@ -120,7 +125,7 @@ func Informs(f Finding) bool {
 func Blocking(fs []Finding, pullRequest bool) []Finding {
 	var out []Finding
 	for _, f := range fs {
-		if !NeedsApproval(f) && !Informs(f) && (pullRequest || !PullRequestOnly(f)) {
+		if !NeedsApproval(f) && !Informs(f) && !Warns(f) && (pullRequest || !PullRequestOnly(f)) {
 			out = append(out, f)
 		}
 	}

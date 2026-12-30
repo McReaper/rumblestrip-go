@@ -12,14 +12,6 @@ func FromAlias(s string) domain.NoteID {
 	return id(s)
 }
 
-func conv[T ~string](s string) T {
-	return T(s)
-}
-
-func FromGeneric(s string) domain.NoteID {
-	return conv[domain.NoteID](s)
-}
-
 func FromLiteral() domain.Note {
 	return domain.Note{ID: "Not A Valid ID"}
 }

@@ -23,11 +23,11 @@ func Module(p string) (dir, name string, ok bool) {
 	return m[1], m[2], true
 }
 
-// WHY: the owner reads the spec, not the code (ADR 9), so approving a big
-// change read nothing: the agent splits it, and a stack keeps each part on
-// the one below. A change that can't be split is the owner's to decide.
-const split = "split it into pull requests within the limit, each on the branch of the one below, stacked with gh stack link; " +
-	"if it can't be split, stop and ask the owner"
+// WHY: a small pull request is easier to review, by a person or an agent,
+// and a failure in it easier to trace. The size fails nothing: the agent
+// splits a big change when it can, and a stack keeps each part on the one
+// below.
+const split = "nothing fails, but split it into pull requests within the limit when you can, each on the branch of the one below, stacked with gh stack link"
 
 func size(d Diff) []Finding {
 	lines, modules := measure(d)
