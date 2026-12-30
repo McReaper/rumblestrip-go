@@ -58,8 +58,9 @@ type Result struct {
 	Err      error
 	// Off says why the owner turned the gate off: it didn't run.
 	Off string
-	// Remarks are what the run skipped and says, never failing: what the
-	// base's OffFile names that this Rumblestrip can't read.
+	// Remarks are what the run says, never failing: what the base's
+	// OffFile names that this Rumblestrip can't read, and a pull request
+	// over the size.
 	Remarks []string
 }
 
@@ -159,7 +160,7 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 		default:
 			r = g.run(ctx, o)
 		}
-		r.ID, r.Gate, r.Title, r.Purpose, r.Remarks = g.ID, g.Name, g.Title, g.Purpose, remarks
+		r.ID, r.Gate, r.Title, r.Purpose, r.Remarks = g.ID, g.Name, g.Title, g.Purpose, slices.Concat(remarks, r.Remarks)
 		return r
 	})
 }
@@ -208,7 +209,7 @@ func gates(o Options) []gate {
 		gate{Gate{"go-test", "go test", "Tests", "Every test passes, but the spec's: Spec runs those. Each program starts, and each MCP server lists its tools."}, testGate},
 		gate{Gate{"spec", "spec", "Spec", "Each built scenario passes, and fails once a value it expects is altered."}, specGate},
 		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no nolint comment, no skipped test, no build tag that hides a file. " +
-			"A pull request changes " + strconv.Itoa(guard.MaxProductionLines) + " lines of code at most, in one module."}, guardGate},
+			"A pull request over " + strconv.Itoa(guard.MaxProductionLines) + " lines of code or one module gets a note asking to split it."}, guardGate},
 		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most. AGENTS.md names only paths that exist, and each module's glossary defines each type of its domain."}, docsGate})
 	gs = append(gs, fileGates()...)
 	if o.Title != "" {
