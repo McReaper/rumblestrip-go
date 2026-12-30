@@ -260,7 +260,7 @@ jobs:
       options: --user root
     permissions:
       actions: read # the gates' results
-      pull-requests: write # the stack; the comment's status line
+      pull-requests: write # the comment's status line
     steps:
       - name: The failing checks' sections of the summary
         if: ${{ !cancelled() }}
@@ -270,21 +270,6 @@ jobs:
           pattern: rumblestrip-summary-*
           merge-multiple: true
           path: ${{ runner.temp }}/rumblestrip-summary
-      - name: Is a pull request on another branch than the default one in a stack?
-        # GitHub rebases a stack's pull request onto the default branch once
-        # the one below it merged; one outside a stack stays on a merged
-        # branch. The agent stacks it right after opening it: the check
-        # waits a minute for that.
-        if: github.event.pull_request.base.ref != github.event.repository.default_branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          BASE_PR: ${{ github.event.pull_request.base.ref }}
-          HEAD_REF: ${{ github.event.pull_request.head.ref }}
-        shell: bash
-        run: |
-          rumblestrip ci stack --repo "$REPO" --pr "$PR" --base "$BASE_PR" --head "$HEAD_REF" --step-summary "$GITHUB_STEP_SUMMARY"
       - name: Did every gate pass?
         # rumblestrip ci verdict reads the run's jobs, writes the run's
         # summary and the comment's status line, and fails when a gate did.

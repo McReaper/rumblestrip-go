@@ -55,7 +55,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
   - `rumblestrip init` applies `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
-  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
+  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
 - **What's the owner's waits for them, and the rest merges by itself.**

@@ -48,4 +48,3 @@ To turn a check off or on, ask the agent. It changes `.rumblestrip/gates.json` i
 - **"A job of Rumblestrip did not finish"**: GitHub's runner failed, not the change. Re-run the failed jobs.
 - **"No App to merge as"**: the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.
 - **"The merge is still pending"**: re-run the Merge job.
-- **"Not in a stack"**: the agent didn't stack the pull request on the one below it. Tell it.
