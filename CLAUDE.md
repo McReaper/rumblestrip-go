@@ -24,6 +24,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 ## Rules
 
 - Rumblestrip is for one owner who reads the spec, never the code (ADR 9). When a check misses something, add a check, never more for the owner to read.
+- Rumblestrip guards against a careless agent, not a hostile one (ADR 14). A shortcut a careless agent takes gets a check. Code written to hide from a tool doesn't.
 - A rule enters `docs/rules.md` only once a case proves it, with the exact finding.
 - Mark a case `!isolated` if it changes a file others build on, like go.mod.
 - Never run go-mutesting on `template`: it rewrites the source while tests run.
