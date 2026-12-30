@@ -6,7 +6,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/sweep"
 	"github.com/spf13/cobra"
 )
@@ -23,7 +22,7 @@ func runSweep(out io.Writer, asJSON bool) error {
 	if err != nil {
 		return fmt.Errorf("sweep: %w", err)
 	}
-	findings, err := sweep.Check(dir, guard.Systems())
+	findings, err := sweep.Check(dir)
 	if err != nil {
 		return fmt.Errorf("sweep: %w", err)
 	}

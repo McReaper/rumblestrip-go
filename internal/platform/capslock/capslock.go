@@ -16,7 +16,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/McReaper/rumblestrip-go/internal/platform/parallel"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
 )
 
@@ -62,38 +61,27 @@ type step struct {
 	} `json:"site"`
 }
 
-// Program is a module to read: its directory, its path, and the systems it
-// is built for.
+// Program is a module to read: its directory and its path.
 type Program struct {
 	Dir, Module string
-	Systems     []string
 }
 
-// Own returns the capabilities each package of p has on its own, on any of
-// its systems, one each, at the first call that reaches it.
+// Own returns the capabilities each package of p has on its own, one each,
+// at the first call that reaches it.
 //
 // WHY: capslock follows every call. A package that only calls another
 // package of the module inherits that one's powers, and a slice that stores
 // a note through the infra would seem to touch files itself. A package has
 // a power on its own when its code calls the standard library or a
-// third-party package that reaches it. capslock reads one system at a time,
-// and a power a Windows file brings is the program's too.
+// third-party package that reaches it.
 func Own(ctx context.Context, p Program) ([]Capability, error) {
-	reads := parallel.Map(p.Systems, len(p.Systems), func(goos string) read { return analyse(ctx, p, goos) })
-	var infos []info
-	graphed := map[[2]string]string{}
-	for _, r := range reads {
-		if r.err != nil {
-			return nil, r.err
-		}
-		infos = append(infos, r.infos...)
-		for k, via := range r.own {
-			keep(graphed, k, via)
-		}
+	r := analyse(ctx, p)
+	if r.err != nil {
+		return nil, r.err
 	}
 	seen := map[[2]string]bool{}
 	var caps []Capability
-	for _, i := range sorted(infos) {
+	for _, i := range sorted(r.infos) {
 		c, ok := own(p.Module, i)
 		if !ok || seen[[2]string{c.Dir, c.Name}] {
 			continue
@@ -101,12 +89,11 @@ func Own(ctx context.Context, p Program) ([]Capability, error) {
 		seen[[2]string{c.Dir, c.Name}] = true
 		caps = append(caps, c)
 	}
-	return append(caps, unsited(p.Module, graphed, seen)...), nil
+	return append(caps, unsited(p.Module, r.own, seen)...), nil
 }
 
-// WHY: a system's example paths, and the powers its graph gives each
-// package on its own. A graph is read alone: a call one system makes and
-// one the other makes join in no path.
+// WHY: capslock's example paths, and the powers its graph gives each
+// package on its own.
 type read struct {
 	infos []info
 	own   map[[2]string]string
@@ -124,9 +111,9 @@ var safe string
 // of each call; its graph gives every call on any path, without. The
 // graph is read only for the packages and powers whose path in the json
 // comes back into the module, where a longer one may not.
-func analyse(ctx context.Context, p Program, goos string) read {
+func analyse(ctx context.Context, p Program) read {
 	var r report
-	out, err := output(ctx, query{p.Dir, goos, "json"})
+	out, err := output(ctx, query{p.Dir, "json"})
 	if err == nil && json.Unmarshal(out, &r) != nil {
 		err = &Unreadable{"capslock's report isn't JSON"}
 	}
@@ -134,7 +121,7 @@ func analyse(ctx context.Context, p Program, goos string) read {
 	if err != nil || len(back) == 0 {
 		return read{infos: r.CapabilityInfo, err: err}
 	}
-	out, err = output(ctx, query{p.Dir, goos, "graph"})
+	out, err = output(ctx, query{p.Dir, "graph"})
 	var g graph
 	if err == nil {
 		g, err = readGraph(p.Module, out)
@@ -160,16 +147,15 @@ func cameBack(module string, infos []info) map[[2]string]bool {
 	return back
 }
 
-// WHY: one run of capslock on the module's directory, for a system, in
-// an output mode.
+// WHY: one run of capslock on the module's directory, in an output mode.
 type query struct {
-	dir, goos, output string
+	dir, output string
 }
 
 func output(ctx context.Context, q query) ([]byte, error) {
 	out, err := run.Run(ctx, run.Cmd{
 		Dir:   q.dir,
-		Argv:  []string{"capslock", "-goos", q.goos, "-packages", "./...", "-output", q.output, "-capability_map", "/dev/stdin"},
+		Argv:  []string{"capslock", "-packages", "./...", "-output", q.output, "-capability_map", "/dev/stdin"},
 		Stdin: strings.NewReader(safe),
 	})
 	if err == nil && out.Code != 0 {

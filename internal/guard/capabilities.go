@@ -34,10 +34,10 @@ func capabilityChanges(ctx context.Context, r *reading) (out []Finding, err erro
 	if err != nil {
 		return nil, err
 	}
-	before, err := capslock.Own(ctx, capslock.Program{Dir: old, Module: module, Systems: Systems()})
+	before, err := capslock.Own(ctx, capslock.Program{Dir: old, Module: module})
 	if err == nil {
 		var after []capslock.Capability
-		after, err = capslock.Own(ctx, capslock.Program{Dir: r.Dir, Module: module, Systems: Systems()})
+		after, err = capslock.Own(ctx, capslock.Program{Dir: r.Dir, Module: module})
 		out = Gained(before, after, !codeChanged(r.d))
 	}
 	if u, ok := errors.AsType[*capslock.Unreadable](err); ok {

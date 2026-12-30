@@ -120,7 +120,7 @@ func TestCIRunsEveryGateOfCheckAndMutation(t *testing.T) {
 // its steps; GitHub names a file renamed into features/ by its old path
 // too, so that is no spec's change; nor is one GitHub lists no file of.
 func TestASpecsChangeRunsOnlyWhatJudgesTheSpec(t *testing.T) {
-	spec := []string{"golangci-lint-linux", "rumblestrip-vet-linux", "golangci-lint-windows", "rumblestrip-vet-windows", "spec", "guard", "gitleaks", "title"}
+	spec := []string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}
 	all := ids(ci.Gates())
 	for names, want := range map[string][]string{
 		"features/notes.feature features/notes_test.go":        spec,

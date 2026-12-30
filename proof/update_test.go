@@ -59,11 +59,11 @@ func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
 		{"go.mod and go.sum", botPR{commits: bots, files: mod}, 4},
 		{"Rumblestrip's pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin)}}, 4},
 		{"Rumblestrip's pin, in the workflows and the settings", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin), changed(".claude/settings.json", settingsPin)}}, 4},
-		{"a Go file", botPR{commits: bots, files: append(mod, changed("internal/notes/notes.go", ""))}, 21},
-		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 21},
-		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 21},
-		{"a commit in the bot's name, unsigned", botPR{commits: []map[string]any{unsignedBy(dependabot)}, files: mod}, 21},
-		{"a branch the bot's alone again since the run's commit", botPR{head: "c2", commits: bots, files: mod}, 21},
+		{"a Go file", botPR{commits: bots, files: append(mod, changed("internal/notes/notes.go", ""))}, 19},
+		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 19},
+		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 19},
+		{"a commit in the bot's name, unsigned", botPR{commits: []map[string]any{unsignedBy(dependabot)}, files: mod}, 19},
+		{"a branch the bot's alone again since the run's commit", botPR{head: "c2", commits: bots, files: mod}, 19},
 	} {
 		c.pr.author = dependabot
 		if p := c.pr.plan(t); len(p.gates) != c.gates {
@@ -191,7 +191,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 // gets no job, as on a bot's update.
 func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 	parallel(t)
-	spec := []string{"golangci-lint-linux", "rumblestrip-vet-linux", "golangci-lint-windows", "rumblestrip-vet-windows", "spec", "guard", "gitleaks", "title"}
+	spec := []string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}
 	if got := plannedGates(t, "false", "features/notes.feature", "features/notes_test.go"); !slices.Equal(got, spec) {
 		t.Errorf("a spec's pull request runs %v, want %v", got, spec)
 	}
@@ -201,8 +201,8 @@ func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 		{renamed("internal/notes/notes_test.go", "features/notes_test.go")},
 		{},
 	} {
-		if p := (botPR{author: "octo", files: files}).plan(t); len(p.gates) != 21 {
-			t.Errorf("a change to %v runs %d gates, want all 21: %v", files, len(p.gates), p.gates)
+		if p := (botPR{author: "octo", files: files}).plan(t); len(p.gates) != 19 {
+			t.Errorf("a change to %v runs %d gates, want all 19: %v", files, len(p.gates), p.gates)
 		}
 	}
 }
@@ -246,8 +246,8 @@ func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 			t.Errorf("a gate the owner turned off has a job: %v", p.gates)
 		}
 	}
-	if want := `[{"title":"Architecture","why":"Rumblestrip is laid out by command"}]`; p.off != want || len(p.gates) != 20 {
-		t.Errorf("%d gates, off %s; want 20 and %s", len(p.gates), p.off, want)
+	if want := `[{"title":"Architecture","why":"Rumblestrip is laid out by command"}]`; p.off != want || len(p.gates) != 18 {
+		t.Errorf("%d gates, off %s; want 18 and %s", len(p.gates), p.off, want)
 	}
 }
 

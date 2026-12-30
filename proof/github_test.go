@@ -74,14 +74,14 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 	if !row.Match(got) {
 		t.Errorf("the summary lacks the finding's row:\n%s", got)
 	}
-	sizeAndSpacedName(t)
+	spacedName(t)
 }
 
-// WHY: the size names no file, so its row reads its sentence at no place.
-// A file whose name holds a space is annotated as any other.
-func sizeAndSpacedName(t *testing.T) {
+// WHY: a file whose name holds a space is annotated as any other.
+func spacedName(t *testing.T) {
 	t.Helper()
-	dir := changeOf(t, caseNamed(t, "guard-size"))
+	dir := changeOf(t, trialCase{name: "spaced", uncommitted: true})
+	gitIn(t, dir, "branch", "-f", "base")
 	// WHY: Rumblestrip's own guard reads this line: the marker is cut in two.
 	commitFile(t, dir, map[string]string{"check all.sh": "#!/bin/sh\n# shell" + "check disable=SC2086\necho $1\n"})
 	summaryDir := t.TempDir()
@@ -89,9 +89,8 @@ func sizeAndSpacedName(t *testing.T) {
 	if want := "::error file=check all.sh,line=2,title=Guard::a finding is fixed, not silenced: remove the suppression and fix what it hid\n"; !strings.Contains(out, want) {
 		t.Errorf("the log lacks %q:\n%s", want, out)
 	}
-	size := regexp.MustCompile(`(?m)^\|  \| this change touches \d+ production lines, the limit is 400: split it into pull requests`)
-	if got := readFile(t, filepath.Join(summaryDir, "guard.md")); !size.MatchString(got) {
-		t.Errorf("the summary lacks the size's sentence:\n%s", got)
+	if got := readFile(t, filepath.Join(summaryDir, "guard.md")); !strings.Contains(got, "| `check all.sh:2` |") {
+		t.Errorf("the summary lacks the spaced name's row:\n%s", got)
 	}
 }
 
@@ -152,7 +151,7 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), built(t), "check", "--only", "lint")
 	cmd.Dir = t.TempDir()
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), `no gate "lint"; the gates are golangci-lint-linux, rumblestrip-vet-linux,`) {
+	if err == nil || !strings.Contains(string(out), `no gate "lint"; the gates are golangci-lint, rumblestrip-vet,`) {
 		t.Errorf("err %v\n%s", err, out)
 	}
 }

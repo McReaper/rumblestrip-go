@@ -129,7 +129,7 @@ func TestThePullRequestThatMovedTheSandboxToV0100Passes(t *testing.T) {
 		"The pull request: " + pr69 + ", at 101f94d, moves Rumblestrip to v0.10.0 (" + candidate + ").",
 		"The candidate: on main, its image published, and newer than a60e478, the sandbox's pin.",
 		"Its run: https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773",
-		"The jobs: 23 of 23 planned passed; Merge: skipped.",
+		"The jobs: 21 of 21 planned passed; Merge: skipped.",
 		"The review sheet: Rumblestrip moves to v0.10.0.",
 		"Check's status: ✅ Every check passes. **Waiting for you:** read what is below, approve the pull request, then merge it: it changes the CI, which Rumblestrip may not.",
 		"Left for the owner: approve and merge " + pr69 + ", then tag " + candidate + ". GitHub refuses the approval of whoever opened the pull request (#126): if that is the owner, they merge it without one.",

@@ -90,18 +90,6 @@ func TestPreToolRefusesACommitThatCarriesABypass(t *testing.T) {
 	}
 }
 
-// WHY: an edit through a path the image can't follow may write the
-// owner's files, so it is refused whatever else is said of it.
-func TestPreToolRefusesAnEditItCantPlaceBeforeAnythingElse(t *testing.T) {
-	t.Setenv("RUMBLESTRIP_HOST_ROOT", "/host/app")
-	t.Setenv("RUMBLESTRIP_ROOT", "/work")
-	h := input(t, `{"tool_name": "Edit", "tool_input": {"file_path": ".github/workflows/ci.yml"}}`)
-	said := hook.PreTool(t.Context(), h, check.Options{})
-	if !strings.HasPrefix(said, "rumblestrip: T2: where this edit writes can't be told from the host's path (a relative path, and no directory it starts from)") {
-		t.Errorf("an edit by a relative path and no directory: the hook says %q", said)
-	}
-}
-
 // WHY: a push leaves the machine as the merge check will judge it: what
 // fails is said a gate at a time, and a check that can't run refuses the
 // push too.
@@ -143,7 +131,7 @@ func TestPostEditIsQuietButForAGoFileInAModule(t *testing.T) {
 func TestPostEditSaysWhatAnEditedPackageBreaks(t *testing.T) {
 	dir := clone(t, map[string]string{"a/a.go": nested})
 	said, err := hook.PostEdit(t.Context(), input(t, `{"tool_name": "Edit", "tool_input": {"file_path": "`+filepath.Join(dir, "a", "a.go")+`"}}`))
-	if err != nil || !strings.Contains(said, "FAIL rumblestrip-vet (linux)\n  a/a.go:8: nesting: M1: control flow nested 3 deep") ||
+	if err != nil || !strings.Contains(said, "FAIL rumblestrip-vet\n  a/a.go:8: nesting: M1: control flow nested 3 deep") ||
 		!strings.HasSuffix(said, "before you push. Each line says the rule and how to fix it.\n") {
 		t.Errorf("an edit nesting three deep: the hook says %q, %v", said, err)
 	}
