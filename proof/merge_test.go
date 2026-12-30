@@ -129,11 +129,11 @@ func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
 }
 
 // WHY: CI's commands refuse a flag they need left empty, or a number left
-// at zero, before any call to GitHub; a branch named 0 is a name.
+// at zero, before any call to GitHub; a commit named 0 is a name.
 func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
 	parallel(t)
-	out, code := runRumblestrip(t, t.TempDir(), "ci", "stack", "--repo", "o/r", "--pr", "0", "--base", "0", "--head", "", "--step-summary", "s.md")
-	if code != 1 || !strings.Contains(out, "rumblestrip ci stack: name --pr, --head\n") {
+	out, code := runRumblestrip(t, t.TempDir(), "ci", "gates", "--repo", "o/r", "--pr", "0", "--author", "octo", "--base", "0", "--head", "")
+	if code != 1 || !strings.Contains(out, "rumblestrip ci gates: name --pr, --head\n") {
 		t.Errorf("exit %d, want it to name --pr and --head alone:\n%s", code, out)
 	}
 }
