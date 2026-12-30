@@ -35,18 +35,12 @@ func ciGatesCommand(out io.Writer) *cobra.Command {
 	return cmd
 }
 
-// WHY: the outputs go to stdout, which the step appends to GitHub's, and
-// why a bot's pull request is more than its update to stderr, which the
-// run's log shows. GitHub answers 5xx now and then.
+// WHY: the outputs go to stdout, which the step appends to GitHub's.
+// GitHub answers 5xx now and then.
 func runCIGates(cmd *cobra.Command, out io.Writer, c ci.Change) error {
 	p, err := ci.Planned(cmd.Context(), ghapi.Retrying{API: ghapi.GH{}}, c)
 	if err != nil {
 		return err
-	}
-	if p.Why != "" {
-		if _, err := fmt.Fprintln(cmd.ErrOrStderr(), "rumblestrip: not a dependency update alone: "+p.Why); err != nil {
-			return fmt.Errorf("ci gates: %w", err)
-		}
 	}
 	text, err := ghactions.Outputs(ghactions.Output{Name: "update", Value: p.Update}, ghactions.Output{Name: "gates", Value: p.Gates},
 		ghactions.Output{Name: "off", Value: p.Off}, ghactions.Output{Name: "ci", Value: p.CI})

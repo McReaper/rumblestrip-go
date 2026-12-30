@@ -80,13 +80,10 @@ jobs:
       - name: Which gates judge this change?
         # A gate this change can't fail gets no job. rumblestrip ci gates
         # picks them, in Rumblestrip's image, from rumblestrip check's. A
-        # bot's dependency update, Dependabot's, Renovate's or the caller's
-        # updates bot's, runs what shows the update works: no agent wrote
-        # it, so the gates that judge an agent's work, and the review sheet,
-        # stay out of it. Every commit must be the bot's, and every change a
-        # go.mod, a go.sum or a pin's ref, in a workflow or the Claude Code
-        # settings, at the commit this run judges: a commit pushed onto the
-        # bot's branch runs every gate. A spec's pull request, which changes
+        # bot's pull request, Dependabot's, Renovate's or the caller's
+        # updates bot's, runs every gate but the title's, which the bot
+        # writes, and gets the review sheet only when something waits for
+        # the owner. A spec's pull request, which changes
         # features/ alone, runs what judges the spec and its steps. A gate
         # the owner turned off in .rumblestrip/gates.json gets no job
         # either: as the base has it, so a change can't turn its own off.

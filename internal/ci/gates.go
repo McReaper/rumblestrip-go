@@ -16,7 +16,6 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
-	"github.com/McReaper/rumblestrip-go/internal/update"
 )
 
 // Gate is a gate CI runs in a job of its own: ID names it for rumblestrip
@@ -60,35 +59,25 @@ type Change struct {
 	Base       string
 }
 
-// Plan is what CI runs on a change: whether it is a bot's dependency
-// update alone, and why not when a bot opened it; the gates that judge it,
-// each in a job; those the owner turned off; and whether it changes the
-// CI, which Rumblestrip's App may not merge, so the owner does.
+// Plan is what CI runs on a change: whether a bot opened it; the gates
+// that judge it, each in a job; those the owner turned off; and whether it
+// changes the CI, which Rumblestrip's App may not merge, so the owner does.
 type Plan struct {
 	Update bool
-	Why    string
 	Gates  []Gate
 	Off    []Off
 	CI     bool
 }
 
-// Planned reads c through api and says what CI runs on it. A bot's
-// dependency update runs what shows the update works: the dependencies,
-// the tests, the spec, and Rumblestrip's files, whose pins a move of
-// Rumblestrip's keeps in step. A spec's change, to features/ alone, runs
-// what judges the spec and its steps. A gate the owner turned off, in the
-// base's gates.json so a change can't turn its own off, runs on neither.
+// Planned reads c through api and says what CI runs on it. A spec's
+// change, to features/ alone, runs what judges the spec and its steps. A
+// bot's runs every gate but the title's, which the bot writes. A
+// gate the owner turned off, in the base's gates.json so a change can't
+// turn its own off, never runs.
 // A change GitHub doesn't list whole may change the CI. An error from
 // GitHub stops here, so it never stands for a plan.
 func Planned(ctx context.Context, api ghapi.API, c Change) (Plan, error) {
-	var p Plan
-	var err error
-	if c.byBot() {
-		if p.Why, err = update.Check(ctx, api, update.PullRequest{Repo: c.Repo, Number: c.Number, Bot: c.Author, Head: c.Head}); err != nil {
-			return Plan{}, err
-		}
-		p.Update = p.Why == ""
-	}
+	p := Plan{Update: c.byBot()}
 	files, err := c.files(ctx, api)
 	if err != nil {
 		return Plan{}, err
@@ -102,9 +91,8 @@ func Planned(ctx context.Context, api ghapi.API, c Change) (Plan, error) {
 	return p, nil
 }
 
-// WHY: Dependabot's, Renovate's or the caller's updates bot's, and nothing
-// else: no agent wrote it, so the gates that judge an agent's work stay
-// out of it, once Rumblestrip read that it is the bot's update alone.
+// WHY: Dependabot's, Renovate's or the caller's updates bot's: its sheet
+// is posted only when something waits for the owner.
 func (c Change) byBot() bool {
 	switch c.Author {
 	case "dependabot[bot]", "renovate[bot]":
@@ -113,17 +101,17 @@ func (c Change) byBot() bool {
 	return c.UpdatesBot != "" && c.Author == c.UpdatesBot
 }
 
-// WHY: the gates each kind of change runs, by ID; nil runs every one.
+// WHY: a spec's change runs what judges the spec, and a bot's every gate
+// but the title's, which the bot writes, often past 72 letters; nil runs
+// every gate.
 func only(update bool, files touched) func(Gate) bool {
 	switch {
-	case update:
-		return func(g Gate) bool {
-			return slices.Contains([]string{"dependencies", "go-test", "spec", "rumblestrip-files"}, g.ID)
-		}
 	case specAlone(files):
 		return func(g Gate) bool {
 			return slices.Contains([]string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}, g.ID)
 		}
+	case update:
+		return func(g Gate) bool { return g.ID != "title" }
 	}
 	return nil
 }

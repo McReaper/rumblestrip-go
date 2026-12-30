@@ -152,37 +152,19 @@ func TestEveryPageOfFilesIsRead(t *testing.T) {
 	}
 }
 
-func commits(t *testing.T, author string) string {
-	t.Helper()
-	return jsonOf(t, []map[string]any{{
-		"sha": "h1", "author": map[string]string{"login": author}, "committer": map[string]string{"login": "web-flow"},
-		"commit": map[string]any{"verification": map[string]bool{"verified": true}},
-	}})
-}
-
-// WHY: a bot's dependency update runs what shows the update works, once
-// Rumblestrip read that the bot's commits change go.mod and go.sum alone;
-// Rumblestrip asks GitHub about the commits of a bot's pull request only.
-func TestABotsDependencyUpdateRunsWhatShowsItWorks(t *testing.T) {
-	update := []string{"dependencies", "go-test", "spec", "rumblestrip-files"}
-	for _, c := range []struct {
-		author, files string
-		want          []string
-		why           string
-	}{
-		{"dependabot[bot]", "go.mod go.sum", update, ""},
-		{"renovate[bot]", "go.mod", update, ""},
-		{"octo-updates[bot]", "template/go.sum", update, ""},
-		{"dependabot[bot]", "go.mod internal/notes/notes.go", ids(ci.Gates()), "internal/notes/notes.go (modified) is neither"},
-		{"octo", "go.mod", ids(ci.Gates()), ""},
-	} {
-		gh := noOff(newGitHub(t, map[string]string{filesPath: files(t, strings.Fields(c.files)...)}))
-		if c.author != "octo" {
-			gh.answers["GET repos/o/r/pulls/7/commits?per_page=100&page=1"] = commits(t, c.author)
+// WHY: a bot's pull request runs every gate but the title's, which the
+// bot writes, and is marked as the bot's; Rumblestrip reads no commit of
+// it.
+func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
+	for author, update := range map[string]bool{"dependabot[bot]": true, "renovate[bot]": true, "octo-updates[bot]": true, "octo": false} {
+		gh := noOff(newGitHub(t, map[string]string{filesPath: files(t, "go.mod", "go.sum")}))
+		want := len(ci.Gates())
+		if update {
+			want--
 		}
-		p, err := ci.Planned(t.Context(), gh, change(c.author))
-		if err != nil || !slices.Equal(ids(p.Gates), c.want) || p.Update != (c.why == "" && c.author != "octo") || !strings.Contains(p.Why, c.why) {
-			t.Errorf("%s on %s: %v, update %v, why %q, %v; want %v, why %q", c.author, c.files, ids(p.Gates), p.Update, p.Why, err, c.want, c.why)
+		p, err := ci.Planned(t.Context(), gh, change(author))
+		if err != nil || slices.Contains(ids(p.Gates), "title") == update || len(p.Gates) != want || p.Update != update {
+			t.Errorf("%s: %v, update %v, %v; want every gate but the title's for a bot, update %v", author, ids(p.Gates), p.Update, err, update)
 		}
 	}
 }

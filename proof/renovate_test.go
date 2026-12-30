@@ -1,17 +1,14 @@
 package proof_test
 
 import (
-	"os"
 	"os/exec"
 	"path"
-	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/McReaper/rumblestrip-go/internal/initrepo"
-	"github.com/McReaper/rumblestrip-go/internal/update"
 )
 
 // WHY: Renovate moves only what its config reads (#50). A tool added to
@@ -226,8 +223,7 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 // settings name the release in the agent's commits, and the app's one
 // custom manager reads it with the marketplace's commit, from the
 // datasource the callers' pins come from. Its move, each value replaced
-// in what it matched, is init's for the next release, and the merge check
-// takes it as the bot's update.
+// in what it matched, is init's for the next release.
 func TestTheAppsRenovateMovesThePluginsPinWithTheCallers(t *testing.T) {
 	parallel(t)
 	from := initrepo.Version{Tag: "v0.2.0", Commit: strings.Repeat("ab", 20)}
@@ -242,12 +238,6 @@ func TestTheAppsRenovateMovesThePluginsPinWithTheCallers(t *testing.T) {
 	moved := strings.Replace(settings, got[0][0], strings.Replace(strings.Replace(got[0][0], from.Tag, to.Tag, 1), from.Commit, to.Commit, 1), 1)
 	if want := initFilesAt(t, to)[initrepo.SettingsFile]; moved != want {
 		t.Errorf("Renovate moves the settings to\n%s\nwant what init writes for %s\n%s", moved, to.Tag, want)
-	}
-	bot := update.Commit{SHA: "c1", Author: &update.Account{Login: "owner-updates[bot]"}, Committer: &update.Account{Login: "web-flow"}}
-	bot.Commit.Verification.Verified = true
-	files := []update.File{{Name: initrepo.SettingsFile, Status: "modified", Patch: patch(t, settings, moved)}}
-	if why := update.Why("owner-updates[bot]", []update.Commit{bot}, files); why != "" {
-		t.Errorf("the merge check takes Renovate's move for more than an update: %s", why)
 	}
 }
 
@@ -272,25 +262,6 @@ func settingsManager(t *testing.T, renovateJSON string) *regexp.Regexp {
 		t.Errorf("the app's custom manager reads %q as %s from %s, want %s as McReaper/rumblestrip-go from github-tags", m.ManagerFilePatterns, m.DepName, m.Datasource, initrepo.SettingsFile)
 	}
 	return regexp.MustCompile(m.MatchStrings[0])
-}
-
-// WHY: the diff GitHub gives of a file a pull request changes: its hunks.
-func patch(t *testing.T, before, after string) string {
-	t.Helper()
-	dir := t.TempDir()
-	for name, content := range map[string]string{"before": before, "after": after} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	cmd := exec.CommandContext(t.Context(), "git", "diff", "--no-index", "--no-color", "before", "after")
-	cmd.Dir = dir
-	out, err := cmd.Output()
-	if exitCode(err) != 1 {
-		t.Fatalf("git diff: %v\n%s", err, out)
-	}
-	_, hunks, _ := strings.Cut(string(out), "\n@@")
-	return "@@" + hunks
 }
 
 // WHY: an app's Renovate runs every night, from Rumblestrip's workflow at

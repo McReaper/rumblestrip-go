@@ -6,7 +6,6 @@
 //	rumblestrip mutate [--base <branch>] [--min 0.8]
 //	rumblestrip review [--base <branch>] [--approved] [--approved-trees dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
 //	rumblestrip spec [--base <branch>] [--json]
-//	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
 //	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--trees dir]
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
 //	rumblestrip ci verdict --repo <owner/repo> --pr <number> --run <id> --base <branch> --default <branch> --needs <results> [--approval <state>] [--changes-ci true] [--has-app false] [--off <json>] --summary <dir> --step-summary <file>
@@ -48,7 +47,7 @@ func main() {
 
 func root(out io.Writer) *cobra.Command {
 	r := &cobra.Command{Use: "rumblestrip", Short: "Rumblestrip's checks: the rails AI-written Go stays on", SilenceUsage: true, SilenceErrors: true}
-	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(), updateCommand(out), approvedCommand(out), ciCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out), versionCommand(out))
+	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(), approvedCommand(out), ciCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out), versionCommand(out))
 	return r
 }
 
