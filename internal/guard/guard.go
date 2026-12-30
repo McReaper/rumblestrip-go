@@ -36,10 +36,9 @@ func Check(d Diff) []Finding {
 }
 
 // Change is the change Run reads, from Base to the working tree of the git
-// repository at Dir, the module's root. With ToolsFile, ListTools's output
-// where the programs could run, Run runs none of the change's code.
+// repository at Dir, the module's root.
 type Change struct {
-	Dir, Base, ToolsFile string
+	Dir, Base string
 }
 
 // Run reads c and returns it with every rule it breaks (see Judge).

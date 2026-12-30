@@ -292,10 +292,10 @@ Proof: `e4-typed-ids`, `e4-glossary`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The guard holds for the owner a tool added or removed, its arguments, result or effect changed, and a server that answers nothing. Descriptions show as information. A server can lie.
+- **MCP tools.** The guard reads each operation's `op.Op` in the code, never running it. A tool added or removed, its arguments, result or effect changed, is the owner's.
 - **Libraries.** An incompatible change, as apidiff reads it, is the owner's.
 
-Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
+Proof: `e5-api-break`, `guard-tools`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
 
 ## E6: refactorability (partial)
 

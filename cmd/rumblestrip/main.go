@@ -57,7 +57,6 @@ func root(out io.Writer) *cobra.Command {
 type guardOptions struct {
 	base   string
 	asJSON bool
-	tools  bool
 }
 
 func guardCommand(out io.Writer) *cobra.Command {
@@ -66,19 +65,11 @@ func guardCommand(out io.Writer) *cobra.Command {
 	flags := cmd.Flags()
 	flags.StringVar(&o.base, "base", "", "the branch the change goes into (default origin's default branch)")
 	flags.BoolVar(&o.asJSON, "json", false, "print the findings as JSON")
-	flags.BoolVar(&o.tools, "list-tools", false, "print instead the MCP tools the programs serve at the base and the head, as JSON, for rumblestrip review --tools: it runs the change's programs")
 	return cmd
 }
 
 func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 	o.base = launch.Base(ctx, ".", o.base)
-	if o.tools {
-		lists, err := guard.ListTools(ctx, ".", o.base)
-		if err != nil {
-			return err
-		}
-		return json.NewEncoder(out).Encode(lists)
-	}
 	d, findings, err := guard.Run(ctx, guard.Change{Dir: ".", Base: o.base})
 	if err != nil {
 		return err
