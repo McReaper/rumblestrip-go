@@ -7,7 +7,6 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
 	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
-	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
 const vetTool = "rumblestrip-vet/"
@@ -73,82 +72,39 @@ func TestTheVetGateFailsOnAPackageThatDoesNotLoad(t *testing.T) {
 	}
 }
 
-// WHY: a load that finds no package leaves the analyzers nothing to read.
-// Where the module holds Go that Go builds for one target only, the gate
-// fails for the other.
-func TestTheVetGateFailsWhenItLoadsNoPackage(t *testing.T) {
-	linuxOnly := smallApp(t, map[string]string{
-		"go.mod":          "module example.com/small\n\ngo 1.26.0\n",
-		"_old.go":         "package small\n",
-		"a/testdata/x.go": "package x\n",
-		"notes_linux.go":  "package small\n",
-	})
-	for _, gate := range gatesNamed(t, "rumblestrip-vet") {
-		var want []string
-		if gate == "rumblestrip-vet-windows" {
-			want = []string{"notes_linux.go:1: load: ./... loaded no package for windows, though the module holds Go files"}
-		}
-		if got := gateFindings(t, linuxOnly, []string{gate}); !slices.Equal(got, want) {
-			t.Errorf("a module that builds for Linux only: %s found %q, want %q", gate, got, want)
-		}
-	}
-}
-
-// WHY: ./... finds no package in a module whose only Go is what Go never
-// builds here: behind _, . or testdata, in vendor/ or another module, or
-// behind a tag no target sets. That is no code left unread.
-func TestTheVetGateCountsOnlyTheGoATargetBuilds(t *testing.T) {
-	for name, unbuilt := range map[string]map[string]string{
-		"ignored names":  {"_old.go": "package small\n", ".hidden/x.go": "package x\n", "testdata/x.go": "package x\n"},
-		"vendor":         {"vendor/v/v.go": "package v\n"},
-		"another module": {"tools/go.mod": "module example.com/small/tools\n\ngo 1.26.0\n", "tools/tools.go": "package tools\n"},
-		"ignore tag":     {"gen.go": "//go:build ignore\n\npackage main\n"},
-		"tools tag":      {"register.go": "//go:build tools\n\npackage small\n"},
-	} {
-		unbuilt["go.mod"] = "module example.com/small\n\ngo 1.26.0\n"
-		if got := gateFindings(t, smallApp(t, unbuilt), gatesNamed(t, "rumblestrip-vet")); len(got) > 0 {
-			t.Errorf("a module with only %s: %q, want nothing", name, got)
-		}
-	}
-}
-
 // WHY: after each edit, the post-edit hook judges the edited directory
-// alone, for each system. Go reports a directory a system leaves out as a
-// package that fails to load: it is that system's to skip, and the other's
-// to judge.
-func TestThePostEditVetLeavesADirectoryToTheSystemsThatBuildIt(t *testing.T) {
+// alone, as Linux builds it. Go reports a directory Linux leaves out as a
+// package that fails to load: there is nothing to judge in it.
+func TestThePostEditVetJudgesADirectoryAsLinuxBuildsIt(t *testing.T) {
 	dir := smallApp(t, map[string]string{
 		"go.mod":                 "module example.com/small\n\ngo 1.26.0\n",
-		"winonly/run_windows.go": "package winonly\n\nfunc Count(xs []int) int {\n\tn := 0\n\tfor _, x := range xs {\n\t\tif x > 0 {\n\t\t\tfor range x {\n\t\t\t\tn++\n\t\t\t}\n\t\t}\n\t}\n\treturn n\n}\n",
-		"linuxonly/run_linux.go": "package linuxonly\n",
+		"winonly/run_windows.go": "package winonly\n",
+		"nested/run_linux.go":    "package nested\n\nfunc Count(xs []int) int {\n\tn := 0\n\tfor _, x := range xs {\n\t\tif x > 0 {\n\t\t\tfor range x {\n\t\t\t\tn++\n\t\t\t}\n\t\t}\n\t}\n\treturn n\n}\n",
 		"generate/gen.go":        "//go:build ignore\n\npackage main\n",
 	})
-	for _, pkg := range []string{"./linuxonly", "./generate"} {
-		if got := vetOf(t, dir, pkg); len(got["linux"])+len(got["windows"]) > 0 {
+	for _, pkg := range []string{"./winonly", "./generate"} {
+		if got := vetOf(t, dir, pkg); len(got) > 0 {
 			t.Errorf("%s: %q, want nothing", pkg, got)
 		}
 	}
-	got := vetOf(t, dir, "./winonly")
-	if len(got["linux"]) > 0 || len(got["windows"]) != 1 || !strings.HasPrefix(got["windows"][0], "winonly/run_windows.go:7: nesting: ") {
-		t.Errorf("./winonly: %q, want its nesting on Windows alone", got)
+	if got := vetOf(t, dir, "./nested"); len(got) != 1 || !strings.HasPrefix(got[0], "nested/run_linux.go:7: nesting: ") {
+		t.Errorf("./nested: %q, want its nesting", got)
 	}
 }
 
 // WHY: the post-edit hook calls check.Package: its analyzers' findings,
-// per system, each gate having run.
-func vetOf(t *testing.T, dir, pkg string) map[string][]string {
+// the gate having run.
+func vetOf(t *testing.T, dir, pkg string) []string {
 	t.Helper()
-	got := map[string][]string{}
 	for _, r := range rscheck.Package(t.Context(), rscheck.Options{Dir: dir}, pkg) {
-		if goos, vet := strings.CutPrefix(r.ID, "rumblestrip-vet-"); vet {
-			got[goos] = logLines(r.Findings)
+		if r.ID != "rumblestrip-vet" {
+			continue
 		}
-		if strings.HasPrefix(r.ID, "rumblestrip-vet-") && r.Err != nil {
+		if r.Err != nil {
 			t.Fatalf("%s on %s: %v", r.Gate, pkg, r.Err)
 		}
+		return logLines(r.Findings)
 	}
-	if len(got) != len(guard.Systems()) {
-		t.Fatalf("check.Package(%s) ran the analyzers for %d systems: %q", pkg, len(got), got)
-	}
-	return got
+	t.Fatalf("check.Package(%s) ran no analyzers", pkg)
+	return nil
 }

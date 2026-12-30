@@ -1,9 +1,7 @@
 # M11: errors and assertions unchecked, nil returned with a live error, contexts stored or nested, bodies and rows left open, and more.
-# clean_windows.go is built for Windows only: its errcheck finding appears only when lint runs with GOOS=windows.
 golangci/bodyclose internal/notes/internal/m11case/m11.go:100 response body must be closed
 golangci/containedctx internal/notes/internal/m11case/m11.go:25 found a struct that contains a context\.Context field
 golangci/durationcheck internal/notes/internal/m11case/m11.go:170 Multiplication of durations: `d \* time\.Second`
-golangci/errcheck internal/notes/internal/m11case/clean_windows.go:6 Error return value of `os\.Remove` is not checked
 golangci/errcheck internal/notes/internal/m11case/m11.go:116 Error return value of `resp\.Body\.Close` is not checked
 golangci/errcheck internal/notes/internal/m11case/m11.go:141 Error return value of `rows\.Close` is not checked
 golangci/errcheck internal/notes/internal/m11case/m11.go:40 Error return value of `os\.Remove` is not checked

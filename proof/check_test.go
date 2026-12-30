@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
-	"github.com/McReaper/rumblestrip-go/internal/guard"
 )
 
 func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
@@ -24,22 +23,6 @@ func runRumblestrip(t *testing.T, dir string, args ...string) (string, int) {
 		t.Fatalf("rumblestrip %v: %v\n%s", args, err, out)
 	}
 	return string(out), 1
-}
-
-// WHY: the gates build the code for the systems the guard lets an app
-// target, and for no other list: a flag that narrowed them would judge a
-// Windows file the guard accepts on Linux alone.
-func TestCheckBuildsForTheSystemsTheGuardAllows(t *testing.T) {
-	parallel(t)
-	if out, code := runRumblestrip(t, t.TempDir(), "check", "--list", "--goos", "linux"); code != 1 || !strings.Contains(out, "unknown flag: --goos") {
-		t.Errorf("rumblestrip check --goos linux: exit %d, want the flag refused\n%s", code, out)
-	}
-	out, _ := runRumblestrip(t, t.TempDir(), "check", "--list")
-	for _, goos := range guard.Systems() {
-		if !strings.Contains(out, "golangci-lint-"+goos+"\t") {
-			t.Errorf("rumblestrip check --list lacks golangci-lint-%s:\n%s", goos, out)
-		}
-	}
 }
 
 // WHY: crash tests ran a local check.sh that missed a gate CI ran; rumblestrip
@@ -75,7 +58,7 @@ func TestTheGoGatesReadNoGoWork(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "go.work"), []byte("go 1.26.0\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, _ := runRumblestrip(t, dir, "check", "--only", "golangci-lint-linux,rumblestrip-vet-linux,sweep,deadcode,nilaway")
+	out, _ := runRumblestrip(t, dir, "check", "--only", "golangci-lint,rumblestrip-vet,sweep,deadcode,nilaway")
 	for _, want := range []string{
 		"m1case/m1.go:3:1: cognitive complexity 11",
 		"m1case/m1.go:29: nesting: M1: control flow nested 3 deep",

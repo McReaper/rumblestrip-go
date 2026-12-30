@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	rscheck "github.com/McReaper/rumblestrip-go/internal/check"
-	"github.com/McReaper/rumblestrip-go/internal/guard"
 	rsfinding "github.com/McReaper/rumblestrip-go/internal/platform/finding"
 )
 
@@ -105,21 +104,15 @@ func proveTool(t *testing.T, prefix string) {
 	})
 }
 
-// WHY: a gate that runs once per target system has an ID for each: the
-// proof reads every system rumblestrip check builds for.
 func gatesNamed(t *testing.T, name string) []string {
 	t.Helper()
-	var ids []string
 	for _, g := range rscheck.Gates(rscheck.Options{}) {
-		system, perSystem := strings.CutPrefix(g.ID, name+"-")
-		if g.ID == name || perSystem && slices.Contains(guard.Systems(), system) {
-			ids = append(ids, g.ID)
+		if g.ID == name {
+			return []string{g.ID}
 		}
 	}
-	if len(ids) == 0 {
-		t.Fatalf("rumblestrip check has no gate %s", name)
-	}
-	return ids
+	t.Fatalf("rumblestrip check has no gate %s", name)
+	return nil
 }
 
 // WHY: the proof runs the gates as an app's CI runs each one: on the

@@ -124,10 +124,10 @@ func gateIDs(gs []gate) []string {
 }
 
 // Package runs the gates that judge one package on its own, the linters
-// and Rumblestrip's analyzers per system: what an agent hears after each edit.
+// and Rumblestrip's analyzers: what an agent hears after each edit.
 // pattern is a package path relative to o.Dir, like ./internal/notes.
 func Package(ctx context.Context, o Options, pattern string) []Result {
-	return runGates(ctx, o, perSystem(pattern))
+	return runGates(ctx, o, goGates(pattern))
 }
 
 // Compiles reports whether the packages pattern names in the module at dir
@@ -177,29 +177,15 @@ func turnedOff(ctx context.Context, o Options) (map[string]string, []string, err
 	return off, nil, err
 }
 
-func perSystem(pattern string) []gate {
-	var gs []gate
-	for _, goos := range guard.Systems() {
-		system := systemName(goos)
-		gs = append(gs,
-			gate{Gate{"golangci-lint-" + goos, "golangci-lint (" + goos + ")", "Lint (" + system + ")", "The code follows Rumblestrip's lint rules, built for " + system + "."}, lintFor(goos, pattern)},
-			gate{Gate{"rumblestrip-vet-" + goos, "rumblestrip-vet (" + goos + ")", "Rumblestrip analyzers (" + system + ")", "The code follows Rumblestrip's own rules, built for " + system + "."}, vetFor(goos, pattern)})
+func goGates(pattern string) []gate {
+	return []gate{
+		{Gate{"golangci-lint", "golangci-lint", "Lint", "The code follows Rumblestrip's lint rules."}, lintFor(pattern)},
+		{Gate{"rumblestrip-vet", "rumblestrip-vet", "Rumblestrip analyzers", "The code follows Rumblestrip's own rules."}, vetFor(pattern)},
 	}
-	return gs
-}
-
-func systemName(goos string) string {
-	switch goos {
-	case "linux":
-		return "Linux"
-	case "windows":
-		return "Windows"
-	}
-	return goos
 }
 
 func gates(o Options) []gate {
-	gs := perSystem("./...")
+	gs := goGates("./...")
 	gs = append(gs,
 		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only, and each program only wires them together."}, archGate},
 		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain."}, sweepGate},
