@@ -41,7 +41,7 @@ In a new slice, `internal/<module>/internal/<feature>/`, follow `internal/notes/
 - `Run`: it turns every input into a domain type through the domain's `Parse` function, never by conversion.
 - Its tests, in the black-box package `<feature>_test`: fakes of the interfaces the slice declares, never a mock library.
 
-Then wire it in the module's contract, `internal/<module>/<module>.go`: `Register` and `Commands`. Rumblestrip compares the tools the built program lists with the base's: a tool added or removed, or a change to its arguments, its result or its effect, is the owner's to approve, and the sheet says which. It shows a new description too, which the agent's model obeys, with nothing to approve. The module's own golden test of its tools fails until you rerun it with `-update`: nothing else relies on it.
+Then wire it in the module's contract, `internal/<module>/<module>.go`: `Register` and `Commands`. Rumblestrip reads each operation's `Op()` in the code, at the base and at the head: a tool added or removed, or a change to its arguments, its result or its effect, is the owner's to approve, and the sheet says which. The module's own golden test of its tools fails until you rerun it with `-update`: nothing else relies on it.
 
 ## 4. Push, then open the pull requests
 
