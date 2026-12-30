@@ -163,8 +163,9 @@ func effectOf(value string) string {
 	return "overwriting or deleting"
 }
 
-// WHY: a field's JSON name and omitempty make the tool's argument, and
-// whether a call must give it, as the MCP library's schema has them.
+// WHY: a field's JSON name, and omitempty or omitzero, make the tool's
+// argument, and whether a call must give it, as the MCP library's schema
+// has them.
 func arguments(t types.Type) map[string]Arg {
 	out := map[string]Arg{}
 	s, ok := t.Underlying().(*types.Struct)
@@ -182,7 +183,7 @@ func jsonField(f *types.Var, tag string) (name string, omitempty, keep bool) {
 	if !f.Exported() || name == "-" {
 		return "", false, false
 	}
-	return cmpOr(name, f.Name()), strings.Contains(opts, "omitempty"), true
+	return cmpOr(name, f.Name()), strings.Contains(opts, "omitempty") || strings.Contains(opts, "omitzero"), true
 }
 
 func cmpOr(a, b string) string {

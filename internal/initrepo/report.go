@@ -18,9 +18,6 @@ func (r Report) Lines() string {
 	for _, p := range r.Repinned {
 		fmt.Fprintf(&b, "moved to Rumblestrip's pin, its only change: %s\n", p)
 	}
-	for _, p := range r.Updated {
-		fmt.Fprintf(&b, "given what Rumblestrip needs in it, the rest kept: %s\n", p)
-	}
 	for _, p := range r.Kept {
 		fmt.Fprintf(&b, "kept, it differs from Rumblestrip's: %s (delete it and run rumblestrip init again to take Rumblestrip's)\n", p)
 	}

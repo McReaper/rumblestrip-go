@@ -101,36 +101,14 @@ func PluginWhy(settings []byte, v Version) string {
 	return renovateReads(settings, v)
 }
 
-// WHY: Renovate and the merge check read the pin in the text, as init lays
-// out the marketplace entry, and before the commit attribution: settings
-// that pin the plugin for Claude Code otherwise, nothing moves.
+// WHY: Renovate and the merge check read the pin in the text, with
+// init's manager of the settings: settings that pin the plugin for Claude
+// Code otherwise, nothing moves.
 func renovateReads(settings []byte, v Version) string {
-	written, err := render("settings.json", templateData{Version: v, Owner: "owner", OwnerEmail: "owner@example.com"})
-	if err != nil {
-		return err.Error()
-	}
-	have, ok := marketplaceEntry(settings)
-	ours, oursOK := marketplaceEntry(written)
-	if !ok || !oursOK || string(settings[have.start:have.end]) != reindented(written[ours.start:ours.end], lineIndent(written, ours.start), lineIndent(settings, have.start)) {
-		return "its marketplace entry isn't laid out as init writes it, so Renovate can't move the pin: run rumblestrip init, which writes it again"
-	}
 	if got, err := renovatePin(settings); err != nil || got != v {
-		return "Renovate can't read the pin, which it reads only with the marketplaces before the attribution: put extraKnownMarketplaces before attribution"
+		return "Renovate can't read the pin as init lays it out: delete it and run rumblestrip init, which writes it"
 	}
 	return ""
-}
-
-func marketplaceEntry(settings []byte) (span, bool) {
-	top, err := members(settings, whole(settings))
-	s, ok := find(top, "extraKnownMarketplaces")
-	if err != nil || !ok {
-		return span{}, false
-	}
-	ms, err := members(settings, s)
-	if err != nil {
-		return span{}, false
-	}
-	return find(ms, "rumblestrip-go")
 }
 
 // WHY: init moves the pin forward only, so settings pinned at a later
@@ -159,19 +137,16 @@ func settingsRelease(content []byte) string {
 	return string(m[1])
 }
 
-// WHY: the settings hold the owner's own too, a deny rule more, another
-// plugin: init puts Rumblestrip's pin in them alone, its marketplace
-// entry whole and the release in the trailer, and keeps the rest. Settings
-// it can't read it keeps as they are: the files gate says so.
+// WHY: the settings may hold the owner's own lines too, a deny rule more:
+// init moves settings that differ from its own by the pin alone, and keeps
+// any other, which the files gate then names.
 func (r *Report) repin(root *os.Root, f File, old []byte) error {
-	edits, ok := settingsEdits(old, f.Content)
-	moved := applied(old, edits)
-	if !ok || len(edits) == 0 || PluginWhy(moved, pinOf(f.Content)) != "" {
+	if !bytes.Equal(withPin(old, pinOf(f.Content)), f.Content) {
 		r.Kept = append(r.Kept, f.Path)
 		return nil
 	}
 	r.Repinned = append(r.Repinned, f.Path)
-	return writeFile(root, File{f.Path, moved})
+	return writeFile(root, f)
 }
 
 func pinOf(settings []byte) Version {
@@ -182,108 +157,11 @@ func pinOf(settings []byte) Version {
 	return v
 }
 
-// WHY: settings that aren't a JSON object init can't edit.
-func settingsEdits(old, next []byte) ([]edit, bool) {
-	if !json.Valid(old) {
-		return nil, false
-	}
-	o, err := members(old, whole(old))
-	n, nerr := members(next, whole(next))
-	if err != nil || nerr != nil {
-		return nil, false
-	}
-	var out []edit
-	for _, e := range []entry{{"extraKnownMarketplaces", "rumblestrip-go", replaced}, {"attribution", "commit", withTrailer}} {
-		edits, err := e.put(doc{old, o}, doc{next, n})
-		if err != nil {
-			return nil, false
-		}
-		out = append(out, edits...)
-	}
-	return out, true
-}
+var refField = regexp.MustCompile(`"ref": "[0-9a-f]{40}"`)
 
-// WHY: an object's members, read once, and its text, to edit.
-type doc struct {
-	text []byte
-	top  []member
-}
-
-func (d doc) list() list {
-	return list{span{bytes.IndexByte(d.text, '{'), len(d.text)}, spans(d.top)}
-}
-
-// WHY: init's entries are members of objects the settings may lack.
-func (d doc) nested(key string) (list, []member, bool, error) {
-	s, ok := find(d.top, key)
-	if !ok {
-		return list{}, nil, false, nil
-	}
-	ms, err := members(d.text, s)
-	return list{s, spans(ms)}, ms, ok, err
-}
-
-// WHY: each member init writes in the settings takes init's in its own
-// way: the marketplace entry whole, the commit attribution its trailer.
-type entry struct {
-	outer, key string
-	change     func(cur []byte, want string) string
-}
-
-// WHY: the member next has, put in old: in place of old's own, added to
-// old's object, or with next's object whole where old has none.
-func (e entry) put(old, next doc) ([]edit, error) {
-	_, nms, _, err := next.nested(e.outer)
-	want, ok := find(nms, e.key)
-	if err != nil || !ok {
-		return nil, errShape
-	}
-	l, oms, ok, err := old.nested(e.outer)
-	switch {
-	case err != nil:
-		return nil, err
-	case !ok:
-		outer, _ := find(next.top, e.outer)
-		return []edit{appendTo(old.text, old.list(), memberText(e.outer, next.text, outer))}, nil
-	}
-	cur, ok := find(oms, e.key)
-	if !ok {
-		return []edit{appendTo(old.text, l, memberText(e.key, next.text, want))}, nil
-	}
-	have := old.text[cur.start:cur.end]
-	text := e.change(have, reindented(next.text[want.start:want.end], lineIndent(next.text, want.start), lineIndent(old.text, cur.start)))
-	if text == string(have) {
-		return nil, nil
-	}
-	return []edit{{cur, text}}, nil
-}
-
-// WHY: a member init adds carries its value as init's file lays it out.
-func memberText(key string, from []byte, s span) func(indent string) string {
-	return func(indent string) string {
-		k, err := json.Marshal(key)
-		if err != nil {
-			return ""
-		}
-		return string(k) + ": " + reindented(from[s.start:s.end], lineIndent(from, s.start), indent)
-	}
-}
-
-// WHY: Rumblestrip's marketplace entry is init's whole, as init lays it
-// out, which Renovate and the merge check read.
-func replaced(_ []byte, want string) string { return want }
-
-// WHY: the commit attribution is the owner's but for its trailer, which
-// names the release: init moves it, or adds it where it's gone.
-func withTrailer(cur []byte, want string) string {
-	add := trailer.FindString(want)
-	switch {
-	case add == "" || len(cur) < 2 || cur[0] != '"':
-		return string(cur)
-	case builtWith.Match(cur):
-		return string(builtWith.ReplaceAllLiteral(cur, builtWith.Find([]byte(want))))
-	case len(cur) == 2:
-		return `"` + add + `"`
-	}
-	return string(cur[:len(cur)-1]) + `\n` + add + `"`
+// WHY: the pin stands in the marketplace's ref and in the trailer of the
+// agent's commits.
+func withPin(settings []byte, v Version) []byte {
+	out := refField.ReplaceAll(settings, []byte(`"ref": "`+v.Commit+`"`))
+	return trailer.ReplaceAll(out, []byte("Built-with: Rumblestrip "+v.Tag+" <https://github.com/McReaper/rumblestrip-go>"))
 }

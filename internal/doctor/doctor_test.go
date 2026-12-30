@@ -173,7 +173,7 @@ func TestDoctorNamesEachMissingPieceAndWhatToRun(t *testing.T) {
 			t.Helper()
 			remove(t, filepath.Join(dir, ".claude/settings.json"))
 		},
-		"renovate.json: it doesn't move the plugin's pin in .claude/settings.json with the workflows' pins: run rumblestrip init": func(t *testing.T, _ fakeGitHub, dir string) {
+		"renovate.json: it lacks the manager that moves the plugin's pin in .claude/settings.json": func(t *testing.T, _ fakeGitHub, dir string) {
 			t.Helper()
 			write(t, filepath.Join(dir, "renovate.json"), `{"packageRules": [{"matchManagers": ["github-actions"], "groupName": "pins"}]}`)
 		},

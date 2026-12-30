@@ -77,11 +77,10 @@ func TestTheAgentsAppIsTheOneGivenNamedOrKept(t *testing.T) {
 // WHY: init says what became of each file, and what it left as it is.
 func TestTheReportSaysWhatBecameOfEachFile(t *testing.T) {
 	r := initrepo.Report{
-		Written: []string{"a"}, Same: []string{"b"}, Repinned: []string{"c"}, Updated: []string{"d"},
+		Written: []string{"a"}, Same: []string{"b"}, Repinned: []string{"c"},
 		Kept: []string{"e"}, Removed: []string{"f"}, Held: []string{"g", "h"}, HeldBy: "the owner's CODEOWNERS",
 	}
 	want := "written: a\nalready Rumblestrip's: b\nmoved to Rumblestrip's pin, its only change: c\n" +
-		"given what Rumblestrip needs in it, the rest kept: d\n" +
 		"kept, it differs from Rumblestrip's: e (delete it and run rumblestrip init again to take Rumblestrip's)\n" +
 		"removed, Rumblestrip no longer keeps it: f\n" +
 		"left as they are, and not written if missing: g, h, as the owner's CODEOWNERS\n"

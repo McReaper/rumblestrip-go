@@ -1,7 +1,6 @@
 package initrepo_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -109,9 +108,7 @@ func TestPluginWhySaysWhyTheSettingsPinThePluginElsewhere(t *testing.T) {
 		"a branch for a ref":        {strings.Replace(settings, commit, "main", 1), "names no commit for the plugin's marketplace"},
 		"another repository":        {strings.Replace(settings, "McReaper/rumblestrip-go\", \"ref", "octo/plugins\", \"ref", 1), `names no marketplace "rumblestrip-go" from McReaper/rumblestrip-go on GitHub, which the plugin comes from: run rumblestrip init, which pins it as the workflows`},
 		"not JSON":                  {"{", "it isn't Claude Code's settings, as JSON (unexpected end of JSON input): delete it and run rumblestrip init, which writes it"},
-		"the source laid out otherwise": {strings.Replace(settings, `{ "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "`+commit+`" }`, `{ "source": "github", "repo": "McReaper/rumblestrip-go",
-        "ref": "`+commit+`" }`, 1), "its marketplace entry isn't laid out as init writes it, so Renovate can't move the pin: run rumblestrip init, which writes it again"},
-		"the attribution first": {attributionFirst(t, settings), "Renovate can't read the pin, which it reads only with the marketplaces before the attribution"},
+		"the attribution first":     {attributionFirst(t, settings), "Renovate can't read the pin as init lays it out"},
 	} {
 		why := initrepo.PluginWhy([]byte(c.settings), initrepo.Version{Tag: "v0.2.0", Commit: commit})
 		if (why == "") != (c.says == "") || !strings.Contains(why, c.says) {
@@ -270,39 +267,30 @@ func TestWriteMovesTheCallersForwardAllOrNone(t *testing.T) {
 	}
 }
 
-// WHY: the settings are the owner's too: init puts Rumblestrip's pin in
-// them alone, keeping the owner's lines. It writes the marketplace entry
-// whole, whatever its keys' order or repository, adds it where it's gone,
-// and moves the release in the trailer, or adds the trailer back. Settings
-// that aren't JSON it keeps as they are, for the files gate to say so.
-func TestWriteMovesThePluginsPinAloneInTheOwnersSettings(t *testing.T) {
-	const oldRef = `{ "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "abababababababababababababababababababab" }`
+// WHY: the settings may hold the owner's own lines: init moves settings
+// that differ from its own by the pin alone, and keeps any other as it is,
+// which the files gate then names.
+func TestWriteMovesSettingsThatDifferByThePinAlone(t *testing.T) {
 	cut := func(from, to string) func(string) string {
 		return func(s string) string { return strings.Replace(s, from, to, 1) }
 	}
-	same := func(s string) string { return s }
 	written := files(t)[initrepo.SettingsFile]
 	for _, c := range []struct {
-		name       string
-		edit, want func(string) string
+		name  string
+		edit  func(string) string
+		moves bool
 	}{
-		{"a deny rule of the owner's", cut(`"deny": [`, `"deny": ["Bash(rm -rf *)",`), cut(`"deny": [`, `"deny": ["Bash(rm -rf *)",`)},
+		{"an older pin", func(s string) string { return s }, true},
+		{"a deny rule of the owner's", cut(`"deny": [`, `"deny": ["Bash(rm -rf *)",`), false},
 		{"an older init's, which pinned nothing", func(s string) string {
 			return cut(`, "ref": "`+strings.Repeat("ab", 20)+`"`, "")(cut("Rumblestrip v0.1.0 <", "Rumblestrip <")(s))
-		}, same},
-		{"another repository", cut("McReaper/rumblestrip-go\", \"ref", "octo/plugins\", \"ref"), same},
-		{"the source's keys reordered", cut(oldRef, `{"ref":"`+strings.Repeat("ab", 20)+`","repo":"McReaper/rumblestrip-go","source":"github"}`), same},
-		{"the source at the pin, in another order", cut(oldRef, `{"repo":"McReaper/rumblestrip-go","ref":"`+commit+`","source":"github"}`), same},
-		{"the trailer gone", cut(`\nBuilt-with: Rumblestrip v0.1.0 <https://github.com/McReaper/rumblestrip-go>`, ""), same},
-		{"the marketplace gone", cut(`"rumblestrip-go": {`, `"elsewhere": {`), nil},
-		{"compact", func(s string) string { return compact(t, s) }, nil},
-		{"not JSON", func(s string) string { return s + "}" }, nil},
+		}, false},
+		{"not JSON", func(s string) string { return s + "}" }, false},
 	} {
 		r, before, after := settingsMoved(t, c.edit)
-		pinned := initrepo.PluginWhy([]byte(after), initrepo.Version{Tag: "v0.2.0", Commit: commit}) == ""
 		moved := slices.Contains(r.Repinned, initrepo.SettingsFile)
-		if c.want != nil && after != c.want(written) || moved != pinned || !moved && after != before {
-			t.Errorf("%s: %+v, pinned %t, settings\n%s", c.name, r, pinned, after)
+		if moved != c.moves || moved && after != written || !moved && after != before {
+			t.Errorf("%s: %+v, settings\n%s", c.name, r, after)
 		}
 	}
 }
@@ -319,45 +307,24 @@ func attributionFirst(t *testing.T, settings string) string {
 	return strings.Replace(rest, `  "extraKnownMarketplaces"`, attribution+`  "extraKnownMarketplaces"`, 1)
 }
 
-func compact(t *testing.T, s string) string {
-	t.Helper()
-	var b bytes.Buffer
-	if err := json.Compact(&b, []byte(s)); err != nil {
-		t.Fatal(err)
-	}
-	return b.String()
-}
-
-// WHY: an app's renovate.json from an older init lacks the manager that
-// moves the settings' pin: init adds it, enabled and grouped with the
-// workflows' pins, and keeps the owner's own rules. An older manager of the
-// settings it replaces. A config that groups none of the workflows' pins
-// it keeps as it is, and says to write it again.
-func TestWriteGivesRenovateWhatMovesTheSettingsPin(t *testing.T) {
+// WHY: Renovate moves the settings' pin only with init's manager of them.
+// init keeps a renovate.json the repository has, with the owner's own
+// rules, and the files gate says what it lacks.
+func TestRenovateWhySaysWhatAConfigLacksAndWriteKeepsIt(t *testing.T) {
 	current := files(t)[initrepo.RenovateFile]
-	older := regexp.MustCompile(`,\n\s+"custom\.regex"`).ReplaceAllString(current, "")
-	older = older[:strings.Index(older, ",\n  \"customManagers\"")] + "\n}\n"
-	if why := initrepo.RenovateWhy([]byte(current + "}")); !strings.Contains(why, "it isn't JSON as init writes it") {
-		t.Errorf("init's renovate.json with a } more: %q", why)
-	}
-	if initrepo.RenovateWhy([]byte(current)) != "" || !strings.Contains(initrepo.RenovateWhy([]byte(older)), "run rumblestrip init, which adds what moves it") {
-		t.Fatalf("RenovateWhy: init's %q, an older init's %q", initrepo.RenovateWhy([]byte(current)), initrepo.RenovateWhy([]byte(older)))
-	}
-	for _, c := range []struct {
-		name, config, want string
-	}{
-		{"an older init's", older, current},
-		{"an owner's rule more", strings.Replace(older, `"packageRules": [`, `"packageRules": [{"matchPackageNames": ["x"], "enabled": false},`, 1), ""},
-		{"an older manager of the settings", strings.Replace(current, "[0-9a-f]{40}", "[0-9a-f]{7,40}", 1), current},
-		{"compact", compact(t, older), ""},
-		{"no group for the workflows' pins", strings.Replace(older, `"groupName": "Rumblestrip and the actions"`, `"automerge": false`, 1), "it groups no pins of the workflows"},
+	older := current[:strings.Index(current, ",\n  \"customManagers\"")] + "\n}\n"
+	for config, want := range map[string]string{
+		current:       "",
+		current + "}": "it isn't JSON as init writes it",
+		older:         "it lacks the manager that moves the plugin's pin",
 	} {
-		r, after := renovateMoved(t, c.config)
-		updated := slices.Contains(r.Updated, initrepo.RenovateFile)
-		why := initrepo.RenovateWhy([]byte(after))
-		if updated != (why == "") || !updated && (after != c.config || !strings.Contains(why, c.want)) || updated && c.want != "" && after != c.want {
-			t.Errorf("%s: %+v, %q\n%s", c.name, r, why, after)
+		if why := initrepo.RenovateWhy([]byte(config)); want == "" && why != "" || !strings.Contains(why, want) {
+			t.Errorf("RenovateWhy = %q, want %q", why, want)
 		}
+	}
+	r, after := renovateMoved(t, older)
+	if !slices.Contains(r.Kept, initrepo.RenovateFile) || after != older {
+		t.Errorf("an older init's renovate.json: %+v\n%s", r, after)
 	}
 }
 

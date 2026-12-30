@@ -84,7 +84,7 @@ func markLines(t *testing.T, dir string, marks ...mark) {
 // settings pin the plugin at the same version, or the agent's hooks and
 // rules are another Rumblestrip's: init moves that pin. Its renovate.json
 // moves that pin with the workflows', or the next release leaves it
-// behind: init adds what moves it.
+// behind: the gate says what it lacks.
 func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 	withZizmor(t)
 	for _, c := range []struct {
@@ -141,7 +141,7 @@ func TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "renovate.json"), []byte(blind), 0o600); err != nil {
 				t.Fatal(err)
 			}
-		}, "renovate.json:1: rumblestrip-files: T2: it doesn't move the plugin's pin in .claude/settings.json with the workflows' pins: run rumblestrip init, which adds what moves it"},
+		}, "renovate.json:1: rumblestrip-files: T2: it lacks the manager that moves the plugin's pin in .claude/settings.json: copy it from the renovate.json rumblestrip init writes, or delete it and run rumblestrip init"},
 		{"the settings gone", func(t *testing.T, dir string) {
 			t.Helper()
 			if err := os.Remove(filepath.Join(dir, ".claude", "settings.json")); err != nil {
