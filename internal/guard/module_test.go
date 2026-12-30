@@ -100,8 +100,10 @@ func TestTheSizeIsANoteThatBlocksNothing(t *testing.T) {
 			t.Errorf("pull request %v: %v blocks", pullRequest, rules(got))
 		}
 	}
-	if !guard.Warns(all[0]) || !guard.PullRequestOnly(all[0]) {
-		t.Errorf("%s is no note for a pull request", all[0].Rule)
+	for _, f := range all {
+		if !guard.Warns(f) || !guard.PullRequestOnly(f) {
+			t.Errorf("%s is no note for a pull request", f.Rule)
+		}
 	}
 }
 
