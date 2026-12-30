@@ -55,7 +55,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - Proof: `internal/platform/ghapp` tests, `TestTheAgentsGitCommitsAndPushesAsTheApp`.
 - **An app's ruleset requires two checks, which only GitHub Actions can report:** `Pull request / Check` and `Rumblestrip / Owner approval`.
   - `rumblestrip init` applies `internal/initrepo/files/ruleset.json`. Code owners review the harness only. Once both pass, Rumblestrip merges it as the App. The owner merges a workflow change.
-  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`, `TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow`.
+  - Proof: `TestTheAppsRulesetMergesAGreenChangeAndHoldsWhatIsTheOwners`, `TestTheRequiredCheckNeverSkips`, `TestTheMergeJobMergesAsTheRepositorysAppOrSaysHowToGiveItOne`, `TestAChangeToTheCIIsTheOwnersToMerge`, `TestOnlyTheReviewSheetsJobPostsTheOwnersApproval`.
 - **Only the owner makes tags and releases:** `ruleset-tags.json` restricts tags, and releases are immutable.
   - Proof: `TestTheTagRulesetLetsOnlyTheOwnerTagARelease`.
 - **What's the owner's waits for them, and the rest merges by itself.**
@@ -66,9 +66,9 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the `go` and `module` lines;
     - a library's API or an MCP tool;
     - a new power over the world, which capslock reads.
-  - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
+  - The owner's approvals since they last requested changes hold those files through rebases. A power or an API break is read from the whole program: a push asks again.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerIsAskedAgainAfterAPush`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec`, `//lint:ignore` and shellcheck's, and PSScriptAnalyzer's attribute;

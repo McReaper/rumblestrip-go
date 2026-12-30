@@ -128,40 +128,12 @@ func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
 	}
 }
 
-// WHY: GitHub moves a pull request onto the default branch once the one
-// below it merged only when both are a stack; outside one it stays on a
-// merged branch and never merges. The check says so, with the command,
-// in the log and the run's summary. The stack is as the 2026-03-10 API
-// version gives it, recorded on the sandbox. The step's rumblestrip waits
-// for no stack here.
-func TestAPullRequestOnAnotherBranchIsInAStackOrTheCheckSaysHow(t *testing.T) {
-	parallel(t)
-	script := stepRun(t, checkWorkflow, "Is a pull request on another branch than the default one in a stack?")
-	fake := `rumblestrip() { "$RUMBLESTRIP" "$@" --wait 0s; }` + "\n"
-	pull := `{"number": 9, "state": "open", "base": {"ref": "spec/x"}, "head": {"ref": "feat/x"}`
-	stacked := pull + `, "stack": {"base": {"ref": "main", "sha": "4a4b22ea4340440f66df2c0b1a70eb0049833240"}, "id": 4228955, "number": 20, "position": 2, "size": 3}}`
-	in := fakeGitHub(t, route{"GET repos/o/r/pulls/9 2026-03-10", []string{stacked}})
-	out, code, _ := runStep(t, script.with(fake, in), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t))
-	if code != 0 || !strings.Contains(out, "in stack 20") {
-		t.Errorf("in a stack: exit %d\n%s", code, out)
-	}
-	summary := filepath.Join(t.TempDir(), "summary.md")
-	alone := fakeGitHub(t, route{"GET repos/o/r/pulls/9 2026-03-10", []string{pull + "}"}})
-	out, code, _ = runStep(t, script.with(fake, alone), "PR=9", "BASE_PR=spec/x", "HEAD_REF=feat/x", "RUMBLESTRIP="+built(t), "GITHUB_STEP_SUMMARY="+summary)
-	if code != 1 || !strings.Contains(out, "::error title=Not in a stack::pull request #9 is on spec/x but in no stack: run gh stack link spec/x feat/x, naming first every pull request of the stack spec/x is in") {
-		t.Errorf("in no stack: exit %d\n%s", code, out)
-	}
-	if got := readFile(t, summary); !strings.HasPrefix(got, "### ❌ Not in a stack\n\nThis pull request goes into `spec/x`") {
-		t.Errorf("in no stack, the summary:\n%s", got)
-	}
-}
-
 // WHY: CI's commands refuse a flag they need left empty, or a number left
-// at zero, before any call to GitHub; a branch named 0 is a name.
+// at zero, before any call to GitHub; a commit named 0 is a name.
 func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
 	parallel(t)
-	out, code := runRumblestrip(t, t.TempDir(), "ci", "stack", "--repo", "o/r", "--pr", "0", "--base", "0", "--head", "", "--step-summary", "s.md")
-	if code != 1 || !strings.Contains(out, "rumblestrip ci stack: name --pr, --head\n") {
+	out, code := runRumblestrip(t, t.TempDir(), "ci", "gates", "--repo", "o/r", "--pr", "0", "--author", "octo", "--base", "0", "--head", "")
+	if code != 1 || !strings.Contains(out, "rumblestrip ci gates: name --pr, --head\n") {
 		t.Errorf("exit %d, want it to name --pr and --head alone:\n%s", code, out)
 	}
 }

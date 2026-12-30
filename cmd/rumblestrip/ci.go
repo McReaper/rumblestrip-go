@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"strings"
-	"time"
 
 	"github.com/spf13/cobra"
 
@@ -19,7 +18,7 @@ import (
 
 func ciCommand(out io.Writer) *cobra.Command {
 	cmd := &cobra.Command{Use: "ci", Short: "Take the decisions an app's merge check takes on GitHub (CI's)", Args: cobra.NoArgs}
-	cmd.AddCommand(ciGatesCommand(out), ciStackCommand(out), ciVerdictCommand(out), ciMergeCommand(out))
+	cmd.AddCommand(ciGatesCommand(out), ciVerdictCommand(out), ciMergeCommand(out))
 	return cmd
 }
 
@@ -87,47 +86,6 @@ func unnamed(cmd *cobra.Command, names []string) []string {
 		}
 	}
 	return missing
-}
-
-// WHY: what the stack step reads, and where it writes the run's summary.
-type stackOptions struct {
-	stacked ci.Stacked
-	summary string
-}
-
-func ciStackCommand(out io.Writer) *cobra.Command {
-	var o stackOptions
-	cmd := required(leaf("stack", "Wait a minute for a pull request on another branch than the default one to be in a stack, and fail saying how to stack it if it isn't", func(cmd *cobra.Command) error {
-		return runCIStack(cmd, out, o)
-	}), "repo", "pr", "base", "head", "step-summary")
-	pullRequestFlags(cmd, &o.stacked.Repo, &o.stacked.Number)
-	cmd.Flags().StringVar(&o.stacked.Base, "base", "", "the branch it goes into")
-	cmd.Flags().StringVar(&o.stacked.Head, "head", "", "its own branch")
-	cmd.Flags().StringVar(&o.summary, "step-summary", "", "the run's summary, where it says why it fails")
-	cmd.Flags().DurationVar(&o.stacked.Wait, "wait", time.Minute, "how long to wait for the agent to stack it")
-	return cmd
-}
-
-// WHY: a pull request in no stack fails the step with an annotation and a
-// section of the run's summary; a failure to read it fails it as is.
-func runCIStack(cmd *cobra.Command, out io.Writer, o stackOptions) error {
-	s := o.stacked
-	s.API = ghapi.Retrying{API: ghapi.GH{}}
-	stack, err := s.Stack(cmd.Context())
-	var none ci.NoStack
-	if !errors.As(err, &none) {
-		if err == nil {
-			_, err = fmt.Fprintf(out, "in stack %d\n", stack)
-		}
-		return err
-	}
-	if _, err := io.WriteString(out, none.Annotation()); err != nil {
-		return err
-	}
-	if err := ghactions.AppendSummary(o.summary, none.Section()); err != nil {
-		return fmt.Errorf("ci: %w", err)
-	}
-	return errFindings
 }
 
 // WHY: what Check reads, as the step's env gives it: a job before it that

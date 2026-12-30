@@ -86,41 +86,18 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 	}
 }
 
-// WHY: what the owner read on a power's line is the powers a package gains
-// (#166). The infra approved to reach the network stays approved through
-// a rebase onto moved code and through other code of its own. Running
-// other programs from another of its files is asked again.
-func TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower(t *testing.T) {
+// WHY: a power is read from the whole program, which any push changes:
+// only an approval of the head covers it, so a push asks again.
+func TestAnApprovedPowerIsAskedAgainAfterAPush(t *testing.T) {
 	parallel(t)
 	dir := changeOf(t, caseNamed(t, "guard-capability"))
 	trees := t.TempDir()
 	approveHead(t, dir, trees)
-	gitIn(t, dir, "checkout", "-q", "base")
-	commitFile(t, dir, map[string]string{"internal/notes/internal/domain/limit.go": "package domain\n\n// MaxTitle is the longest title a note takes.\nconst MaxTitle = 200\n"})
-	gitIn(t, dir, "checkout", "-q", "-")
-	gitIn(t, dir, "rebase", "-q", "base")
 	commitFile(t, dir, map[string]string{"internal/notes/internal/infra/limit.go": "package infra\n\n// MaxNotes is how many notes a store keeps.\nconst MaxNotes = 1000\n"})
-	if got := approvalOf(t, dir, trees); got != "approved" {
-		t.Errorf("rebased onto moved code, then other code: %s, want approved", got)
-	}
-	commitFile(t, dir, map[string]string{"internal/notes/internal/infra/run.go": runsAProgram})
 	if got := approvalOf(t, dir, trees); got != "waiting" {
-		t.Errorf("running other programs after the approval: %s, want waiting", got)
+		t.Errorf("other code after the approval: %s, want waiting", got)
 	}
 }
-
-const runsAProgram = `package infra
-
-import (
-	"context"
-	"os/exec"
-)
-
-// Run runs a program.
-func Run(ctx context.Context, name string) error {
-	return exec.CommandContext(ctx, name).Run()
-}
-`
 
 // WHY: the step's rumblestrip is the one built here, and its git fetches
 // nothing.

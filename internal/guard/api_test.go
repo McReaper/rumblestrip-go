@@ -68,3 +68,8 @@ func TestTheBasesAPIIsExportedOutsideItsTree(t *testing.T) {
 		t.Errorf("findings %v, want Make's removal", fs)
 	}
 }
+
+const (
+	makeAndTrim = "package slug\n\n// Make makes a slug.\nfunc Make(s string) string { return s }\n\n// Trim trims a slug.\nfunc Trim(s string) string { return s }\n"
+	trimOnly    = "package slug\n\n// Trim trims a slug.\nfunc Trim(s string) string { return s }\n"
+)

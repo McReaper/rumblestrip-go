@@ -97,7 +97,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
-	return s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Trees: trees})
+	return s.Approve(ctx, guard.Approval{Dir: dir, Head: o.approved, Trees: trees})
 }
 
 func (o postOptions) check() error {
