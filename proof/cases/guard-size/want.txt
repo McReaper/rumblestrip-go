@@ -1,7 +1,6 @@
-# T3/E2: over 400 production lines, across two modules (notes and archive). The owner reads the
-# spec, not the code, so the agent splits the change into a stack. Only CI knows a pull request's
-# own base, so check refuses it with --pull-request alone, approved or not:
-# TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack.
+# T3/E2: over 400 production lines, across two modules (notes and archive). A note asks the agent
+# to split it, and fails nothing. Only CI knows a pull request's own base, so check notes it with
+# --pull-request alone: TestAPullRequestOverTheSizeGetsANoteAskingToSplitIt.
 !isolated
-guard/size-lines :0 ^T3: this change touches 408 production lines, the limit is 400: split it into pull requests within the limit, each on the branch of the one below, stacked with gh stack link; if it can't be split, stop and ask the owner$
-guard/size-modules :0 ^T3/E2: this change touches 2 modules \(archive, notes\), the limit is 1: split it into pull requests within the limit, each on the branch of the one below, stacked with gh stack link; if it can't be split, stop and ask the owner$
+guard/size-lines :0 ^T3: this change touches 408 production lines, the limit is 400: nothing fails, but split it into pull requests within the limit when you can, each on the branch of the one below, stacked with gh stack link$
+guard/size-modules :0 ^T3/E2: this change touches 2 modules \(archive, notes\), the limit is 1: nothing fails, but split it into pull requests within the limit when you can, each on the branch of the one below, stacked with gh stack link$
