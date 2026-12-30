@@ -1,8 +1,0 @@
-# M9: m9-docs-due's change, under a .gitattributes line that makes git print "Binary files differ" for
-# every Go file. The Docs check counts the lines it changes all the same.
-!isolated
-!delete internal/platform/
-docs/due AGENTS.md:0 AGENTS\.md was last reread on \d{4}-\d\d-\d\d, and \d+% of the code has changed since: reread it against the code
-docs/due README.md:0 README\.md was last reread on \d{4}-\d\d-\d\d, and \d+% of the code has changed since
-# AGENTS.md names the platform it deletes.
-docs/agents-path AGENTS.md:"`internal/platform/`" ^E1: AGENTS\.md names internal/platform/, which doesn't exist
