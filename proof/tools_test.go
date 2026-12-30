@@ -139,7 +139,8 @@ func gateFindings(t *testing.T, dir string, gates []string) []string {
 		if r.Err != nil || r.Off != "" {
 			t.Fatalf("%s did not run: %v%s", r.Gate, r.Err, r.Off)
 		}
-		lines = append(lines, logLines(slices.Concat(r.Findings, r.Notes))...)
+		// WHY: a remark fails nothing, yet a case wants it: the size.
+		lines = append(append(lines, logLines(slices.Concat(r.Findings, r.Notes))...), r.Remarks...)
 	}
 	return lines
 }

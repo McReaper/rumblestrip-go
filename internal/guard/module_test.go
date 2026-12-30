@@ -82,10 +82,10 @@ func TestRumblestripsSizeLeavesOutItsCasesTemplateAndModules(t *testing.T) {
 	}
 }
 
-// WHY: the owner reads the spec, not the code (ADR 9), so the size is
-// never theirs to approve. Only CI knows a pull request's own base:
-// locally, a branch holds the branches below it in its stack.
-func TestTheSizeBlocksOnlyAPullRequestJudgedAgainstItsOwnBase(t *testing.T) {
+// WHY: the size asks the agent to split a change and fails nothing, nor
+// waits for the owner. Only CI knows a pull request's own base: locally, a
+// branch holds the branches below it in its stack.
+func TestTheSizeIsANoteThatBlocksNothing(t *testing.T) {
 	all := guard.Check(guard.Diff{Files: []guard.File{added("internal/notes/notes.go", 401)}})
 	if diff := cmp.Diff([]string{"size-lines"}, rules(all)); diff != "" {
 		t.Errorf("Check (-want +got):\n%s", diff)
@@ -95,21 +95,21 @@ func TestTheSizeBlocksOnlyAPullRequestJudgedAgainstItsOwnBase(t *testing.T) {
 			t.Errorf("%s waits for the owner", f.Rule)
 		}
 	}
-	if got := guard.Blocking(all, false); len(got) != 0 {
-		t.Errorf("locally: %v blocks", rules(got))
+	for _, pullRequest := range []bool{false, true} {
+		if got := guard.Blocking(all, pullRequest); len(got) != 0 {
+			t.Errorf("pull request %v: %v blocks", pullRequest, rules(got))
+		}
 	}
-	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Blocking(all, true))); diff != "" {
-		t.Errorf("a pull request (-want +got):\n%s", diff)
+	if !guard.Warns(all[0]) || !guard.PullRequestOnly(all[0]) {
+		t.Errorf("%s is no note for a pull request", all[0].Rule)
 	}
 }
 
 // WHY: the module's path tells Rumblestrip from an app, so renaming the
-// module is the owner's call, and the sheet says what a rename to
-// Rumblestrip's path lifts.
+// module is the owner's call.
 func TestRenamingTheModuleIsTheOwnersCall(t *testing.T) {
 	for _, c := range []struct{ before, after, subject string }{
-		{"example.com/app", "github.com/McReaper/rumblestrip-go", "the module line moves to github.com/McReaper/rumblestrip-go, Rumblestrip's own path, " +
-			"and approving it lifts the size limit, since Rumblestrip judges its own size"},
+		{"example.com/app", "github.com/McReaper/rumblestrip-go", "the module line moves to github.com/McReaper/rumblestrip-go"},
 		{"example.com/app", "example.com/notes", "the module line moves to example.com/notes"},
 		{"example.com/app", "example.com/app", ""},
 		{"example.com/app", "", ""},
