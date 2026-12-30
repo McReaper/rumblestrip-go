@@ -13,7 +13,6 @@ import (
 
 	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghactions"
-	"github.com/McReaper/rumblestrip-go/internal/platform/plural"
 )
 
 // WHY: GitHub shows ten error annotations a step and drops the rest, and
@@ -155,13 +154,13 @@ func gateSection(r Result) string {
 	case r.Err != nil:
 		fmt.Fprintf(&b, "### ❌ %s\n\nIt could not run: `%s`. That is Rumblestrip's or the runner's fault, not the change's: re-run the job.\n\n", r.Title, oneLine(r.Err.Error()))
 	case len(r.Findings) > 0:
-		fmt.Fprintf(&b, "### ❌ %s\n\nIt wants: %s It found %s, for the agent to fix:\n\n", r.Title, lowerFirst(r.Purpose), plural.Count(len(r.Findings), "problem"))
+		fmt.Fprintf(&b, "### ❌ %s\n\nIt wants: %s Problems found, for the agent to fix: %d.\n\n", r.Title, lowerFirst(r.Purpose), len(r.Findings))
 		writeRows(&b, r.Findings)
 	case len(r.Notes) > 0:
 		fmt.Fprintf(&b, "### ✅ %s\n\n%s\n\n", r.Title, r.Purpose)
 	}
 	if len(r.Notes) > 0 {
-		fmt.Fprintf(&b, "%s yours to approve: Rumblestrip's comment on the pull request lists them.\n\n", plural.Count(len(r.Notes), "change is", "changes are"))
+		fmt.Fprintf(&b, "Changes yours to approve: %d. Rumblestrip's comment on the pull request lists them.\n\n", len(r.Notes))
 	}
 	return b.String()
 }

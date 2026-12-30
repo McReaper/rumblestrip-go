@@ -28,9 +28,9 @@ func TestTheMergeJobMergesThroughTheAsynchronousMergeAndSaysWhyGitHubRefused(t *
 		merges              bool
 		says, status        string
 	}{
-		{"green", "open false h1", "merged", 0, true, "merged", "✅ Merged into `main` as m1. Next in the stack: #9."},
+		{"green", "open false h1", "merged", 0, true, "merged", "✅ Merged into `main` as m1."},
 		{"refused", "open false h1", "failed Repository rule violations found", 1, true, "::error title=GitHub refused the merge::Repository rule violations found", "❌ GitHub refused the merge: Repository rule violations found"},
-		{"no uuid", "open false h1", "no uuid", 1, true, "::error title=GitHub gave no merge to follow::", "❌ GitHub gave no merge to follow: re-run the Merge job."},
+		{"no uuid", "open false h1", "no uuid", 1, true, "::error title=GitHub refused the merge::", "❌ GitHub refused the merge: GitHub's answer names no merge: {\"status\": \"queued\", \"details\": {}}"},
 		{"merged by an earlier run", "closed true h1", "", 0, false, "already merged", ""},
 		{"pushed to since", "open false h2", "", 0, false, "its own run merges it", ""},
 	} {
@@ -106,12 +106,10 @@ func mergeGitHub(t *testing.T, state, result string) github {
 		route{"GET repos/o/r/pulls/7 2026-03-10", []string{versioned}},
 		route{"GET repos/o/r/pulls/7", []string{jsonOf(t, pull)}},
 		route{"GET users/octo 2026-03-10", []string{`{"login": "octo", "id": 1, "type": "User"}`}},
-		route{"GET repos/o/r/pulls?state=open&base=feat%2Fx 2026-03-10", []string{`[{"number": 9, "state": "open", "base": {"ref": "feat/x"}}]`}},
 		route{"PUT repos/o/r/pulls/7/merge-async 2026-03-10", []string{started}},
 		route{"GET repos/o/r/pulls/7/merge-async/u1 2026-03-10", []string{jsonOf(t, merge)}},
 		route{"GET repos/o/r/issues/7/comments?*", []string{jsonOf(t, []map[string]any{{"id": 42, "body": sheet}})}},
 		route{"PATCH repos/o/r/issues/comments/42", []string{`{"id": 42, "html_url": "https://x/c42"}`}},
-		route{"GET repos/o/r/rules/branches/main", []string{`[{"type": "pull_request", "ruleset_id": 1}]`}},
 	)
 }
 

@@ -55,19 +55,14 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/go"
           docker run --detach --name ci --user "$(id -u):$(id -g)" --volume "$GITHUB_WORKSPACE:/work" --volume "$RUNNER_TEMP/go:/go" rumblestrip:ci sleep infinity
-      - name: Judge Rumblestrip with the change's own Rumblestrip
-        # A rule the change brings judges all of Rumblestrip here, so what it
-        # finds is fixed in this change, not in the next one. Its gates are
-        # rumblestrip check's, less those .rumblestrip/gates.json turns off.
-        # Its base is the pull request's own: in a stack, the run's base_ref
-        # names the stack's base, and the guard would count the whole stack.
-        if: github.event_name == 'pull_request'
-        env:
-          BASE: ${{ github.event.pull_request.base.ref }}
+      # Rumblestrip runs its own lint, analyzers and dead code on itself, with
+      # the change's own rules, and none of an app's process: no guard, no
+      # docs, no gates file (ADR 12).
+      - name: Lint Rumblestrip with its own rules
         run: |
-          docker exec --env BASE ci sh -euc '
+          docker exec ci sh -euc '
             go build -o /tmp/rumblestrip ./cmd/rumblestrip
-            /tmp/rumblestrip check --base "origin/$BASE" --pull-request'
+            /tmp/rumblestrip check --only golangci-lint,rumblestrip-vet,deadcode'
       # The owner runs Rumblestrip's CLI on Windows, though the gates read
       # Linux only (ADR 13): it must build and vet there.
       - name: Build Rumblestrip for Windows

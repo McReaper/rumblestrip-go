@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 	"time"
 
@@ -95,15 +94,11 @@ func (m Merge) Land(ctx context.Context) (Merged, error) {
 	if err != nil {
 		return Merged{}, err
 	}
-	next, err := m.next(ctx, pr.Head.Ref)
-	if err != nil {
-		return Merged{}, err
-	}
 	uuid, err := m.start(ctx, pr.Title, message)
 	if err != nil {
-		return m.unstarted(ctx, err, next)
+		return m.unstarted(ctx, err)
 	}
-	return m.follow(ctx, uuid, next)
+	return m.follow(ctx, uuid)
 }
 
 // WHY: path is read in the asynchronous merge's API version.
@@ -144,22 +139,6 @@ func (m Merge) message(ctx context.Context, body string) (string, error) {
 	return strings.TrimLeft(strings.TrimRight(strings.Join(kept, ""), "\n")+trailer, "\n"), nil
 }
 
-// WHY: the pull requests on this one's branch are the next in its stack,
-// which GitHub moves onto the default branch once this one merged.
-func (m Merge) next(ctx context.Context, branch string) (string, error) {
-	var prs []struct {
-		Number int `json:"number"`
-	}
-	if err := m.get(ctx, fmt.Sprintf("repos/%s/pulls?state=open&base=%s", m.Repo, url.QueryEscape(branch)), &prs); err != nil {
-		return "", err
-	}
-	var numbers []string
-	for _, pr := range prs {
-		numbers = append(numbers, fmt.Sprintf("#%d", pr.Number))
-	}
-	return strings.Join(numbers, ", "), nil
-}
-
 // WHY: the merge is sent once: GitHub may have merged it though it answered
 // a 5xx, and unstarted reads whether it did.
 func (m Merge) start(ctx context.Context, title, message string) (string, error) {
@@ -190,62 +169,31 @@ func (n noMerge) Error() string {
 }
 
 // WHY: a merge that didn't start may have merged all the same: the pull
-// request, read again, says so. Otherwise GitHub's 4xx refused it; a 5xx,
-// or no answer, says nothing of it, and Merge runs again.
-func (m Merge) unstarted(ctx context.Context, err error, next string) (Merged, error) {
+// request, read again, says so. Otherwise GitHub refused it, or gave no
+// answer, and Merge runs again.
+func (m Merge) unstarted(ctx context.Context, err error) (Merged, error) {
 	var pr pull
 	if rerr := m.get(ctx, fmt.Sprintf("repos/%s/pulls/%d", m.Repo, m.Number), &pr); rerr != nil {
 		return Merged{}, errors.Join(err, rerr)
 	}
 	if pr.Merged {
-		return m.settled(ctx, asyncMerge{Status: "merged"}, next)
+		return m.settled(ctx, asyncMerge{Status: "merged"})
 	}
-	if _, ok := errors.AsType[noMerge](err); ok {
-		return Merged{}, Refusal{"GitHub gave no merge to follow", fmt.Sprintf("the merge of #%d: %v", m.Number, err), "❌ GitHub gave no merge to follow: " + m.then(ctx)}
-	}
-	if e, ok := errors.AsType[*ghapi.HTTPError](err); ok && e.Status >= 400 && e.Status < 500 {
-		why := refused(err)
-		return Merged{}, Refusal{"GitHub refused the merge", why, "❌ GitHub refused the merge: " + why}
-	}
-	return Merged{}, fmt.Errorf("ci: GitHub gave no answer to the merge of #%d, which hasn't merged: re-run the Merge job: %w", m.Number, err)
+	why := refused(err)
+	return Merged{}, Refusal{"GitHub refused the merge", why, "❌ GitHub refused the merge: " + why}
 }
 
-// WHY: a repository whose default branch takes a merge queue may hold the
-// pull request in it; any other, or one whose rules can't be read, runs
-// Merge again.
-func (m Merge) then(ctx context.Context) string {
-	var rules []rule
-	err := m.read(ctx, ghapi.Request{Method: http.MethodGet, Path: fmt.Sprintf("repos/%s/rules/branches/%s", m.Repo, url.PathEscape(m.Default))}, &rules)
-	if err == nil && slices.ContainsFunc(rules, func(r rule) bool { return r.Type == "merge_queue" }) {
-		return "the repository's merge queue holds it."
-	}
-	return "re-run the Merge job."
-}
-
-// WHY: a rule of the branch, as GitHub lists those in force.
-type rule struct {
-	Type string `json:"type"`
-}
-
-// WHY: GitHub says why it refused in its answer's message, which gh prints
-// after its own line; the first line stands for it otherwise.
+// WHY: GitHub says why in its answer's first line.
 func refused(err error) string {
-	e, ok := errors.AsType[*ghapi.HTTPError](err)
-	if !ok {
-		return err.Error()
+	if e, ok := errors.AsType[*ghapi.HTTPError](err); ok {
+		first, _, _ := strings.Cut(e.Message, "\n")
+		return first
 	}
-	var answer struct {
-		Message string `json:"message"`
-	}
-	if i := strings.Index(e.Message, "{"); i >= 0 && json.Unmarshal([]byte(e.Message[i:]), &answer) == nil && answer.Message != "" {
-		return answer.Message
-	}
-	first, _, _ := strings.Cut(e.Message, "\n")
-	return first
+	return err.Error()
 }
 
 // WHY: the merge commit is the default API version's alone.
-func (m Merge) follow(ctx context.Context, uuid, next string) (Merged, error) {
+func (m Merge) follow(ctx context.Context, uuid string) (Merged, error) {
 	pause := m.Pause
 	if pause == nil {
 		pause = ghapi.Sleep
@@ -255,7 +203,7 @@ func (m Merge) follow(ctx context.Context, uuid, next string) (Merged, error) {
 		if err := m.get(ctx, fmt.Sprintf("repos/%s/pulls/%d/merge-async/%s", m.Repo, m.Number, url.PathEscape(uuid)), &got); err != nil {
 			return Merged{}, err
 		}
-		if done, err := m.settled(ctx, got, next); done.Log != "" || err != nil {
+		if done, err := m.settled(ctx, got); done.Log != "" || err != nil {
 			return done, err
 		}
 		if err := pause(ctx, mergePause); err != nil {
@@ -274,7 +222,7 @@ type asyncMerge struct {
 	} `json:"details"`
 }
 
-func (m Merge) settled(ctx context.Context, got asyncMerge, next string) (Merged, error) {
+func (m Merge) settled(ctx context.Context, got asyncMerge) (Merged, error) {
 	status, message := got.Status, got.Details.Message
 	switch status {
 	case "merged":
@@ -284,13 +232,7 @@ func (m Merge) settled(ctx context.Context, got asyncMerge, next string) (Merged
 		if err := m.read(ctx, ghapi.Request{Method: http.MethodGet, Path: fmt.Sprintf("repos/%s/pulls/%d", m.Repo, m.Number)}, &pr); err != nil {
 			return Merged{}, err
 		}
-		line := fmt.Sprintf("✅ Merged into `%s` as %s.", m.Default, pr.SHA)
-		if next != "" {
-			line += " Next in the stack: " + next + "."
-		}
-		return Merged{Log: strings.TrimSpace(status + " " + message), Status: line}, nil
-	case "enqueued":
-		return Merged{Log: strings.TrimSpace(status + " " + message), Status: "⏳ In the merge queue."}, nil
+		return Merged{Log: strings.TrimSpace(status + " " + message), Status: fmt.Sprintf("✅ Merged into `%s` as %s.", m.Default, pr.SHA)}, nil
 	case "failed":
 		return Merged{}, Refusal{"GitHub refused the merge", message, "❌ GitHub refused the merge: " + message}
 	}

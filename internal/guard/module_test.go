@@ -59,29 +59,6 @@ func added(p string, n int) guard.File {
 	return f
 }
 
-// WHY: Rumblestrip itself is laid out by command, not by module, and its
-// cases and template are apps it judges: a change adding a case to a
-// command was held as two modules, and the case's code counted as its own.
-func TestRumblestripsSizeLeavesOutItsCasesTemplateAndModules(t *testing.T) {
-	d := guard.Diff{Module: "github.com/McReaper/rumblestrip-go", Files: []guard.File{
-		added("internal/guard/size.go", 200),
-		added("internal/check/check.go", 200),
-		added("proof/cases/guard-size/internal/notes/internal/big/big.go", 405),
-		added("template/internal/notes/notes.go", 10),
-	}}
-	if fs := guard.Check(d); len(fs) != 0 {
-		t.Errorf("Rumblestrip's 400 lines, its case and its template: %v", rules(fs))
-	}
-	d.Files = append(d.Files, added("cmd/rumblestrip/main.go", 1))
-	if diff := cmp.Diff([]string{"size-lines"}, rules(guard.Check(d))); diff != "" {
-		t.Errorf("Rumblestrip's 401 lines (-want +got):\n%s", diff)
-	}
-	d.Module = "example.com/app"
-	if diff := cmp.Diff([]string{"size-lines", "size-modules"}, rules(guard.Check(d))); diff != "" {
-		t.Errorf("the same change in an app (-want +got):\n%s", diff)
-	}
-}
-
 // WHY: the size asks the agent to split a change and fails nothing, nor
 // waits for the owner. Only CI knows a pull request's own base: locally, a
 // branch holds the branches below it in its stack.

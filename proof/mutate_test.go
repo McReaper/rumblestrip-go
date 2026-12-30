@@ -40,7 +40,7 @@ func TestMutateWritesItsLinesAndItsSectionOfTheSummary(t *testing.T) {
 		t.Errorf("mutate.row = %q", got)
 	}
 	section := readFile(t, filepath.Join(summaryDir, "mutate.md"))
-	if !strings.HasPrefix(section, "### ❌ Mutation\n\nIt wants: the tests catch the changes made to the lines the pull request added: 80% of them at least. It found 3 problems") ||
+	if !strings.HasPrefix(section, "### ❌ Mutation\n\nIt wants: the tests catch the changes made to the lines the pull request added: 80% of them at least. Problems found, for the agent to fix: 3.") ||
 		!strings.Contains(section, "| the tests still pass when a change ") {
 		t.Errorf("mutate.md:\n%s", section)
 	}
