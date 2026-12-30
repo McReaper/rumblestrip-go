@@ -79,8 +79,8 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - a `TestMain` or an `init` in a test.
   - gitleaks and zizmor ignore theirs.
   - forbidigo refuses `t.Skip` and `testing.Short`.
-  - The guard reads every line added, committed or not, whatever the file's name or `.gitattributes`.
-  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-attributes`, `guard-nested-attributes`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardLeavesProtectedChangesToTheOwnerAndFailsOnBypasses`, `TestGuardRefusesTheSuppressionsNoFlagTurnsOff`.
+  - The guard reads every line added, committed or not, whatever the file's name.
+  - Proof: `guard-bypass`, `guard-clean`, `guard-uncommitted`, `guard-names`, `guard-plus-line`, `t2-skipped-tests`, `TestGuardLeavesProtectedChangesToTheOwnerAndFailsOnBypasses`, `TestGuardRefusesTheSuppressionsNoFlagTurnsOff`.
 - **Nothing reaches past the type system.**
   - depguard denies `unsafe` and `plugin` everywhere.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
@@ -243,7 +243,7 @@ Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolc
   - A change with no code owes none: it gives a doc nothing new to contradict.
   - `.rumblestrip/reread.jsonl` records the rereads.
 
-Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `m9-docs-attributes`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
+Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
 
 ## M10: testability (blocking)
 
@@ -285,7 +285,7 @@ An app's copy of the template drifts: a platform change reaches it by hand.
 ## E4: an explicit domain model (partial)
 
 - `rumblestrip-vet typedid`: no domain id of a bare string or integer, except a Parse function's input.
-- `rumblestrip-vet domainconv`: outside the domain, a domain type comes from its Parse function, not a conversion, literal, concatenation or generic call.
+- `rumblestrip-vet domainconv`: outside the domain, a domain type comes from its Parse function, not a conversion, literal or concatenation.
 - The Docs gate checks glossaries define their domain's types.
 
 Proof: `e4-typed-ids`, `e4-glossary`.
@@ -306,7 +306,7 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 - **S1: no secret.**
   - gitleaks runs with Rumblestrip's config on the change's commits and working tree, and before each commit the agent makes.
   - Env files, keys and certificates are refused, whatever they contain.
-  - Proof: `s1-secrets`, `s1-sensitive-files`, `TestTheSecretsCheckReadsPastGitattributes`. Left: low-entropy secrets.
+  - Proof: `s1-secrets`, `s1-sensitive-files`. Left: low-entropy secrets.
 - **S2: untrusted input.**
   - gosec rules G107, G110, G304 and G305, plus G204 outside infra and the platform.
   - `rumblestrip-vet sqlconst`: every `database/sql` query is a constant.
