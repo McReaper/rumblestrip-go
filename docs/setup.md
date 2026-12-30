@@ -1,6 +1,6 @@
 # Setup in detail
 
-`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: rerun it after each. You run it; the agent can't undo what it sets. `rumblestrip doctor` says what's left, changing nothing.
+`rumblestrip init` takes three steps, in the repository's clone, and skips each one done: rerun it after each. You run it; the agent can't undo what it sets.
 
 ## 1. Two GitHub Apps, installed on the repository
 

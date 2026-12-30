@@ -89,7 +89,7 @@ func TestTheSettingsPinThePluginWhereTheWorkflowsPinRumblestrip(t *testing.T) {
 	}
 }
 
-// WHY: the files gate and doctor say what holds the plugin away from the
+// WHY: the files gate says what holds the plugin away from the
 // workflows' pin, and what to run: init moves a pin, and writes settings
 // that name no Rumblestrip marketplace again once deleted.
 func TestPluginWhySaysWhyTheSettingsPinThePluginElsewhere(t *testing.T) {

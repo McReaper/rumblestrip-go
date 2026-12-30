@@ -253,7 +253,7 @@ func pluginPinned(dir string, rumblestripYML []byte) ([]finding.Finding, error) 
 	return nil, nil
 }
 
-// WHY: without renovate.json, Renovate moves nothing; doctor says so.
+// WHY: without renovate.json, Renovate moves nothing: init writes one.
 func renovateMoves(dir string) ([]finding.Finding, error) {
 	config, err := files.ReadIn(dir, initrepo.RenovateFile)
 	switch {
