@@ -66,9 +66,9 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
     - the `go` and `module` lines;
     - a library's API or an MCP tool;
     - a new power over the world, which capslock reads.
-  - The owner's approvals since they last requested changes hold those files, powers and API breaks through rebases.
+  - The owner's approvals since they last requested changes hold those files through rebases. A power or an API break is read from the whole program: a push asks again.
   - A change to the code's tests is free: mutation and the spec's proof judge it.
-  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerHoldsThroughOtherCodeAndARebaseButNotAnotherPower`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
+  - Proof: `guard-spec`, `guard-steps`, `guard-protected`, `guard-renovate`, `guard-gomod`, `guard-capability`, `TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved`, `TestAnApprovedPowerIsAskedAgainAfterAPush`, `TestAnApprovalReRunsTheReviewSheetOfTheHeadsRun`, `TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount`.
 - **No bypass in the diff.**
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec`, `//lint:ignore` and shellcheck's, and PSScriptAnalyzer's attribute;

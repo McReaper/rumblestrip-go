@@ -6,9 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"os"
-	"path"
 	"slices"
 	"strings"
 
@@ -21,10 +19,9 @@ type Tree map[string]string
 
 // Approval is what the owner approved on a change: its head, or earlier
 // commits, each id with its files. Dir is the module whose HEAD they are
-// compared with, and Base the branch the change goes into.
+// compared with.
 type Approval struct {
 	Dir   string
-	Base  string
 	Head  bool
 	Trees map[string]Tree
 }
@@ -32,10 +29,10 @@ type Approval struct {
 // Covered returns the findings an approval is enough for. A finding is
 // covered while its file is, at HEAD, as in an approved commit: the agent
 // goes on without asking again, and touching the file reopens the
-// approval. A power or a library's break is read from the whole program,
-// and covered by what an approved commit's sheet said (see head.reread).
-// WHY: the sheet words an MCP tool's change the same whatever its schema:
-// only an approval of HEAD, the tool the owner read, covers it.
+// approval.
+// WHY: a power, a library's break and an MCP tool's change are read from
+// the whole program, which a rebase changes: only an approval of HEAD
+// covers them.
 func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
 		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !NeedsApproval(f) }), nil
@@ -47,19 +44,13 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out, again []Finding
+	var out []Finding
 	for _, f := range fs {
-		if !NeedsApproval(f) || f.File == "" || f.Rule == "protected-tools" {
-			continue
-		}
-		if readsTheProgram(f) {
-			again = append(again, f)
-		} else if h.covers(f, a.Trees) {
+		if NeedsApproval(f) && f.File != "" && !readsTheProgram(f) && f.Rule != "protected-tools" && h.covers(f, a.Trees) {
 			out = append(out, f)
 		}
 	}
-	more, err := h.reread(ctx, again, a)
-	return append(out, more...), err
+	return out, nil
 }
 
 // WHY: a finding's path starts at its module's directory, HEAD's files and
@@ -103,42 +94,12 @@ func (h head) covers(f Finding, trees map[string]Tree) bool {
 	return false
 }
 
-// WHY: the approved commits whose program is HEAD's, file for file.
-func (h head) sameProgram(trees map[string]Tree) []string {
-	now := h.files.only(isProgram)
-	var ids []string
-	for id, t := range trees {
-		if maps.Equal(t.only(isProgram), now) {
-			ids = append(ids, id)
-		}
-	}
-	return ids
-}
-
 // WHY: capslock follows calls, and the values they pass, across packages
 // and into libraries, and an API holds types from other packages: another
 // file, another package or a library's update can give a package a power
 // or break a library while its own files stay as approved.
 func readsTheProgram(f Finding) bool {
 	return f.Rule == "protected-capability" || f.Rule == "protected-api"
-}
-
-func isProgram(p string) bool {
-	switch path.Base(p) {
-	case "go.mod", "go.sum", "go.work", "go.work.sum":
-		return true
-	}
-	return path.Ext(p) == ".go" && !isTestFile(p)
-}
-
-func (t Tree) only(in func(string) bool) Tree {
-	out := Tree{}
-	for p, id := range t {
-		if in(p) {
-			out[p] = id
-		}
-	}
-	return out
 }
 
 // ReadTrees reads the approved trees in dir, by commit: one file per
