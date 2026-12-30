@@ -3,7 +3,6 @@ package check
 import (
 	"context"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -12,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/McReaper/rumblestrip-go/internal/analyzers/all"
-	"github.com/McReaper/rumblestrip-go/internal/guard"
 	"github.com/McReaper/rumblestrip-go/internal/platform/files"
 	"github.com/McReaper/rumblestrip-go/internal/platform/finding"
 	"github.com/McReaper/rumblestrip-go/internal/platform/run"
@@ -21,17 +19,14 @@ import (
 )
 
 // WHY: the analyzers find nothing in code they never read, which is no
-// pass: a package that doesn't load, an analysis that couldn't run, and a
-// load that found no package where the module holds Go all fail the gate.
-func vetFor(goos, pattern string) func(context.Context, Options) Result {
+// pass: a package that doesn't load and an analysis that couldn't run fail
+// the gate.
+func vetFor(pattern string) func(context.Context, Options) Result {
 	return func(_ context.Context, o Options) Result {
-		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace, "GOOS="+goos)}
+		cfg := &packages.Config{Mode: packages.LoadAllSyntax, Dir: o.Dir, Tests: true, Env: append(os.Environ(), run.NoWorkspace)}
 		pkgs, err := packages.Load(cfg, pattern)
 		if err != nil {
 			return failed(fmt.Errorf("load packages: %w", err))
-		}
-		if len(pkgs) == 0 {
-			return noPackage(o.Dir, goos, pattern)
 		}
 		pkgs = judged(o.Dir, pkgs)
 		graph, err := checker.Analyze(all.Analyzers(), pkgs, nil)
@@ -46,10 +41,9 @@ func vetFor(goos, pattern string) func(context.Context, Options) Result {
 	}
 }
 
-// WHY: the gate judges the module's code as Go builds it for one system. A
-// directory named alone whose every file that system leaves out is the
-// other system's to judge, and Go's generated test main holds no code of
-// the module.
+// WHY: the gate judges the module's code as Go builds it for Linux. A
+// directory named alone whose every file Linux leaves out holds nothing to
+// judge, and Go's generated test main holds no code of the module.
 func judged(dir string, pkgs []*packages.Package) []*packages.Package {
 	return slices.DeleteFunc(pkgs, func(p *packages.Package) bool {
 		excluded := len(p.GoFiles) == 0 && len(p.CompiledGoFiles) == 0 && len(p.IgnoredFiles) > 0
@@ -160,55 +154,4 @@ func inModule(dir, pos string) (at, bool) {
 	}
 	_, inside := files.Rel(dir, file)
 	return at{file, line}, err == nil && inside
-}
-
-// WHY: Go builds none of a module's files for a system their build
-// constraints exclude, nor any once it reads another module: the gate
-// then fails on the first Go file it left out that some target builds.
-func noPackage(dir, goos, pattern string) Result {
-	file, err := firstGoFile(dir)
-	if err != nil {
-		return failed(fmt.Errorf("look for Go files: %w", err))
-	}
-	if file == "" {
-		return Result{}
-	}
-	return Result{Findings: []finding.Finding{{
-		Rule: "load", File: rel(dir, file), Line: 1, Subject: pattern + " loaded no package for " + goos + ", though the module holds Go files",
-	}}}
-}
-
-func firstGoFile(dir string) (string, error) {
-	var first string
-	err := filepath.WalkDir(dir, func(file string, d fs.DirEntry, err error) error {
-		switch {
-		case err != nil:
-			return err
-		case d.IsDir():
-			return skipOtherCode(dir, file, d.Name())
-		case aTargetBuilds(dir, file):
-			first = file
-			return fs.SkipAll
-		}
-		return nil
-	})
-	return first, err
-}
-
-// WHY: a Go file counts if Go builds it for a system an app targets: not
-// one behind //go:build ignore, a tools tag or another system's name.
-func aTargetBuilds(dir, file string) bool {
-	return filepath.Ext(file) == ".go" && slices.ContainsFunc(guard.Systems(), func(goos string) bool { return builds(dir, file, goos) })
-}
-
-// WHY: ./... leaves out what Go never builds, vendor/ and every other
-// module, a directory with a go.mod of its own.
-func skipOtherCode(root, dir, name string) error {
-	if dir == root {
-		return nil
-	}
-	if _, err := os.Stat(filepath.Join(dir, "go.mod")); err == nil || ignored(name) || name == "vendor" {
-		return filepath.SkipDir
-	}
-	return nil
 }

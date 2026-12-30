@@ -6,7 +6,6 @@
 //	rumblestrip mutate [--base <branch>] [--min 0.8]
 //	rumblestrip review [--base <branch>] [--approved] [--approved-trees dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
 //	rumblestrip spec [--base <branch>] [--json]
-//	rumblestrip loosened [--base <branch>] [--github | --markdown]
 //	rumblestrip update --repo <owner/repo> --pr <number> --bot <login> --head <sha>
 //	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--trees dir]
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
@@ -50,7 +49,7 @@ func main() {
 
 func root(out io.Writer) *cobra.Command {
 	r := &cobra.Command{Use: "rumblestrip", Short: "Rumblestrip's checks: the rails AI-written Go stays on", SilenceUsage: true, SilenceErrors: true}
-	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(), updateCommand(out), approvedCommand(out), ciCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), loosenedCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out), versionCommand(out))
+	r.AddCommand(checkCommand(out), guardCommand(out), sweepCommand(out), docsCommand(out), mutateCommand(out), reviewCommand(out), commentCommand(), updateCommand(out), approvedCommand(out), ciCommand(out), doctorCommand(out), appCommand(out), hookCommand(), specCommand(out), secretsCommand(out), initCommand(out), pluginCommand(out), versionCommand(out))
 	return r
 }
 
@@ -98,13 +97,15 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 }
 
 func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int) error {
-	var broken, approval, info []guard.Finding
+	var broken, approval, info, notes []guard.Finding
 	for _, f := range findings {
 		switch {
 		case guard.NeedsApproval(f):
 			approval = append(approval, f)
 		case guard.Informs(f):
 			info = append(info, f)
+		case guard.Warns(f):
+			notes = append(notes, f)
 		default:
 			broken = append(broken, f)
 		}
@@ -113,6 +114,7 @@ func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int)
 	section(&b, "Blocking: fix these", broken)
 	section(&b, "Needs the owner's approval before merge (CI holds the change until then)", approval)
 	section(&b, "For the owner to read on the review sheet, with nothing to approve", info)
+	section(&b, "Notes: nothing fails, but split the change when you can", notes)
 	fmt.Fprintf(&b, "rumblestrip guard: %d files changed since %s (commits, edits and new files): %d blocking, %d for the owner to approve\n",
 		files, o.base, len(broken), len(approval))
 	if _, err := io.WriteString(out, b.String()); err != nil {

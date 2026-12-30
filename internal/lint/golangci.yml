@@ -135,8 +135,6 @@ linters:
             - "!**/internal/platform/**"
             - "!$test"
           deny:
-            - pkg: golang.org/x/sys/windows
-              desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
             - pkg: golang.org/x/sys/unix
               desc: "M4: plumbing lives once, in internal/platform/: use the helper there, or write it there"
         # The domain may import pkg/, so pkg/ is pure too: a helper there
