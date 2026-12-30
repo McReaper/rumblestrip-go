@@ -73,7 +73,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec`, `//lint:ignore` and shellcheck's, and PSScriptAnalyzer's attribute;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
-    - a build tag or file name for no target, another system or an architecture;
+    - a build tag no target sets;
     - a `_` or `.` directory;
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
