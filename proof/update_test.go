@@ -14,92 +14,42 @@ import (
 
 const checkWorkflow = "../.github/workflows/rumblestrip-check.yml"
 
-// WHY: a bot's dependency update has no agent's work to judge, so only what
-// shows the update works runs on it: the tests, which build the code, the
-// spec, the dependencies, and Rumblestrip's files, which a move of
-// Rumblestrip's pin leaves out of step if Renovate misses one. Rumblestrip
-// asks GitHub for the commits of a bot's pull request only.
-func TestABotsDependencyUpdateRunsOnlyWhatShowsItWorks(t *testing.T) {
+// WHY: a bot's pull request runs every gate but the title's, which the
+// bot writes, often past 72 letters. It is marked as the bot's, so its
+// sheet stays quiet while nothing waits for the owner. Dependabot,
+// Renovate and the caller's updates bot are bots; another App isn't.
+func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
 	parallel(t)
-	update := botPR{files: []map[string]string{changed("go.mod", ""), changed("go.sum", "")}}
+	pr := botPR{files: []map[string]string{changed("go.mod"), changed("go.sum")}}
 	for login, want := range map[string]string{
 		dependabot: "true", "renovate[bot]": "true", "rumblestrip-updates[bot]": "true",
 		"t7-companion-maintainer[bot]": "false", "octo": "false",
 	} {
-		update.author, update.updatesBot = login, "rumblestrip-updates[bot]"
-		update.commits = []map[string]any{commitBy(login, "web-flow")}
-		p := update.plan(t)
-		if asked := strings.Contains(p.log, "/commits?"); p.update != want || asked != (want == "true") {
-			t.Errorf("a pull request by %s: update=%s, asked GitHub for its commits %v, want update=%s", login, p.update, asked, want)
+		pr.author, pr.updatesBot = login, "rumblestrip-updates[bot]"
+		gates := map[string]int{"true": 18, "false": 19}[want]
+		if p := pr.plan(t); p.update != want || len(p.gates) != gates {
+			t.Errorf("a pull request by %s: update=%s, %d gates, want update=%s and %d", login, p.update, len(p.gates), want, gates)
 		}
 	}
-	update.author, update.updatesBot = "rumblestrip-updates[bot]", ""
-	if p := update.plan(t); p.update != "false" {
+	pr.author, pr.updatesBot = "rumblestrip-updates[bot]", ""
+	if p := pr.plan(t); p.update != "false" {
 		t.Errorf("an App no caller names as its updates bot: update=%s", p.update)
-	}
-	if got := plannedGates(t, "true", "go.mod", "go.sum"); !slices.Equal(got, []string{"dependencies", "go-test", "spec", "rumblestrip-files"}) {
-		t.Errorf("a bot's update runs %v", got)
-	}
-}
-
-// WHY: the App the agent acts as may push onto a bot's branch. Only the
-// bot's own signed commits, changing go.mod, go.sum or a pin's ref, take
-// the short path: anything else runs every gate, as an agent's change does.
-func TestABotsBranchCarryingMoreThanTheUpdateRunsEveryGate(t *testing.T) {
-	parallel(t)
-	bots := []map[string]any{commitBy(dependabot, "web-flow")}
-	mod := []map[string]string{changed("go.mod", ""), changed("template/go.sum", "")}
-	pin := "@@ -3,3 +3,3 @@ jobs:\n   pr:\n-    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@aaaa # v0.3.0\n+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@bbbb # v0.4.0\n"
-	settingsPin := "@@ -4,2 +4,2 @@\n" + `     "rumblestrip-go": {` + "\n-" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("a", 40) + `" },` + "\n+" + `      "source": { "source": "github", "repo": "McReaper/rumblestrip-go", "ref": "` + strings.Repeat("b", 40) + `" },` + "\n"
-	for _, c := range []struct {
-		name  string
-		pr    botPR
-		gates int
-	}{
-		{"go.mod and go.sum", botPR{commits: bots, files: mod}, 4},
-		{"Rumblestrip's pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin)}}, 4},
-		{"Rumblestrip's pin, in the workflows and the settings", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin), changed(".claude/settings.json", settingsPin)}}, 4},
-		{"a Go file", botPR{commits: bots, files: append(mod, changed("internal/notes/notes.go", ""))}, 19},
-		{"a workflow's change beyond a pin", botPR{commits: bots, files: []map[string]string{changed(".github/workflows/rumblestrip.yml", pin+"+    secrets: inherit\n")}}, 19},
-		{"a commit by the agent's App", botPR{commits: append(bots, commitBy("rumblestrip-agent[bot]", "rumblestrip-agent[bot]")), files: mod}, 19},
-		{"a commit in the bot's name, unsigned", botPR{commits: []map[string]any{unsignedBy(dependabot)}, files: mod}, 19},
-		{"a branch the bot's alone again since the run's commit", botPR{head: "c2", commits: bots, files: mod}, 19},
-	} {
-		c.pr.author = dependabot
-		if p := c.pr.plan(t); len(p.gates) != c.gates {
-			t.Errorf("a bot's branch with %s: update=%s, %d gates, want %d: %v", c.name, p.update, len(p.gates), c.gates, p.gates)
-		}
 	}
 }
 
 const dependabot = "dependabot[bot]"
 
-// WHY: a pull request as GitHub lists it: who opened it, its commits and
-// the files it changes, with their diffs; the caller's updates bot; the
-// commit the run judges, c1 unless named; and the base's
+// WHY: a pull request as GitHub lists it: who opened it and the files it
+// changes; the caller's updates bot; and the base's
 // .rumblestrip/gates.json, if any.
 type botPR struct {
-	author, updatesBot, head string
-	commits                  []map[string]any
-	files                    []map[string]string
-	offFile                  string
+	author, updatesBot string
+	files              []map[string]string
+	offFile            string
 }
 
-func commitBy(author, committer string) map[string]any {
-	return map[string]any{
-		"sha": "c1", "author": map[string]string{"login": author}, "committer": map[string]string{"login": committer},
-		"commit": map[string]any{"verification": map[string]bool{"verified": true}},
-	}
-}
-
-func unsignedBy(login string) map[string]any {
-	c := commitBy(login, login)
-	c["commit"] = map[string]any{"verification": map[string]bool{"verified": false}}
-	return c
-}
-
-func changed(name, patch string) map[string]string {
-	return map[string]string{"filename": name, "status": "modified", "patch": patch}
+func changed(name string) map[string]string {
+	return map[string]string{"filename": name, "status": "modified"}
 }
 
 func renamed(from, to string) map[string]string {
@@ -116,8 +66,7 @@ const dockerFake = `docker() {
 }
 `
 
-// WHY: GitHub answers the files the change touches, its commits, and the
-// base's .rumblestrip/gates.json as its contents API gives a file, base64
+// WHY: GitHub answers the files the change touches, and the base's .rumblestrip/gates.json as its contents API gives a file, base64
 // in lines of 60 characters, or a 404 without one.
 func (pr botPR) github(t *testing.T) github {
 	t.Helper()
@@ -132,7 +81,6 @@ func (pr botPR) github(t *testing.T) github {
 		off = jsonOf(t, map[string]string{"name": "gates.json", "path": ".rumblestrip/gates.json", "type": "file", "encoding": "base64", "content": lines.String()})
 	}
 	return fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/commits?*", []string{jsonOf(t, pr.commits)}},
 		route{"GET repos/o/r/pulls/1/files?*", []string{jsonOf(t, pr.files)}},
 		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{off}},
 	)
@@ -150,12 +98,9 @@ type gatesPlan struct {
 // GitHub gives it here, with the rumblestrip its image would run.
 func (pr botPR) plan(t *testing.T) gatesPlan {
 	t.Helper()
-	if pr.head == "" {
-		pr.head = "c1"
-	}
 	out := filepath.Join(t.TempDir(), "output")
 	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
-	stdout, code, log := runStep(t, step.with(dockerFake, pr.github(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA="+pr.head,
+	stdout, code, log := runStep(t, step.with(dockerFake, pr.github(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA=c1",
 		"BASE_SHA=b1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip ci gates --repo o/r --pr 1 --author " + pr.author + " "; code != 0 || !strings.Contains(log, want) {
 		t.Fatalf("the gates step: exit %d, want it to run %q\n%s\n%s", code, want, stdout, log)
@@ -188,7 +133,7 @@ func (pr botPR) plan(t *testing.T) gatesPlan {
 
 // WHY: a spec's pull request changes features/ alone, so only the gates
 // that judge the spec and its steps can fail it. A gate that can't fail
-// gets no job, as on a bot's update.
+// gets no job.
 func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 	parallel(t)
 	spec := []string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}
@@ -196,7 +141,7 @@ func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 		t.Errorf("a spec's pull request runs %v, want %v", got, spec)
 	}
 	for _, files := range [][]map[string]string{
-		{changed("features/notes.feature", ""), changed("internal/notes/notes.go", "")},
+		{changed("features/notes.feature"), changed("internal/notes/notes.go")},
 		// WHY: GitHub names a file renamed into features/ by its old path too.
 		{renamed("internal/notes/notes_test.go", "features/notes_test.go")},
 		{},
@@ -218,15 +163,15 @@ func plannedGates(t *testing.T, update string, files ...string) []string {
 }
 
 // WHY: the gates of a change to the files named: one by the agent, or
-// with update true, Dependabot's update.
+// with update true, Dependabot's.
 func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gate {
 	t.Helper()
 	pr := botPR{author: "octo", files: []map[string]string{}}
 	for _, name := range names {
-		pr.files = append(pr.files, changed(name, ""))
+		pr.files = append(pr.files, changed(name))
 	}
 	if update == "true" {
-		pr.author, pr.commits = dependabot, []map[string]any{commitBy(dependabot, "web-flow")}
+		pr.author = dependabot
 	}
 	p := pr.plan(t)
 	if p.update != update {
@@ -240,7 +185,7 @@ func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gat
 // The run's summary says which, and why, so off never passes for green.
 func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 	parallel(t)
-	p := botPR{author: "octo", files: []map[string]string{changed("internal/x.go", "")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
+	p := botPR{author: "octo", files: []map[string]string{changed("internal/x.go")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
 	for _, g := range p.gates {
 		if g.ID == "go-arch-lint" {
 			t.Errorf("a gate the owner turned off has a job: %v", p.gates)
@@ -258,16 +203,16 @@ func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
 	parallel(t)
 	many := make([]map[string]string, 0, 100)
 	for i := range 100 {
-		many = append(many, changed(fmt.Sprintf("internal/notes/n%d.go", i), ""))
+		many = append(many, changed(fmt.Sprintf("internal/notes/n%d.go", i)))
 	}
 	for name, c := range map[string]struct {
 		pages [][]map[string]string
 		ci    string
 	}{
-		"a Go file":                     {[][]map[string]string{{changed("internal/notes/notes.go", "")}}, "false"},
-		"Rumblestrip's pin":             {[][]map[string]string{{changed(".github/workflows/rumblestrip.yml", "")}}, "true"},
+		"a Go file":                     {[][]map[string]string{{changed("internal/notes/notes.go")}}, "false"},
+		"Rumblestrip's pin":             {[][]map[string]string{{changed(".github/workflows/rumblestrip.yml")}}, "true"},
 		"a workflow moved out":          {[][]map[string]string{{renamed(".github/workflows/ci.yml", "ci/ci.yml")}}, "true"},
-		"a workflow on the second page": {[][]map[string]string{many, {changed(".github/workflows/rumblestrip.yml", "")}}, "true"},
+		"a workflow on the second page": {[][]map[string]string{many, {changed(".github/workflows/rumblestrip.yml")}}, "true"},
 	} {
 		pages := make([]string, 0, len(c.pages))
 		for _, p := range c.pages {

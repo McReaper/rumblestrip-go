@@ -27,12 +27,8 @@ func Image(commit string) string { return "ghcr.io/" + ImageRepository + ":" + I
 // WHY: a caller pins Rumblestrip on its uses line: one of Rumblestrip's
 // workflows, at a commit, then the release that commit is, as a comment,
 // which Renovate moves the pin by. A line's spaces are [ \t], as \s would
-// run onto the next one. The plugin's pin in the Claude Code settings is
-// the ref of its marketplace, as rumblestrip init lays it out.
-var (
-	callerLine  = regexp.MustCompile(`(?m)^[ \t]*uses: ` + regexp.QuoteMeta(Repository) + `/\.github/workflows/rumblestrip-([a-z]+)\.yml@([0-9a-f]{40})(?:[ \t]+#[ \t]*(\S+))?[ \t\r]*$`)
-	settingsRef = regexp.MustCompile(`"repo": "` + regexp.QuoteMeta(Repository) + `", "ref": "[0-9a-f]{40}"`)
-)
+// run onto the next one.
+var callerLine = regexp.MustCompile(`(?m)^[ \t]*uses: ` + regexp.QuoteMeta(Repository) + `/\.github/workflows/rumblestrip-([a-z]+)\.yml@([0-9a-f]{40})(?:[ \t]+#[ \t]*(\S+))?[ \t\r]*$`)
 
 // ReadLine returns the version l, a line of a workflow, pins one of
 // Rumblestrip's workflows at, with no Tag when it names no release; false
@@ -56,11 +52,3 @@ func First(caller []byte, called string) (Version, bool) {
 	}
 	return Version{}, false
 }
-
-// NamesRef says whether line, of the Claude Code settings, names the
-// commit Rumblestrip's plugin is at, as rumblestrip init lays it out.
-func NamesRef(line string) bool { return settingsRef.MatchString(line) }
-
-// WithoutRef returns line with that commit, and the repository named with
-// it, replaced by mark.
-func WithoutRef(line, mark string) string { return settingsRef.ReplaceAllLiteralString(line, mark) }
