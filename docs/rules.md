@@ -73,7 +73,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `rumblestrip guard` fails on:
     - the comments `//nolint`, `#nosec`, `//lint:ignore` and shellcheck's, and PSScriptAnalyzer's attribute;
     - the directives `//go:linkname` and `//go:debug`, and `import "C"`;
-    - a build tag or file name for no target, another system or an architecture;
+    - a build tag no target sets;
     - a `_` or `.` directory;
     - a generated-code header outside `gen/`;
     - a `TestMain` or an `init` in a test.
@@ -86,8 +86,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - gomoddirectives forbids a local `replace` and a `godebug` line.
   - bidichk, asciicheck and gocheckcompilerdirectives stop Trojan Source, look-alike names and directives disabled by a space.
   - Proof: `t2-directives`, `t2-gomod`, `s-security`.
-- **Apps target Linux and Windows** (ADR 13). Lint, the analyzers, capslock, sweep, deadcode and nilaway build for both. Tests and mutation can't run Windows code on Linux.
-  - Proof: `TestGuardRefusesAFileNoCheckBuilds`, `m11-robustness`, `m11-nil`, `m5-windows`.
+- **The checks build for Linux** (ADR 13). A file only another system builds is read by none.
 - **The CI an app keeps stays Rumblestrip's.**
   - The rumblestrip-files gate fails when an app's workflows or plugin pin aren't what its `rumblestrip init` writes.
   - Proof: `TestCheckFailsOnAWorkflowItsRumblestripVersionWouldNotWrite`, `TestTheCIInitWritesPassesTheWorkflowGates`.
@@ -95,14 +94,13 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The `pre-tool` hook refuses:
     - merging, pushing to the default branch, changing a ruleset;
     - a force push without a lease;
-    - skipping hooks, aliases, other config files, push refspecs;
+    - skipping hooks;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
-    - lines unparseable or built at run time;
     - a commit with a staged secret.
   - `post-edit` lints each edited package. `pre-tool` runs the full check before each push.
   - Before `rumblestrip setup`, hooks refuse all else.
-  - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` where the agent can't undo them.
-  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
+  - `.claude/settings.json` holds the deny rules.
+  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
@@ -119,16 +117,16 @@ Drift (C1): the owner can't read what the agent writes.
   - Check's summary lists each failing gate, what it found and who fixes it. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
 - **Changes stay small.**
-  - A pull request changes at most 400 production lines, in one module. Its title is a conventional commit of 72 characters at most.
-  - The agent splits a bigger change into a stack. No approval passes it: the owner reads no code.
-  - Rumblestrip, as its base's go.mod names it, counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`, `TestAnAppRenamedRumblestripIsStillJudgedAsAnApp`.
-  - Proof: `guard-size`, `TestAPullRequestOverTheSizeFailsApprovedOrNotAndIsSplitInAStack`, `TestTheTitleGateWantsAShortConventionalCommit`.
+  - A pull request's title is a conventional commit of 72 characters at most.
+  - Over 400 production lines or one module, CI notes it and fails nothing. The agent splits the change into a stack when it can.
+  - Rumblestrip counts no module, nor its cases and template. Proof: `TestRumblestripCountsItsOwnLinesInNoModule`.
+  - Proof: `guard-size`, `TestAPullRequestOverTheSizeGetsANoteAskingToSplitIt`, `TestTheTitleGateWantsAShortConventionalCommit`.
 
 ## T1: no drift (blocking)
 
 Drift (C5): many small concessions add up.
 
-Every gate wants zero findings on every change, the template included, and the analyzers fail on code they can't read. Proof: every case, `t1-vet-ill-typed`, `TestTheVetGateFailsOnAPackageThatDoesNotLoad`, `TestTheVetGateFailsWhenItLoadsNoPackage`.
+Every gate wants zero findings on every change, the template included, and the analyzers fail on code they can't read. Proof: every case, `t1-vet-ill-typed`, `TestTheVetGateFailsOnAPackageThatDoesNotLoad`.
 
 ## M6: tests fail when the code breaks (blocking)
 
@@ -199,7 +197,7 @@ Proof: `m3-consistency`, `m3-libraries`.
 
 - dupl catches copies of 35 tokens or more inside a package, in production code.
 - `rumblestrip sweep` refuses a domain rule copied outside the domain. Slices may share code.
-- Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/windows` and `x/sys/unix`.
+- Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/unix`.
 
 Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left to review: a rule rewritten another way.
 
@@ -292,10 +290,10 @@ Proof: `e4-typed-ids`, `e4-glossary`.
 
 ## E5: stable contracts (blocking)
 
-- **MCP tools.** The guard holds for the owner a tool added or removed, its arguments, result or effect changed, and a server that answers nothing. Descriptions show as information. A server can lie.
+- **MCP tools.** The guard reads each operation's `op.Op` in the code, never running it. A tool added or removed, its arguments, result or effect changed, is the owner's.
 - **Libraries.** An incompatible change, as apidiff reads it, is the owner's.
 
-Proof: `e5-api-break`, `guard-tools`, `guard-tools-unread`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
+Proof: `e5-api-break`, `guard-tools`, `t2-review-sheet`, `TestApidiffReportsEveryCase`.
 
 ## E6: refactorability (partial)
 

@@ -129,27 +129,24 @@ func module() map[string]string {
 		"go.mod":                  "module example.com/app\n\ngo 1.25\n",
 		"cmd/app/main.go":         main,
 		"internal/notes/notes.go": contract,
-		"internal/notes/internal/domain/title.go":     domainRule,
-		"internal/notes/internal/add/add.go":          slice,
-		"internal/notes/internal/add/add_test.go":     "package add\n\nimport \"testing\"\n\nfunc TestLines(t *testing.T) {\n\tif Lines() != 20 {\n\t\tt.Error(\"Lines\")\n\t}\n}\n",
-		"internal/notes/internal/add/sync_linux.go":   synced,
-		"internal/notes/internal/add/sync_windows.go": synced,
-		"pkg/slug/slug.go":                            "package slug\n\nfunc Make(s string) string { return s }\n",
+		"internal/notes/internal/domain/title.go": domainRule,
+		"internal/notes/internal/add/add.go":      slice,
+		"internal/notes/internal/add/add_test.go": "package add\n\nimport \"testing\"\n\nfunc TestLines(t *testing.T) {\n\tif Lines() != 20 {\n\t\tt.Error(\"Lines\")\n\t}\n}\n",
+		"internal/notes/internal/add/sync.go":     synced,
+		"pkg/slug/slug.go":                        "package slug\n\nfunc Make(s string) string { return s }\n",
 	}
 }
 
-// WHY: what only the whole module shows, on every system it is built for:
-// a name only tests reach in an internal package, a name a module's
-// inside exports for its own package alone, a log message written twice
-// in one system's build, and a domain rule copied outside the domain. A
-// method an interface or the standard library calls is reached, a name an
-// exported declaration mentions is the package's API, a library exports
-// for programs this module never sees, and a message in a Linux file and
-// in a Windows one is written once in each build.
+// WHY: what only the whole module shows: a name only tests reach in an
+// internal package, a name a module's inside exports for its own package
+// alone, a log message written twice, and a domain rule copied outside the
+// domain. A method an interface or the standard library calls is reached,
+// a name an exported declaration mentions is the package's API, and a
+// library exports for programs this module never sees.
 func TestSweepFindsWhatOnlyTheWholeModuleShows(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, module())
-	fs, err := sweep.Check(dir, []string{"linux", "windows"})
+	fs, err := sweep.Check(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -175,11 +172,8 @@ func TestSweepFindsWhatOnlyTheWholeModuleShows(t *testing.T) {
 func TestSweepFailsOnAModuleThatDoesntLoad(t *testing.T) {
 	dir := t.TempDir()
 	writeTree(t, dir, map[string]string{"go.mod": "module example.com/app\n\ngo 1.25\n", "a/a.go": "package a\n\nfunc F() int { return missing }\n"})
-	if fs, err := sweep.Check(dir, []string{"linux"}); err == nil {
+	if fs, err := sweep.Check(dir); err == nil {
 		t.Errorf("Check = %v, nil; want an error", fs)
-	}
-	if fs, err := sweep.Check(dir, nil); err == nil {
-		t.Errorf("Check with no system = %v, nil; want an error", fs)
 	}
 }
 

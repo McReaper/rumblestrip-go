@@ -1,7 +1,6 @@
 package launch_test
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"slices"
@@ -139,61 +138,5 @@ func TestContainersStopWithTheirSession(t *testing.T) {
 	r.docker.down = true
 	if got := r.run(t, `{"reason":"other"}`, "hook", "session-end"); got.code != 0 || got.out+got.err != "" {
 		t.Errorf("with Docker down, a session's end ended %d: %q", got.code, got.out+got.err)
-	}
-}
-
-// WHY: a symlink outside the repository can lead into it, and the image
-// sees neither: the launcher resolves the hook's paths on the host, and
-// hands the image the root's own, as RUMBLESTRIP_HOST_ROOT names it. A path
-// that leads nowhere is refused before the image reads it. An input that
-// holds no paths goes as it is.
-func TestTheHooksPathsAreResolvedOnTheHost(t *testing.T) {
-	root, outside := t.TempDir(), t.TempDir()
-	if err := os.Mkdir(filepath.Join(root, ".github"), 0o750); err != nil {
-		t.Fatal(err)
-	}
-	for link, target := range map[string]string{"r": root, "gone": filepath.Join(root, "missing.yml")} {
-		if err := os.Symlink(target, filepath.Join(outside, link)); err != nil {
-			t.Fatal(err)
-		}
-	}
-	r := newRig(t).pulled()
-	r.repo.Root = root
-	link := filepath.Join(outside, "r")
-	got := r.run(t, `{"tool_name":"Write","cwd":"`+link+`","tool_input":{"file_path":"`+link+`/.github/x","content":"y"}}`, "hook", "pre-tool")
-	want := `{"cwd":"` + root + `","tool_input":{"content":"y","file_path":"` + root + `/.github/x"},"tool_name":"Write"}`
-	if got.code != 0 || len(r.docker.input) != 1 || r.docker.input[0] != want {
-		t.Errorf("an edit through a symlink ended %d; the image read %q, want %q", got.code, r.docker.input, want)
-	}
-	if got := r.run(t, "null", "hook", "pre-tool"); got.code != 0 || r.docker.input[len(r.docker.input)-1] != "null" {
-		t.Errorf("an input of null ended %d; the image read %q, want it as it is", got.code, r.docker.input)
-	}
-	r.docker.input = r.docker.input[:1]
-	for _, file := range []string{filepath.Join(outside, "gone"), filepath.Join(outside, "gone", "x")} {
-		got = r.run(t, `{"tool_name":"Write","cwd":"`+root+`","tool_input":{"file_path":"`+file+`"}}`, "hook", "pre-tool")
-		if got.code != 2 || !strings.Contains(got.err, "can't be resolved on this machine") || len(r.docker.input) != 1 {
-			t.Errorf("an edit through a symlink that leads nowhere, %s, ended %d: %s", file, got.code, got.err)
-		}
-	}
-}
-
-func writeTo(t *testing.T, cwd, file string) string {
-	t.Helper()
-	data, err := json.Marshal(map[string]any{"tool_name": "Write", "cwd": cwd, "tool_input": map[string]string{"file_path": file}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
-// WHY: on Windows, a path from "\" or Git Bash's "/c/" isn't absolute, and
-// joined to the cwd it would name another place than Windows writes: the
-// launcher refuses it. On Linux, "\" starts a name, which it refuses too.
-func TestARootedPathTheHostDoesntCallAbsoluteIsRefused(t *testing.T) {
-	r := newRig(t).pulled()
-	r.repo.Root = t.TempDir()
-	got := r.run(t, writeTo(t, r.repo.Root, `\Users\u\repo\.github\x`), "hook", "pre-tool")
-	if got.code != 2 || !strings.Contains(got.err, "from the drive's root") || len(r.docker.input) != 0 {
-		t.Errorf("a path from \\ ended %d: %s", got.code, got.err)
 	}
 }

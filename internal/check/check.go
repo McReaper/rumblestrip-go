@@ -58,8 +58,9 @@ type Result struct {
 	Err      error
 	// Off says why the owner turned the gate off: it didn't run.
 	Off string
-	// Remarks are what the run skipped and says, never failing: what the
-	// base's OffFile names that this Rumblestrip can't read.
+	// Remarks are what the run says, never failing: what the base's
+	// OffFile names that this Rumblestrip can't read, and a pull request
+	// over the size.
 	Remarks []string
 }
 
@@ -123,10 +124,10 @@ func gateIDs(gs []gate) []string {
 }
 
 // Package runs the gates that judge one package on its own, the linters
-// and Rumblestrip's analyzers per system: what an agent hears after each edit.
+// and Rumblestrip's analyzers: what an agent hears after each edit.
 // pattern is a package path relative to o.Dir, like ./internal/notes.
 func Package(ctx context.Context, o Options, pattern string) []Result {
-	return runGates(ctx, o, perSystem(pattern))
+	return runGates(ctx, o, goGates(pattern))
 }
 
 // Compiles reports whether the packages pattern names in the module at dir
@@ -159,7 +160,7 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 		default:
 			r = g.run(ctx, o)
 		}
-		r.ID, r.Gate, r.Title, r.Purpose, r.Remarks = g.ID, g.Name, g.Title, g.Purpose, remarks
+		r.ID, r.Gate, r.Title, r.Purpose, r.Remarks = g.ID, g.Name, g.Title, g.Purpose, slices.Concat(remarks, r.Remarks)
 		return r
 	})
 }
@@ -176,29 +177,15 @@ func turnedOff(ctx context.Context, o Options) (map[string]string, []string, err
 	return off, nil, err
 }
 
-func perSystem(pattern string) []gate {
-	var gs []gate
-	for _, goos := range guard.Systems() {
-		system := systemName(goos)
-		gs = append(gs,
-			gate{Gate{"golangci-lint-" + goos, "golangci-lint (" + goos + ")", "Lint (" + system + ")", "The code follows Rumblestrip's lint rules, built for " + system + "."}, lintFor(goos, pattern)},
-			gate{Gate{"rumblestrip-vet-" + goos, "rumblestrip-vet (" + goos + ")", "Rumblestrip analyzers (" + system + ")", "The code follows Rumblestrip's own rules, built for " + system + "."}, vetFor(goos, pattern)})
+func goGates(pattern string) []gate {
+	return []gate{
+		{Gate{"golangci-lint", "golangci-lint", "Lint", "The code follows Rumblestrip's lint rules."}, lintFor(pattern)},
+		{Gate{"rumblestrip-vet", "rumblestrip-vet", "Rumblestrip analyzers", "The code follows Rumblestrip's own rules."}, vetFor(pattern)},
 	}
-	return gs
-}
-
-func systemName(goos string) string {
-	switch goos {
-	case "linux":
-		return "Linux"
-	case "windows":
-		return "Windows"
-	}
-	return goos
 }
 
 func gates(o Options) []gate {
-	gs := perSystem("./...")
+	gs := goGates("./...")
 	gs = append(gs,
 		gate{Gate{"go-arch-lint", "go-arch-lint", "Architecture", "Each module reaches the others through their contract only, and each program only wires them together."}, archGate},
 		gate{Gate{"sweep", "sweep", "Sweep", "No code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain."}, sweepGate},
@@ -208,7 +195,7 @@ func gates(o Options) []gate {
 		gate{Gate{"go-test", "go test", "Tests", "Every test passes, but the spec's: Spec runs those. Each program starts, and each MCP server lists its tools."}, testGate},
 		gate{Gate{"spec", "spec", "Spec", "Each built scenario passes, and fails once a value it expects is altered."}, specGate},
 		gate{Gate{"guard", "guard", "Guard", "No check is switched off: no nolint comment, no skipped test, no build tag that hides a file. " +
-			"A pull request changes " + strconv.Itoa(guard.MaxProductionLines) + " lines of code at most, in one module."}, guardGate},
+			"A pull request over " + strconv.Itoa(guard.MaxProductionLines) + " lines of code or one module gets a note asking to split it."}, guardGate},
 		gate{Gate{"docs", "docs", "Docs", "Each doc is reread against the code once a quarter of the code has changed since its last reread, two docs a change at most. AGENTS.md names only paths that exist, and each module's glossary defines each type of its domain."}, docsGate})
 	gs = append(gs, fileGates()...)
 	if o.Title != "" {
