@@ -15,19 +15,13 @@
     {
       "conclusion": "success",
       "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023793",
-      "name": "Pull request / Rumblestrip analyzers (Linux)",
+      "name": "Pull request / Rumblestrip analyzers",
       "status": "completed"
     },
     {
       "conclusion": "success",
       "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023802",
       "name": "Pull request / Tests",
-      "status": "completed"
-    },
-    {
-      "conclusion": "success",
-      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023815",
-      "name": "Pull request / Rumblestrip analyzers (Windows)",
       "status": "completed"
     },
     {
@@ -39,13 +33,7 @@
     {
       "conclusion": "success",
       "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023827",
-      "name": "Pull request / Lint (Linux)",
-      "status": "completed"
-    },
-    {
-      "conclusion": "success",
-      "html_url": "https://github.com/McReaper/rumblestrip-sandbox/actions/runs/51881906773/job/160403023836",
-      "name": "Pull request / Lint (Windows)",
+      "name": "Pull request / Lint",
       "status": "completed"
     },
     {

@@ -122,8 +122,7 @@ func only(update bool, files touched) func(Gate) bool {
 		}
 	case specAlone(files):
 		return func(g Gate) bool {
-			return strings.HasPrefix(g.ID, "golangci-lint-") || strings.HasPrefix(g.ID, "rumblestrip-vet-") ||
-				slices.Contains([]string{"spec", "guard", "gitleaks", "title"}, g.ID)
+			return slices.Contains([]string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}, g.ID)
 		}
 	}
 	return nil

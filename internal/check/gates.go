@@ -20,7 +20,7 @@ import (
 // own copy, which an agent could weaken, is never read. Each target system's
 // lint runs beside the other gates, the other system's lint included, which
 // golangci-lint refuses unless told.
-func lintFor(goos, pattern string) func(context.Context, Options) Result {
+func lintFor(pattern string) func(context.Context, Options) Result {
 	return func(ctx context.Context, o Options) (r Result) {
 		config, err := files.WriteTemp("rumblestrip-golangci-*.yml", lint.Config)
 		if err != nil {
@@ -31,7 +31,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 				r.Err = fmt.Errorf("remove the lint config: %w", err)
 			}
 		}()
-		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Env: []string{"GOOS=" + goos}, Argv: []string{
+		out, err := run.Run(ctx, run.Cmd{Dir: o.Dir, Argv: []string{
 			"golangci-lint", "run", "--config", config, "--allow-parallel-runners", "--output.text.print-issued-lines=false", "--show-stats=false", pattern,
 		}})
 		return ran{out, err}.result(1, nonEmpty(out.Stdout))
@@ -39,7 +39,7 @@ func lintFor(goos, pattern string) func(context.Context, Options) Result {
 }
 
 func sweepGate(_ context.Context, o Options) Result {
-	fs, err := sweep.Check(o.Dir, guard.Systems())
+	fs, err := sweep.Check(o.Dir)
 	if err != nil {
 		return failed(err)
 	}

@@ -143,7 +143,7 @@ func TestPostEditIsQuietButForAGoFileInAModule(t *testing.T) {
 func TestPostEditSaysWhatAnEditedPackageBreaks(t *testing.T) {
 	dir := clone(t, map[string]string{"a/a.go": nested})
 	said, err := hook.PostEdit(t.Context(), input(t, `{"tool_name": "Edit", "tool_input": {"file_path": "`+filepath.Join(dir, "a", "a.go")+`"}}`))
-	if err != nil || !strings.Contains(said, "FAIL rumblestrip-vet (linux)\n  a/a.go:8: nesting: M1: control flow nested 3 deep") ||
+	if err != nil || !strings.Contains(said, "FAIL rumblestrip-vet\n  a/a.go:8: nesting: M1: control flow nested 3 deep") ||
 		!strings.HasSuffix(said, "before you push. Each line says the rule and how to fix it.\n") {
 		t.Errorf("an edit nesting three deep: the hook says %q, %v", said, err)
 	}

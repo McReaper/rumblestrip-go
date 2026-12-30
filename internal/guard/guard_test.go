@@ -153,16 +153,14 @@ func TestBuildTagsOfRealTargetsPass(t *testing.T) {
 	}
 }
 
-// WHY: the checks build for Linux and Windows, on one architecture, so a
-// file its name or a build tag gives another system or an architecture
-// escapes them. A file built for neither, the tree shows: see
-// TestGuardRefusesAFileNoCheckBuilds.
-func TestAFileNamedOrTaggedForAnotherSystemIsABypass(t *testing.T) {
+// WHY: a build tag no target sets hides its file from every check. A
+// system, an architecture or a Go version may gate a file (ADR 13).
+func TestOnlyABuildTagNoTargetSetsIsABypass(t *testing.T) {
 	cases := []struct{ path, line, want string }{
-		{"a_darwin.go", "package a", "bypass-system"},
-		{"a_linux_arm64_test.go", "package a", "bypass-system"},
-		{"a.go", "//go:build unix", "bypass-system"},
-		{"a.go", "// +build arm64", "bypass-system"},
+		{"a_darwin.go", "package a", ""},
+		{"a_linux_arm64_test.go", "package a", ""},
+		{"a.go", "//go:build unix", ""},
+		{"a.go", "// +build arm64", ""},
 		{"a.go", "//go:build kitskip || linux", "bypass-buildtag"},
 		{"linux.go", "package a", ""},
 		{"a_windows_test.go", "//go:build !linux", ""},

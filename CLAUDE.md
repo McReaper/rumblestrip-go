@@ -27,7 +27,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 - A rule enters `docs/rules.md` only once a case proves it, with the exact finding.
 - Mark a case `!isolated` if it changes a file others build on, like go.mod.
 - Never run go-mutesting on `template`: it rewrites the source while tests run.
-- Rumblestrip passes its own rules: `golangci-lint run --config internal/lint/golangci.yml ./...` and rumblestrip-vet, for GOOS linux and windows.
+- Rumblestrip passes its own rules: `golangci-lint run --config internal/lint/golangci.yml ./...` and rumblestrip-vet. It also builds for Windows, where its owner runs it: `GOOS=windows go vet ./...`.
 - `go get x@latest` can move the `go` line: check go.mod after it, and follow ADR 1.
 - Everything in English. Checks are Go, not scripts in another language. Conventional commits.
 - This repository's ruleset is `.github/ruleset.json`: a pull request, `ci.yml`'s job green, and no bypass. Apply it with `gh api repos/McReaper/rumblestrip-go/rulesets/26266513 --method PUT --input .github/ruleset.json`. It requires the CI job `rumblestrip`, so renaming one means renaming both.

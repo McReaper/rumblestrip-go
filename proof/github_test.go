@@ -152,7 +152,7 @@ func TestCheckNamesTheGatesWhenAskedForOneItLacks(t *testing.T) {
 	cmd := exec.CommandContext(t.Context(), built(t), "check", "--only", "lint")
 	cmd.Dir = t.TempDir()
 	out, err := cmd.CombinedOutput()
-	if err == nil || !strings.Contains(string(out), `no gate "lint"; the gates are golangci-lint-linux, rumblestrip-vet-linux,`) {
+	if err == nil || !strings.Contains(string(out), `no gate "lint"; the gates are golangci-lint, rumblestrip-vet,`) {
 		t.Errorf("err %v\n%s", err, out)
 	}
 }
