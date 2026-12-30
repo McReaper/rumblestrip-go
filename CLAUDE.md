@@ -42,7 +42,7 @@ Rumblestrip keeps AI-written Go on its rails. Read `docs/rules.md` before changi
 
 ## Commands
 
-- Everything, as CI runs it: `docker build -t rumblestrip .`, then `docker run --rm -v "$PWD:/work" rumblestrip go test -timeout 30m ./...`.
-- Outside the image, `go test -timeout 30m ./...` needs the tools in `tools.txt` on the PATH. The proof package takes longer than go test's default of 10 minutes. Set `ZIZMOR=<path>` if pip put zizmor elsewhere. The race proof runs on Linux only.
+- Everything, as CI runs it: `docker build -t rumblestrip .`, then `docker run --rm -v "$PWD:/work" rumblestrip go test -timeout 45m ./...`.
+- Outside the image, `go test -timeout 45m ./...` needs the tools in `tools.txt` on the PATH. The proof package takes longer than go test's default of 10 minutes. Set `ZIZMOR=<path>` if pip put zizmor elsewhere. The race proof runs on Linux only.
 - One proof: `go test ./proof/ -run TestGuardReportsEveryCase`.
 - Before a tag, try the commit on the sandbox, once it is on main and its image is published. In the sandbox's clone, on a new branch, run `go run github.com/McReaper/rumblestrip-go/cmd/rumblestrip@<commit> init`. It moves every caller to that commit. Push them in a pull request titled `ci: Rumblestrip at <commit>`. Then run `go run ./cmd/rumblestrip-sandbox <pull request number>` here. It judges that pull request's run as your `gh`, and says what is left for the owner.

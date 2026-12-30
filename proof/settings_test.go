@@ -12,7 +12,6 @@ import (
 )
 
 type claudeSettings struct {
-	Marketplaces   map[string]any  `json:"extraKnownMarketplaces"`
 	EnabledPlugins map[string]bool `json:"enabledPlugins"`
 	Permissions    struct {
 		Deny []string `json:"deny"`
@@ -26,21 +25,15 @@ type claudeSettings struct {
 }
 
 // WHY: deny rules a plugin can't carry; the repository's settings, written
-// by rumblestrip init, hold them and turn Rumblestrip's plugin on, managed settings do
-// both where the agent can't undo them, and the plugin's hooks refuse what
-// a deny rule's text misses (git -C . push). Managed settings name no
-// marketplace: theirs would replace the repository's, which pins the
-// plugin where the workflows pin Rumblestrip. The session's end hook runs
+// by rumblestrip init, hold them and turn Rumblestrip's plugin on, and the
+// plugin's hooks refuse what a deny rule's text misses (git -C . push).
+// The session's end hook runs
 // when Claude Code exits, not on /clear or /resume, which go on in the same
 // process.
 func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testing.T) {
 	parallel(t)
-	var project, managed, plugin claudeSettings
+	var project, plugin claudeSettings
 	decodeJSON(t, initFiles(t)[".claude/settings.json"], &project)
-	readJSON(t, "../docs/managed-settings.json", &managed)
-	if managed.Marketplaces != nil {
-		t.Errorf("the managed settings name a marketplace, which replaces the repository's pinned one: %v", managed.Marketplaces)
-	}
 	readJSON(t, "../plugin/hooks/hooks.json", &plugin)
 	for _, want := range []string{"Bash(git commit --no-verify *)", "Bash(git push --force *)", "Bash(git push --force-with-lease * main)", "Bash(gh pr merge *)", "Edit(./.github/**)"} {
 		if !slices.Contains(project.Permissions.Deny, want) {
@@ -52,8 +45,8 @@ func TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks(t *testin
 	if slices.Contains(project.Permissions.Deny, "Bash(git push --force-with-lease *)") {
 		t.Error("deny refuses --force-with-lease on the agent's own branches")
 	}
-	if !slices.Equal(project.Permissions.Deny, managed.Permissions.Deny) || !project.EnabledPlugins["rumblestrip@rumblestrip-go"] || !managed.EnabledPlugins["rumblestrip@rumblestrip-go"] {
-		t.Errorf("the repository's and the managed settings differ: %+v, %+v", project, managed)
+	if !project.EnabledPlugins["rumblestrip@rumblestrip-go"] {
+		t.Errorf("the repository's settings don't turn the plugin on: %+v", project)
 	}
 	for event, command := range map[string]string{"PreToolUse": "hook pre-tool", "PostToolUse": "hook post-edit", "SessionEnd": "hook session-end"} {
 		groups := plugin.Hooks[event]

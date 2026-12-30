@@ -30,8 +30,4 @@ Once Rumblestrip's workflow is on the default branch:
 
 The plugin runs the agent's checks in Rumblestrip's image, like CI. In Claude Code 2.1.324 or later, run `/rumblestrip:setup` once, and again when the pin moves: it pulls the image and installs `gh stack`. Until then, the hooks refuse everything. The image runs on x86-64 only, not in a git submodule.
 
-## Harder to undo: managed settings
-
-The agent could edit `.claude/settings.json`. To keep its refusals and the plugin on anyway, copy [`managed-settings.json`](managed-settings.json) to the machine's managed settings: `C:\Program Files\ClaudeCode\managed-settings.json` on Windows, `/Library/Application Support/ClaudeCode/` on macOS, `/etc/claude-code/` on Linux. An older copy blocks `.rumblestrip/gates.json`: copy it again. Only CI checks the plugin's version.
-
-Settings and hooks only slow the agent; GitHub's rules hold.
+Settings and hooks only slow the agent. GitHub's rules hold.

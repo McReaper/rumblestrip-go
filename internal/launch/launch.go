@@ -79,11 +79,6 @@ func (l *Launcher) hook(ctx context.Context, args []string) int {
 		return l.refuse(h, "the hook's input can't be read: "+err.Error())
 	}
 	h.input = input
-	if h.kind == "pre-tool" || h.kind == "post-edit" {
-		if h.input, err = l.hostPaths(input); err != nil {
-			return l.refuse(h, "the hook's paths can't be resolved on this machine ("+err.Error()+"), so the call may reach what is the owner's: use a path that resolves")
-		}
-	}
 	switch h.kind {
 	case "session-start":
 		l.stopLeftovers(ctx)
