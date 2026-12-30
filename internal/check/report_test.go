@@ -94,14 +94,14 @@ func TestReportGitHubLeavesEachGatesPartOfTheSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	lint := read(t, dir, "lint.md")
-	if !strings.HasPrefix(lint, "### ❌ Lint\n\nIt wants: the code follows the rules. It found 52 problems, for the agent to fix:\n\n| Where | What |\n| --- | --- |\n| `a.go:3` | too \\| long: fix it |\n") ||
+	if !strings.HasPrefix(lint, "### ❌ Lint\n\nIt wants: the code follows the rules. Problems found, for the agent to fix: 52.\n\n| Where | What |\n| --- | --- |\n| `a.go:3` | too \\| long: fix it |\n") ||
 		!strings.HasSuffix(lint, "\nAnd 2 more, in the job's log.\n\n") || strings.Count(lint, "| `a.go:3` |") != 50 {
 		t.Errorf("lint's section:\n%s", lint)
 	}
 	for file, want := range map[string]string{
 		"lint.row":  "Lint\tThe code follows the rules.\n",
 		"vet.md":    "### ❌ Vet\n\nIt could not run: `exit 2`. That is Rumblestrip's or the runner's fault, not the change's: re-run the job.\n\n",
-		"guard.md":  "### ✅ Guard\n\nNothing switched off.\n\n1 change is yours to approve: Rumblestrip's comment on the pull request lists them.\n\n",
+		"guard.md":  "### ✅ Guard\n\nNothing switched off.\n\nChanges yours to approve: 1. Rumblestrip's comment on the pull request lists them.\n\n",
 		"docs.row":  "Docs\tDocs reread.\n",
 		"guard.row": "Guard\tNothing switched off.\n",
 	} {

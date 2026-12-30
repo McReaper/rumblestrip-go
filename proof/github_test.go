@@ -68,7 +68,7 @@ func TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	row := regexp.MustCompile("(?m)^\\| `internal/[^`]+\\.go:\\d+` \\| \\S+ is reached by tests only.* \\|$")
-	if want := "### ❌ Sweep\n\nIt wants: no code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain. It found 2 problems, for the agent to fix:\n\n| Where | What |\n| --- | --- |\n"; !strings.HasPrefix(string(got), want) {
+	if want := "### ❌ Sweep\n\nIt wants: no code only tests reach, no name exported for its own package, no log message written twice, no domain rule copied outside the domain. Problems found, for the agent to fix: 2.\n\n| Where | What |\n| --- | --- |\n"; !strings.HasPrefix(string(got), want) {
 		t.Errorf("the summary lacks %q:\n%s", want, got)
 	}
 	if !row.Match(got) {
