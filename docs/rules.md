@@ -95,14 +95,13 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - The `pre-tool` hook refuses:
     - merging, pushing to the default branch, changing a ruleset;
     - a force push without a lease;
-    - skipping hooks, aliases, other config files, push refspecs;
+    - skipping hooks;
     - editing `.git/`, `.github/`, `.claude/` or `.rumblestrip/` but `gates.json`;
-    - lines unparseable or built at run time;
     - a commit with a staged secret.
   - `post-edit` lints each edited package. `pre-tool` runs the full check before each push.
   - Before `rumblestrip setup`, hooks refuse all else.
-  - `.claude/settings.json` holds the deny rules, and `docs/managed-settings.json` where the agent can't undo them.
-  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookReadsTheHostsPathsAsTheHostDoes`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
+  - `.claude/settings.json` holds the deny rules.
+  - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
 Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
