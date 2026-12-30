@@ -164,9 +164,9 @@ func render(name string, data any) ([]byte, error) {
 // leaves as they are, or doesn't write, and why; and the files it removed,
 // which Rumblestrip no longer has a repository keep.
 type Report struct {
-	Written, Same, Repinned, Updated, Kept, Removed []string
-	Held                                            []string
-	HeldBy                                          string
+	Written, Same, Repinned, Kept, Removed []string
+	Held                                   []string
+	HeldBy                                 string
 }
 
 // Write writes each file into the repository at dir, unless it is there,
@@ -245,8 +245,6 @@ func (r *Report) present(root *os.Root, f File, old []byte) error {
 		return writeFile(root, f)
 	case f.Path == SettingsFile:
 		return r.repin(root, f, old)
-	case f.Path == RenovateFile:
-		return r.update(root, f, old)
 	default:
 		r.Kept = append(r.Kept, f.Path)
 	}
