@@ -196,26 +196,29 @@ jobs:
       - name: Which commits has the owner approved?
         # Those the owner approved since they last requested changes, as
         # rumblestrip approved reads them: another member's approval counts
-        # for nothing. It writes what each one does to each file, from
-        # GitHub's diff against the base, for rumblestrip review, so a
-        # commit a rebase left behind still counts: a protected file the
-        # change does as approved stays approved. A commit GitHub no longer
-        # gives approves nothing; any other failure stops the job.
+        # for nothing. Each is fetched if the checkout lacks it, so a commit
+        # a rebase left behind still counts: rumblestrip review reads with
+        # git what it does to each file, and a protected file the change
+        # does the same stays approved. One git can't fetch approves
+        # nothing; any other failure stops the job.
         id: approval
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
           HEAD: ${{ github.event.pull_request.head.sha }}
-          BASE: ${{ github.event.pull_request.base.ref }}
           OWNER: ${{ inputs.owner }}
         shell: bash
         run: |
           set -eu
-          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER" --base "$BASE" --edits "$RUNNER_TEMP/approved-edits")
+          commits=$(rumblestrip approved --repo "$REPO" --pr "$PR" --owner "$OWNER")
+          printf '%s\n' "$commits" > "$RUNNER_TEMP/approved-commits"
           head=false
           for sha in $commits; do
             if [ "$sha" = "$HEAD" ]; then head=true; fi
+            git cat-file -e "$sha^{commit}" 2> /dev/null ||
+              git -c credential.helper= -c credential.helper='!gh auth git-credential' fetch -q --no-tags origin "$sha" < /dev/null ||
+              echo "::notice::approved commit $sha can't be fetched: what it approved holds no longer"
           done
           echo "approved=$head" >> "$GITHUB_OUTPUT"
       - name: Post the review sheet and the owner's approval status
@@ -235,7 +238,7 @@ jobs:
           UPDATE: ${{ needs.version.outputs.update }}
         shell: bash
         run: |
-          approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-edits "$RUNNER_TEMP/approved-edits" \
+          approval=$(rumblestrip review --base "origin/$BASE" --approved="$APPROVED" --approved-commits "$RUNNER_TEMP/approved-commits" \
             --post --repo "$REPO" --pr "$PR" --head "$HEAD" --owner "$OWNER" --update="$UPDATE")
           echo "$approval" >> "$GITHUB_OUTPUT"
 

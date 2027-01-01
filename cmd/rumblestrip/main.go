@@ -4,9 +4,9 @@
 //	rumblestrip check [--base <branch>] [--only id,...] [--title "..."] [--pull-request] [--github]
 //	rumblestrip sweep [--json]
 //	rumblestrip mutate [--base <branch>] [--min 0.8]
-//	rumblestrip review [--base <branch>] [--approved] [--approved-edits dir] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
+//	rumblestrip review [--base <branch>] [--approved] [--approved-commits file] [--labels | --json | --approval | --post --repo <owner/repo> --pr <number> --head <sha> --owner <login> [--update]]
 //	rumblestrip spec [--base <branch>] [--json]
-//	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login> [--base <branch> --edits dir]
+//	rumblestrip approved --repo <owner/repo> --pr <number> --owner <login>
 //	rumblestrip ci gates --repo <owner/repo> --pr <number> --author <login> [--updates-bot <login>] --head <sha> --base <sha>
 //	rumblestrip ci verdict --repo <owner/repo> --pr <number> --run <id> --base <branch> --default <branch> --needs <results> [--approval <state>] [--changes-ci true] [--has-app false] [--off <json>] --summary <dir> --step-summary <file>
 //	rumblestrip ci merge --repo <owner/repo> --pr <number> --head <sha> --default <branch> --owner <login> --release <release>

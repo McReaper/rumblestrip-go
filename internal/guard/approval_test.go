@@ -3,6 +3,7 @@ package guard_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,24 +54,10 @@ func (r repo) commit(files map[string]string, deleted ...string) {
 	r.git("commit", "-q", "-m", "change")
 }
 
-// WHY: the workflow writes what each approved commit does to each file,
-// from GitHub's diff against the base, named by the commit's id; this
-// builds the same from git.
-func (r repo) approved() map[string]guard.Edits {
+// WHY: the owner approves the commit the pull request's head is.
+func (r repo) approved() []string {
 	r.t.Helper()
-	out, err := git.Run(r.t.Context(), r.dir, "diff", "--no-prefix", "base", "HEAD")
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	p, err := git.ParsePatch(out)
-	if err != nil {
-		r.t.Fatal(err)
-	}
-	edits := guard.Edits{}
-	for _, f := range p.Files() {
-		edits[f] = git.ChangeID(p.Gone[f], p.Added[f])
-	}
-	return map[string]guard.Edits{r.git("rev-parse", "HEAD"): edits}
+	return []string{r.git("rev-parse", "HEAD")}
 }
 
 func (r repo) covered(fs []guard.Finding, a guard.Approval) []string {
@@ -93,7 +80,7 @@ func TestAnApprovedFileStaysApprovedUntilItsContentChanges(t *testing.T) {
 	r.commit(map[string]string{"x_test.go": "package x // v1\n"})
 	r.git("branch", "base")
 	r.commit(map[string]string{"x_test.go": "package x // v2, the change the owner approves\n"})
-	approved := guard.Approval{Edits: r.approved()}
+	approved := guard.Approval{Commits: r.approved()}
 	r.commit(map[string]string{"x.go": "package x // the code goes on\n"})
 	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
 		t.Errorf("the test as approved, the code moved on (-want +got):\n%s", diff)
@@ -109,7 +96,7 @@ func TestAnApprovedDeletionStaysApprovedWhileTheFileStaysDeleted(t *testing.T) {
 	r.commit(map[string]string{"x_test.go": "package x\n", "x.go": "package x\n"})
 	r.git("branch", "base")
 	r.commit(nil, "x_test.go")
-	approved := guard.Approval{Edits: r.approved()}
+	approved := guard.Approval{Commits: r.approved()}
 	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
 		t.Errorf("deleted as approved (-want +got):\n%s", diff)
 	}
@@ -126,7 +113,7 @@ func TestAModuleInASubdirectoryIsComparedFromTheRepositorysRoot(t *testing.T) {
 	r.commit(map[string]string{"app/go.mod": "module x\n"})
 	r.git("branch", "base")
 	r.commit(map[string]string{"app/x_test.go": "package x // v1\n"})
-	approved := guard.Approval{Dir: filepath.Join(r.dir, "app"), Edits: r.approved()}
+	approved := guard.Approval{Dir: filepath.Join(r.dir, "app"), Commits: r.approved()}
 	r.commit(map[string]string{"README.md": "notes\n"})
 	if diff := cmp.Diff([]string{"protected-spec"}, r.covered(changedTest, approved)); diff != "" {
 		t.Errorf("the module's test as approved (-want +got):\n%s", diff)
@@ -146,7 +133,7 @@ func TestNoApprovalCoversTheSizeOrABrokenRule(t *testing.T) {
 	r.git("branch", "base")
 	r.commit(map[string]string{"x.go": "package x\n"})
 	fs := []guard.Finding{{Rule: "size-lines"}, {Rule: "size-modules"}, {Rule: "bypass-skip", File: "x.go"}}
-	if got := r.covered(fs, guard.Approval{Edits: r.approved()}); len(got) != 0 {
+	if got := r.covered(fs, guard.Approval{Commits: r.approved()}); len(got) != 0 {
 		t.Errorf("an approved commit covered %v, want none", got)
 	}
 	if got := r.covered(fs, guard.Approval{Head: true}); len(got) != 0 {
@@ -164,7 +151,7 @@ func TestOnlyAnApprovalOfHeadCoversAToolsChange(t *testing.T) {
 	r.git("branch", "base")
 	r.commit(map[string]string{"cmd/notes/main.go": "package main\n"})
 	fs := []guard.Finding{{Rule: "protected-tools", File: "cmd/notes", Criterion: "E5", Subject: "a new tool, find_notes", Fix: "the owner approves it"}}
-	if got := r.covered(fs, guard.Approval{Edits: r.approved()}); len(got) != 0 {
+	if got := r.covered(fs, guard.Approval{Commits: r.approved()}); len(got) != 0 {
 		t.Errorf("an approved commit covered %v, want none", got)
 	}
 	if diff := cmp.Diff([]string{"protected-tools"}, r.covered(fs, guard.Approval{Head: true})); diff != "" {
@@ -185,7 +172,7 @@ func TestAnApprovalHoldsThroughARebaseWhileTheChangeStaysTheSame(t *testing.T) {
 	r.git("branch", "base")
 	r.git("checkout", "-q", "-b", "feat")
 	r.commit(file("a, approved", "c"))
-	approved := guard.Approval{Edits: r.approved()}
+	approved := guard.Approval{Commits: r.approved()}
 	r.git("checkout", "-q", "base")
 	r.commit(file("a", "c, from the base"))
 	r.git("checkout", "-q", "feat")
@@ -211,7 +198,7 @@ func TestAFileTheApprovedCommitLeftIsCoveredByNone(t *testing.T) {
 	r.git("branch", "base")
 	r.git("checkout", "-q", "-b", "feat")
 	r.commit(map[string]string{"x.go": "package x // the approved change\n"})
-	approved := guard.Approval{Edits: r.approved()}
+	approved := guard.Approval{Commits: r.approved()}
 	r.git("checkout", "-q", "base")
 	r.commit(map[string]string{"x_test.go": "package x // v2, from the base\n"})
 	r.git("checkout", "-q", "feat")
@@ -222,27 +209,32 @@ func TestAFileTheApprovedCommitLeftIsCoveredByNone(t *testing.T) {
 	}
 }
 
-func TestReadEditsReadsEachCommitsEditsAndNoneWithoutADirectory(t *testing.T) {
-	dir := t.TempDir()
-	for name, text := range map[string]string{"c1": "aaa x_test.go\nbbb dir with space/y.go\n", "c2": "ccc x_test.go\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
+// WHY: an approved commit git lacks, one a rebase left behind that the
+// workflow couldn't fetch, approves nothing.
+func TestAnApprovedCommitGitLacksApprovesNothing(t *testing.T) {
+	r := newRepo(t)
+	r.commit(map[string]string{"x_test.go": "package x // v1\n"})
+	r.git("branch", "base")
+	r.commit(map[string]string{"x_test.go": "package x // v2\n"})
+	if got := r.covered(changedTest, guard.Approval{Commits: []string{strings.Repeat("ab", 20)}}); len(got) != 0 {
+		t.Errorf("a commit git lacks covered %v, want none", got)
 	}
-	got, err := guard.ReadEdits(dir)
-	if err != nil {
+	if _, err := guard.Covered(t.Context(), changedTest, guard.Approval{Dir: r.dir, Base: "base", Commits: []string{"--output=x"}}); err == nil {
+		t.Error("a name that is no commit's approved without an error")
+	}
+}
+
+func TestReadCommitsReadsOneALineAndNoneWithoutAFile(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "approved-commits")
+	if err := os.WriteFile(file, []byte("c1\nc2\n\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	want := map[string]guard.Edits{"c1": {"x_test.go": "aaa", "dir with space/y.go": "bbb"}, "c2": {"x_test.go": "ccc"}}
-	if diff := cmp.Diff(want, got); diff != "" {
-		t.Errorf("ReadEdits (-want +got):\n%s", diff)
+	if got, err := guard.ReadCommits(file); err != nil || !slices.Equal(got, []string{"c1", "c2"}) {
+		t.Errorf("ReadCommits = %v, %v; want c1 and c2", got, err)
 	}
-	for _, missing := range []string{"", filepath.Join(dir, "nowhere")} {
-		if got, err := guard.ReadEdits(missing); err != nil || len(got) != 0 {
-			t.Errorf("ReadEdits(%q) = %v, %v; want none", missing, got, err)
+	for _, missing := range []string{"", filepath.Join(t.TempDir(), "nowhere")} {
+		if got, err := guard.ReadCommits(missing); err != nil || len(got) != 0 {
+			t.Errorf("ReadCommits(%q) = %v, %v; want none", missing, got, err)
 		}
-	}
-	if _, err := guard.ParseEdits("aaa\n"); err == nil {
-		t.Error("ParseEdits accepted a line without a path")
 	}
 }

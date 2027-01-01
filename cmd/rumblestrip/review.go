@@ -22,7 +22,7 @@ type reviewOptions struct {
 	asJSON   bool
 	approval bool
 	approved bool
-	edits    string
+	commits  string
 	post     postOptions
 }
 
@@ -46,7 +46,7 @@ func reviewCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().BoolVar(&o.asJSON, "json", false, "print the sheet's items as JSON")
 	cmd.Flags().BoolVar(&o.approval, "approval", false, "print where the owner's approval stands instead: none, waiting or approved")
 	cmd.Flags().BoolVar(&o.approved, "approved", false, "the owner approved the change's latest commit")
-	cmd.Flags().StringVar(&o.edits, "approved-edits", "", "a directory of what each commit the owner approved does to each file, each named by its commit: a change done as approved stays approved")
+	cmd.Flags().StringVar(&o.commits, "approved-commits", "", "a file of the commits the owner approved, one a line: a protected file the change does as one of them did stays approved")
 	cmd.Flags().BoolVar(&o.post.on, "post", false, "post the sheet on the pull request instead, with the labels and the owner's approval status, and print approval=<where it stands> (CI's)")
 	cmd.Flags().StringVar(&o.post.repo, "repo", "", "with --post, the pull request's repository, owner/name")
 	cmd.Flags().IntVar(&o.post.pr, "pr", 0, "with --post, the pull request's number")
@@ -88,7 +88,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
-	edits, err := guard.ReadEdits(o.edits)
+	commits, err := guard.ReadCommits(o.commits)
 	if err != nil {
 		return review.Sheet{}, err
 	}
@@ -97,7 +97,7 @@ func buildSheet(ctx context.Context, o reviewOptions) (review.Sheet, error) {
 	if err != nil {
 		return review.Sheet{}, err
 	}
-	return s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Edits: edits})
+	return s.Approve(ctx, guard.Approval{Dir: dir, Base: o.base, Head: o.approved, Commits: commits})
 }
 
 func (o postOptions) check() error {
