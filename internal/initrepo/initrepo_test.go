@@ -40,6 +40,7 @@ func TestTheFilesPinRumblestripNameTheOwnerAndTurnThePluginOn(t *testing.T) {
 		".github/workflows/rumblestrip.yml":          "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-check.yml@" + commit + " # v0.2.0\n    with:\n      owner: octo\n",
 		".github/workflows/rumblestrip-approval.yml": "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-approval.yml@" + commit + " # v0.2.0\n",
 		".github/workflows/rumblestrip-renovate.yml": "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-renovate.yml@" + commit + " # v0.2.0\n",
+		".github/workflows/rumblestrip-nightly.yml":  "uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-nightly.yml@" + commit + " # v0.2.0\n",
 	} {
 		if !strings.Contains(got[path], want) {
 			t.Errorf("%s lacks %q:\n%s", path, want, got[path])
@@ -200,7 +201,7 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := initrepo.Report{
-		Written: []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml", "renovate.json", ".claude/settings.json"},
+		Written: []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml", ".github/workflows/rumblestrip-nightly.yml", "renovate.json", ".claude/settings.json"},
 		Kept:    []string{".github/CODEOWNERS"},
 		Removed: []string{".github/dependabot.yml"},
 	}
@@ -211,12 +212,12 @@ func TestWriteKeepsAFileTheRepositoryHasAndWritesTheOthersOnce(t *testing.T) {
 		t.Errorf("dependabot.yml is still there: %v", err)
 	}
 	again, err := initrepo.Write(dir, fs)
-	if err != nil || len(again.Written) != 0 || len(again.Same) != 5 || len(again.Removed) != 0 {
+	if err != nil || len(again.Written) != 0 || len(again.Same) != 6 || len(again.Removed) != 0 {
 		t.Errorf("second run: %+v, %v", again, err)
 	}
 }
 
-var callers = []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml"}
+var callers = []string{".github/workflows/rumblestrip.yml", ".github/workflows/rumblestrip-approval.yml", ".github/workflows/rumblestrip-renovate.yml", ".github/workflows/rumblestrip-nightly.yml"}
 
 // WHY: the files that pin Rumblestrip: the callers, and the settings,
 // which pin its plugin.
@@ -682,7 +683,7 @@ func TestTheWorkflowsForAPinAreTheOnesInitWritesForIt(t *testing.T) {
 	all := files(t)
 	written := []byte(all[".github/workflows/rumblestrip.yml"])
 	got, err := initrepo.WorkflowsFor(written)
-	if err != nil || len(got) != 3 {
+	if err != nil || len(got) != 4 {
 		t.Fatalf("WorkflowsFor(what rumblestrip init wrote) = %v, %v", got, err)
 	}
 	for _, f := range got {

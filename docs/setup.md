@@ -10,7 +10,7 @@
 
 ## 2. The files the repository keeps
 
-- `.github/workflows/rumblestrip.yml`, `rumblestrip-approval.yml` and `rumblestrip-renovate.yml`: they call Rumblestrip's checks and Renovate at their pin.
+- `.github/workflows/rumblestrip.yml`, `rumblestrip-approval.yml`, `rumblestrip-renovate.yml` and `rumblestrip-nightly.yml`: they call Rumblestrip's checks, Renovate and the nightly checks at their pin.
 - `renovate.json`: Renovate proposes each update a week after release. Rumblestrip merges the Go modules' once green. You approve and merge each Rumblestrip release.
 - `.github/CODEOWNERS`: you own the agent's instructions and the CI, so GitHub waits for your approval.
 - `.claude/settings.json`: turns Rumblestrip's plugin on, refuses what reaches past it (merging, a force push, skipping hooks, editing `.github/`), and names you co-author of the agent's commits.

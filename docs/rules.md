@@ -125,7 +125,12 @@ Drift (C1): the owner can't read what the agent writes.
 
 Drift (C5): many small concessions add up.
 
-Every gate wants zero findings on every change, the template included, and the analyzers fail on code they can't read. Proof: every case, `t1-vet-ill-typed`, `TestTheVetGateFailsOnAPackageThatDoesNotLoad`.
+Every gate wants zero findings, the template included, and the analyzers fail on code they can't read (ADR 15):
+
+- On a pull request and before a push, a gate that points at lines fails only on a line the change adds or modifies. The tests, the spec and the dependencies judge the whole code.
+- Each night, `rumblestrip-nightly.yml` runs every gate on the whole code of the default branch, and fails on any finding.
+
+Proof: every case, `t1-vet-ill-typed`, `TestTheVetGateFailsOnAPackageThatDoesNotLoad`, `TestAPullRequestAnswersForTheLinesItChanges`, `TestThePreToolHookPassesAPushThatLeavesTheBasesFindings`, `TestTheAppsNightlyRunJudgesTheWholeCode`.
 
 ## M6: tests fail when the code breaks (blocking)
 

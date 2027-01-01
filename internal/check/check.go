@@ -35,6 +35,10 @@ type Options struct {
 	// PullRequest says Base is the pull request's own, as in CI: the rules
 	// that judge a pull request run (see guard.PullRequestOnly).
 	PullRequest bool
+	// Lines says a gate that points at lines keeps those the change adds
+	// or modifies, as on a pull request and before a push (ADR 15). Else
+	// the whole code is judged, as each night.
+	Lines bool
 	// Only names the gates to run by their ID; empty runs every one.
 	Only []string
 	// VulnDB is the URL of the vulnerability database govulncheck reads,
@@ -146,7 +150,8 @@ func Compiles(ctx context.Context, dir, pattern string) bool {
 // WHY: the gates read the module and write nothing it holds, so they run at
 // once, one per CPU: a check takes about its slowest gate, not their sum. A
 // gate its owner turned off doesn't run, and says so. The first gate to
-// need the change reads it.
+// need the change reads it. A gate that points at lines keeps, with Lines,
+// those the change adds or modifies.
 func runGates(ctx context.Context, o Options, gs []gate) []Result {
 	o.diff = sync.OnceValues(func() (guard.Diff, error) { return guard.Read(ctx, o.Dir, o.Base) })
 	off, remarks, err := turnedOff(ctx, o)
@@ -157,6 +162,8 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 			r = failed(err)
 		case off[g.ID] != "":
 			r = Result{Off: off[g.ID]}
+		case o.Lines && byLine(g.ID):
+			r = changedLines(ctx, o, g.run(ctx, o))
 		default:
 			r = g.run(ctx, o)
 		}

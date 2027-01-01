@@ -45,6 +45,7 @@ To turn a check off or on, ask the agent. It changes `.rumblestrip/gates.json` i
 ## When something is stuck
 
 - **A check stays red** after a push: open Check's summary. It says what failed and why: tell the agent.
+- **Rumblestrip nightly fails**: each night, the checks read the whole code, not just what changed. Tell the agent.
 - **"A job of Rumblestrip did not finish"**: GitHub's runner failed, not the change. Re-run the failed jobs.
 - **"No App to merge as"**: the repository gives Rumblestrip none. Run `rumblestrip init` again in its clone.
 - **"The merge is still pending"**: re-run the Merge job.

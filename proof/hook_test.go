@@ -43,6 +43,19 @@ func TestThePreToolHookChecksTheWorkBeforeItIsPushed(t *testing.T) {
 	}
 }
 
+// WHY: a push answers, as its pull request will, for the lines it changes
+// (ADR 15): a finding the base already had, on a line the push leaves,
+// refuses nothing.
+func TestThePreToolHookPassesAPushThatLeavesTheBasesFindings(t *testing.T) {
+	withZizmor(t)
+	dir := changeOf(t, caseNamed(t, "m5-only-tests"))
+	gitIn(t, dir, "update-ref", "refs/remotes/origin/main", "HEAD")
+	commitFile(t, dir, map[string]string{"notes.txt": "what the notes app keeps\n"})
+	if out, code := hookRun(t, bash(t, dir, "git push -u origin feat/x"), "pre-tool"); code != 0 || out != "" {
+		t.Errorf("a push that leaves the base's findings: exit %d, want 0 and nothing said\n%s", code, out)
+	}
+}
+
 // WHY: the plugin asks rumblestrip before each command the agent runs. A gesture
 // past Rumblestrip is refused before it reaches the platform, read as the
 // shell reads the line. A commit waits until it holds no secret: one
