@@ -1,0 +1,69 @@
+name: rumblestrip-nightly
+
+# Every gate on the whole code of the default branch, which apps run every
+# night through the caller rumblestrip init writes, pinned by SHA with
+# rumblestrip.yml:
+#
+#   jobs:
+#     nightly:
+#       name: Nightly
+#       uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-nightly.yml@<sha> # <tag>
+#
+# A pull request fails only on the lines it changes (ADR 15). This run
+# judges the rest: a finding on old code, a new rule's, or one a change
+# caused on a line it didn't touch. It fails, and GitHub tells the owner,
+# who hands it to the agent. It reads the code and writes nothing.
+
+on:
+  workflow_call:
+
+permissions: {}
+
+jobs:
+  version:
+    name: Rumblestrip version
+    runs-on: ubuntu-24.04
+    permissions:
+      id-token: write # Rumblestrip's version, read from the job's token
+    outputs:
+      rumblestrip: ${{ steps.rumblestrip.outputs.version }}
+    steps:
+      - name: Which rumblestrip commit is this workflow?
+        id: rumblestrip
+        shell: bash
+        run: |
+          token=$(curl -fsSL -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=rumblestrip" | jq -r .value)
+          payload=$(printf '%s' "$token" | cut -d. -f2 | tr '_-' '/+')
+          case $(( ${#payload} % 4 )) in 2) payload="$payload==" ;; 3) payload="$payload=" ;; esac
+          sha=$(printf '%s' "$payload" | base64 -d | jq -r .job_workflow_sha)
+          case $sha in
+            [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
+          esac
+
+  check:
+    name: Every gate
+    needs: version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The image a pull request's gates run, as root: the runner owns the
+    # workspace the job's steps write to.
+    container:
+      image: ghcr.io/mcreaper/rumblestrip:sha-${{ needs.version.outputs.rumblestrip }}
+      options: --user root
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Run every gate
+        shell: bash
+        run: |
+          # The app's own Go, as its toolchain line names it.
+          toolchain=$(go mod edit -json | jq -r '.Toolchain // empty')
+          if [ -n "$toolchain" ]; then
+            export GOTOOLCHAIN="$toolchain"
+          fi
+          rumblestrip check --github

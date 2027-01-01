@@ -1,0 +1,21 @@
+name: Rumblestrip nightly
+
+# Every gate on the whole code, every night: a pull request fails only on
+# the lines it changes, and this run judges the rest. It runs at the
+# Rumblestrip commit the uses line pins, which moves with rumblestrip.yml's
+# in one pull request. A failure is the agent's to fix.
+
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  nightly:
+    name: Nightly
+    uses: McReaper/rumblestrip-go/.github/workflows/rumblestrip-nightly.yml@{{.Commit}} # {{.Tag}}
+    permissions:
+      contents: read
+      id-token: write

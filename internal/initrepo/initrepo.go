@@ -90,6 +90,7 @@ func workflowFiles() []file {
 		{".github/workflows/rumblestrip.yml", "rumblestrip.yml"},
 		{".github/workflows/rumblestrip-approval.yml", "rumblestrip-approval.yml"},
 		{".github/workflows/rumblestrip-renovate.yml", "rumblestrip-renovate.yml"},
+		{".github/workflows/rumblestrip-nightly.yml", "rumblestrip-nightly.yml"},
 	}
 }
 
@@ -285,8 +286,8 @@ func Pin(rumblestripYML []byte) (Version, error) {
 
 // WorkflowsFor returns the workflows rumblestrip init writes for the pin, the
 // owner and the updates bot rumblestripYML, a repository's rumblestrip.yml,
-// holds: what its rumblestrip.yml, rumblestrip-approval.yml and
-// rumblestrip-renovate.yml must be.
+// holds: what its rumblestrip.yml, rumblestrip-approval.yml,
+// rumblestrip-renovate.yml and rumblestrip-nightly.yml must be.
 //
 // WHY: a Rumblestrip version may need other workflows, a trigger or a permission
 // more; the repository's, pinned to that version, can't say so itself.
