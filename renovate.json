@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Rumblestrip's updates (#50): each a week after its release, a vulnerability fix at once and alone, a major alone. The rest comes grouped by kind, a pull request each: Renovate merges the Go modules' and the tools' once ci.yml passes, and the owner merges the actions'. The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
+  "description": "Rumblestrip's updates (#50): each a week after its release, a vulnerability fix at once and alone, a major alone. A group takes each member's newest release a week old, so one fresh release holds none of the others back. The rest comes grouped by kind, a pull request each: Renovate merges the Go modules' and the tools' once ci.yml passes, and the owner merges the actions'. The cases under proof/cases/ pin what they prove on purpose, so they stay out.",
   "enabledManagers": [
     "gomod",
     "github-actions",
@@ -12,7 +12,7 @@
     "**/testdata/**"
   ],
   "minimumReleaseAge": "7 days",
-  "internalChecksFilter": "strict",
+  "internalChecksFilter": "flexible",
   "osvVulnerabilityAlerts": true,
   "postUpdateOptions": [
     "gomodTidy",
