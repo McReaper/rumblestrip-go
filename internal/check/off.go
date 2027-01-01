@@ -43,13 +43,16 @@ func TurnedOff(dir string) (map[string]string, error) {
 	return parseOff(data)
 }
 
+// OffAt returns the gates the base's OffFile turns off, each with why, and
+// remarks on what it skipped.
+//
 // WHY: a file the base holds was checked when it merged, by the
 // Rumblestrip of its day. What this one can't read in it, a gate it
 // doesn't know or a reason missing, is skipped with a remark, and the gate
 // runs: a typo or a renamed gate would otherwise fail every pull request,
 // the one that fixes the file included. A base it can't read at all turns
 // no gate off.
-func offAt(ctx context.Context, dir, base string) (map[string]string, []string, error) {
+func OffAt(ctx context.Context, dir, base string) (map[string]string, []string, error) {
 	if err := git.CheckRef(base); err != nil {
 		return nil, nil, err
 	}

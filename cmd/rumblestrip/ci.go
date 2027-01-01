@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -26,19 +27,22 @@ func ciGatesCommand(out io.Writer) *cobra.Command {
 	var c ci.Change
 	cmd := required(leaf("gates", "Print the gates that judge a pull request, those the owner turned off, whether it is a bot's dependency update alone, and whether it changes the CI, as the step's outputs", func(cmd *cobra.Command) error {
 		return runCIGates(cmd, out, c)
-	}), "repo", "pr", "author", "head", "base")
-	pullRequestFlags(cmd, &c.Repo, &c.Number)
+	}), "author", "base")
 	cmd.Flags().StringVar(&c.Author, "author", "", "the login that opened it")
 	cmd.Flags().StringVar(&c.UpdatesBot, "updates-bot", "", "the caller's updates bot, whose pull requests are dependency updates, besides Dependabot's and Renovate's")
-	cmd.Flags().StringVar(&c.Head, "head", "", "the commit the run judges")
 	cmd.Flags().StringVar(&c.Base, "base", "", "the commit of the branch it goes into, whose gates.json says which gates are off")
 	return cmd
 }
 
-// WHY: the outputs go to stdout, which the step appends to GitHub's.
-// GitHub answers 5xx now and then.
+// WHY: the outputs go to stdout, which the step appends to GitHub's. The
+// pull request is checked out at its head, where the command runs.
 func runCIGates(cmd *cobra.Command, out io.Writer, c ci.Change) error {
-	p, err := ci.Planned(cmd.Context(), ghapi.Retrying{API: ghapi.GH{}}, c)
+	dir, err := filepath.Abs(".")
+	if err != nil {
+		return fmt.Errorf("ci: %w", err)
+	}
+	c.Dir = dir
+	p, err := ci.Planned(cmd.Context(), c)
 	if err != nil {
 		return err
 	}

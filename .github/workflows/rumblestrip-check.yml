@@ -56,8 +56,7 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
-      pull-requests: read # the files and commits the change holds
-      contents: read # the gates the owner turned off
+      contents: read # the files the change touches, the gates the owner turned off
     outputs:
       rumblestrip: ${{ steps.rumblestrip.outputs.version }}
       update: ${{ steps.gates.outputs.update }}
@@ -77,9 +76,15 @@ jobs:
             [0-9a-f][0-9a-f][0-9a-f][0-9a-f]*) echo "version=$sha" >> "$GITHUB_OUTPUT" ;;
             *) echo "::error::the job's token names no workflow commit" && exit 1 ;;
           esac
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
       - name: Which gates judge this change?
         # A gate this change can't fail gets no job. rumblestrip ci gates
-        # picks them, in Rumblestrip's image, from rumblestrip check's. A
+        # picks them, in Rumblestrip's image, on the pull request's head,
+        # from rumblestrip check's and what git says the change touches. A
         # bot's pull request, Dependabot's, Renovate's or the caller's
         # updates bot's, runs every gate but the title's, which the bot
         # writes, and gets the review sheet only when something waits for
@@ -94,15 +99,11 @@ jobs:
         env:
           AUTHOR: ${{ github.event.pull_request.user.login }}
           UPDATES_BOT: ${{ inputs.updates-bot }}
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           IMAGE: ghcr.io/mcreaper/rumblestrip:sha-${{ steps.rumblestrip.outputs.version }}
         run: |
-          plan=$(docker run --rm --env GH_TOKEN "$IMAGE" rumblestrip ci gates --repo "$REPO" --pr "$PR" \
-            --author "$AUTHOR" --updates-bot "$UPDATES_BOT" --head "$HEAD_SHA" --base "$BASE_SHA")
+          plan=$(docker run --rm --user "$(id -u):$(id -g)" --volume "$PWD:/work" --workdir /work "$IMAGE" \
+            rumblestrip ci gates --author "$AUTHOR" --updates-bot "$UPDATES_BOT" --base "$BASE_SHA")
           echo "$plan" >> "$GITHUB_OUTPUT"
 
   gate:

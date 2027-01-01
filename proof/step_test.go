@@ -22,6 +22,7 @@ type workflowStep struct {
 	name, script, shell, fake string
 	env                       map[string]string
 	gh                        github
+	workspace                 string
 }
 
 // WHY: the workflows are read as they're written, two spaces a level: a
@@ -121,6 +122,12 @@ func (s workflowStep) with(fake string, gh github) workflowStep {
 	return s
 }
 
+// WHY: GitHub runs a step in the job's workspace, where its checkout is.
+func (s workflowStep) in(workspace string) workflowStep {
+	s.workspace = workspace
+	return s
+}
+
 // WHY: each name the step's env declares, with the value event holds for
 // each expression it reads; it stops on one event lacks.
 func (s workflowStep) from(t *testing.T, event map[string]string) []string {
@@ -188,6 +195,7 @@ func runStep(t *testing.T, s workflowStep, env ...string) (string, int, string) 
 	s.readsNoFakes(t, vars)
 	command := s.command(t, path)
 	cmd := exec.CommandContext(t.Context(), command[0], command[1:]...)
+	cmd.Dir = s.workspace
 	for name, value := range vars {
 		cmd.Env = append(cmd.Env, name+"="+value)
 	}

@@ -2,9 +2,10 @@ package ci_test
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/check"
 	"github.com/McReaper/rumblestrip-go/internal/ci"
 	"github.com/McReaper/rumblestrip-go/internal/platform/ghapi"
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
 // WHY: the fake answers each call by its method, path and API version, if
@@ -54,40 +56,69 @@ func jsonOf(t *testing.T, v any) string {
 	return string(data)
 }
 
-const (
-	filesPath = "GET repos/o/r/pulls/7/files?per_page=100&page=1"
-	offPath   = "GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1"
-)
-
-// WHY: GitHub's contents API gives a file in base64, in lines of 60
-// characters.
-func contents(t *testing.T, text string) string {
-	t.Helper()
-	encoded := base64.StdEncoding.EncodeToString([]byte(text))
-	var lines strings.Builder
-	for ; len(encoded) > 60; encoded = encoded[60:] {
-		lines.WriteString(encoded[:60] + "\n")
-	}
-	lines.WriteString(encoded + "\n")
-	return jsonOf(t, map[string]string{"type": "file", "encoding": "base64", "content": lines.String()})
+// WHY: a pull request: who opened it, the base's gates.json if off says
+// one, and the files it changes, a name "a->b" renaming a to b.
+type pr struct {
+	author, off string
+	names       []string
 }
 
-func files(t *testing.T, names ...string) string {
+// WHY: the pull request as the first job checks it out, at its head: the
+// base's files, then the change's on top.
+func (c pr) checkout(t *testing.T) ci.Change {
 	t.Helper()
-	fs := make([]map[string]string, 0, len(names))
-	for _, n := range names {
-		from, to, renamed := strings.Cut(n, "->")
-		if !renamed {
-			fs = append(fs, map[string]string{"filename": n, "status": "modified"})
-			continue
+	author, off, names := c.author, c.off, c.names
+	dir := t.TempDir()
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := git.Run(t.Context(), dir, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false"}, args...)...)
+		if err != nil {
+			t.Fatal(err)
 		}
-		fs = append(fs, map[string]string{"filename": to, "previous_filename": from, "status": "renamed"})
+		return strings.TrimSpace(out)
 	}
-	return jsonOf(t, fs)
+	write := func(name, text string) {
+		t.Helper()
+		file := filepath.Join(dir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(file), 0o750); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run("init", "-q")
+	write("README.md", "notes\n")
+	if off != "" {
+		write(check.OffFile, off)
+	}
+	for _, n := range names {
+		from, _, _ := strings.Cut(n, "->")
+		write(from, "package x // "+from+"\n")
+	}
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+	base := run("rev-parse", "HEAD")
+	for _, n := range names {
+		if from, to, renamed := strings.Cut(n, "->"); renamed {
+			write(to, "")
+			run("mv", "-f", from, to)
+		} else {
+			write(n, "package x // "+n+", changed\n")
+		}
+	}
+	run("add", "-A")
+	run("commit", "-q", "--allow-empty", "-m", "the change")
+	return ci.Change{Dir: dir, Author: author, UpdatesBot: "octo-updates[bot]", Base: base}
 }
 
-func change(author string) ci.Change {
-	return ci.Change{Repo: "o/r", Number: 7, Author: author, UpdatesBot: "octo-updates[bot]", Head: "h1", Base: "b1"}
+func planned(t *testing.T, c ci.Change) ci.Plan {
+	t.Helper()
+	p, err := ci.Planned(t.Context(), c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
 }
 
 func ids(gates []ci.Gate) []string {
@@ -96,11 +127,6 @@ func ids(gates []ci.Gate) []string {
 		out = append(out, g.ID)
 	}
 	return out
-}
-
-func noOff(gh *fakeGitHub) *fakeGitHub {
-	gh.status[offPath] = 404
-	return gh
 }
 
 // WHY: every gate rumblestrip check runs, the title's and mutation run in
@@ -117,8 +143,8 @@ func TestCIRunsEveryGateOfCheckAndMutation(t *testing.T) {
 }
 
 // WHY: a spec's change, to features/ alone, runs what judges the spec and
-// its steps; GitHub names a file renamed into features/ by its old path
-// too, so that is no spec's change; nor is one GitHub lists no file of.
+// its steps. A file renamed into features/ is named by its old path too,
+// so that is no spec's change; nor is one that changes no file.
 func TestASpecsChangeRunsOnlyWhatJudgesTheSpec(t *testing.T) {
 	spec := []string{"golangci-lint", "rumblestrip-vet", "spec", "guard", "gitleaks", "title"}
 	all := ids(ci.Gates())
@@ -128,43 +154,24 @@ func TestASpecsChangeRunsOnlyWhatJudgesTheSpec(t *testing.T) {
 		"internal/notes/notes_test.go->features/notes_test.go": all,
 		"": all,
 	} {
-		gh := noOff(newGitHub(t, map[string]string{filesPath: files(t, strings.Fields(names)...)}))
-		p, err := ci.Planned(t.Context(), gh, change("octo"))
-		if err != nil || !slices.Equal(ids(p.Gates), want) || p.Update {
-			t.Errorf("a change to %q: %v, update %v, %v; want %v", names, ids(p.Gates), p.Update, err, want)
+		p := planned(t, pr{author: "octo", names: strings.Fields(names)}.checkout(t))
+		if !slices.Equal(ids(p.Gates), want) || p.Update {
+			t.Errorf("a change to %q: %v, update %v; want %v", names, ids(p.Gates), p.Update, want)
 		}
-	}
-}
-
-// WHY: GitHub lists a pull request's files a hundred at a time: a file
-// outside features/ on the second page makes it no spec's change.
-func TestEveryPageOfFilesIsRead(t *testing.T) {
-	names := make([]string, 0, 100)
-	for i := range 100 {
-		names = append(names, fmt.Sprintf("features/n%d.feature", i))
-	}
-	gh := noOff(newGitHub(t, map[string]string{
-		filesPath: files(t, names...),
-		"GET repos/o/r/pulls/7/files?per_page=100&page=2": files(t, "internal/notes/notes.go"),
-	}))
-	if p, err := ci.Planned(t.Context(), gh, change("octo")); err != nil || len(p.Gates) != len(ci.Gates()) {
-		t.Errorf("%v, %v; want every gate", ids(p.Gates), err)
 	}
 }
 
 // WHY: a bot's pull request runs every gate but the title's, which the
-// bot writes, and is marked as the bot's; Rumblestrip reads no commit of
-// it.
+// bot writes, and is marked as the bot's.
 func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
 	for author, update := range map[string]bool{"dependabot[bot]": true, "renovate[bot]": true, "octo-updates[bot]": true, "octo": false} {
-		gh := noOff(newGitHub(t, map[string]string{filesPath: files(t, "go.mod", "go.sum")}))
 		want := len(ci.Gates())
 		if update {
 			want--
 		}
-		p, err := ci.Planned(t.Context(), gh, change(author))
-		if err != nil || slices.Contains(ids(p.Gates), "title") == update || len(p.Gates) != want || p.Update != update {
-			t.Errorf("%s: %v, update %v, %v; want every gate but the title's for a bot, update %v", author, ids(p.Gates), p.Update, err, update)
+		p := planned(t, pr{author: author, names: []string{"go.mod"}}.checkout(t))
+		if slices.Contains(ids(p.Gates), "title") == update || len(p.Gates) != want || p.Update != update {
+			t.Errorf("%s: %v, update %v; want every gate but the title's for a bot, update %v", author, ids(p.Gates), p.Update, update)
 		}
 	}
 }
@@ -173,66 +180,44 @@ func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
 // can't turn off the gate that would fail it. Each one off gets no job,
 // and is listed apart, with why, so off never passes for green.
 func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
-	gh := newGitHub(t, map[string]string{
-		filesPath: files(t, "internal/notes/notes.go"),
-		offPath:   contents(t, `{"off": {"go-arch-lint": "Rumblestrip is laid out by command", "mutate": "the proofs are elsewhere"}}`),
-	})
-	p, err := ci.Planned(t.Context(), gh, change("octo"))
+	p := planned(t, pr{author: "octo", off: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command", "mutate": "the proofs are elsewhere"}}`, names: []string{"internal/notes/notes.go"}}.checkout(t))
 	want := []ci.Off{{Title: "Architecture", Why: "Rumblestrip is laid out by command"}, {Title: "Mutation", Why: "the proofs are elsewhere"}}
-	if err != nil || slices.Contains(ids(p.Gates), "go-arch-lint") || len(p.Gates) != len(ci.Gates())-2 || !slices.Equal(p.Off, want) {
-		t.Errorf("%v, off %v, %v; want every gate but two, and off %v", ids(p.Gates), p.Off, err, want)
+	if slices.Contains(ids(p.Gates), "go-arch-lint") || len(p.Gates) != len(ci.Gates())-2 || !slices.Equal(p.Off, want) {
+		t.Errorf("%v, off %v; want every gate but two, and off %v", ids(p.Gates), p.Off, want)
 	}
 }
 
-// WHY: only GitHub's 404 says the base has no gates.json. Any other
-// failure, or a file that names no gate or says no why, stops the plan:
-// it never runs with no gate off, nor with a typo leaving one on.
-func TestThePlanStopsWhenTheOffFileCantBeRead(t *testing.T) {
-	for name, set := range map[string]func(*fakeGitHub){
-		"GitHub's 503":       func(gh *fakeGitHub) { gh.status[offPath] = 503 },
-		"no such gate":       func(gh *fakeGitHub) { gh.answers[offPath] = contents(t, `{"off": {"lint": "why"}}`) },
-		"no why":             func(gh *fakeGitHub) { gh.answers[offPath] = contents(t, `{"off": {"docs": " "}}`) },
-		"not JSON":           func(gh *fakeGitHub) { gh.answers[offPath] = contents(t, `off: docs`) },
-		"the files' failure": func(gh *fakeGitHub) { gh.status[filesPath] = 502 },
+// WHY: the plan reads the base's gates.json as the gates' jobs do: what
+// this Rumblestrip can't read in it, a gate it doesn't know, no why or no
+// JSON, turns no gate off, so a typo never leaves one off. A base git
+// can't find stops the plan.
+func TestWhatTheBasesOffFileCantSayTurnsNoGateOff(t *testing.T) {
+	for name, off := range map[string]string{
+		"no such gate": `{"off": {"lint": "why"}}`,
+		"no why":       `{"off": {"docs": " "}}`,
+		"not JSON":     `off: docs`,
 	} {
-		gh := newGitHub(t, map[string]string{filesPath: files(t, "internal/notes/notes.go")})
-		set(gh)
-		if p, err := ci.Planned(t.Context(), gh, change("octo")); err == nil {
-			t.Errorf("%s: %v, want an error", name, p)
+		if p := planned(t, pr{author: "octo", off: off, names: []string{"internal/notes/notes.go"}}.checkout(t)); len(p.Gates) != len(ci.Gates()) || len(p.Off) != 0 {
+			t.Errorf("%s: %v, off %v; want every gate", name, ids(p.Gates), p.Off)
 		}
+	}
+	c := pr{author: "octo", names: []string{"internal/notes/notes.go"}}.checkout(t)
+	c.Base = strings.Repeat("ab", 20)
+	if p, err := ci.Planned(t.Context(), c); err == nil {
+		t.Errorf("a base git can't find: %v, want an error", p)
 	}
 }
 
 // WHY: a change to the workflows is the owner's to merge, as Rumblestrip's
-// App may not change the CI: on any page of its files, by a renamed
-// file's old path too, or anywhere in a list GitHub doesn't give whole.
+// App may not change the CI, a renamed file's old path included.
 func TestAChangeToTheWorkflowsChangesTheCI(t *testing.T) {
-	page := func(n int, prefix string) []string {
-		names := make([]string, 0, n)
-		for i := range n {
-			names = append(names, fmt.Sprintf("%s%d.go", prefix, i))
-		}
-		return names
-	}
-	for name, c := range map[string]struct {
-		pages [][]string
-		ci    bool
-	}{
-		"a Go file":                     {[][]string{{"internal/notes/notes.go"}}, false},
-		"a workflow":                    {[][]string{{"go.mod", ".github/workflows/rumblestrip.yml"}}, true},
-		"a workflow moved out":          {[][]string{{".github/workflows/ci.yml->ci/ci.yml"}}, true},
-		"a workflow on the second page": {[][]string{page(100, "internal/x"), {".github/workflows/rumblestrip.yml"}}, true},
-		"3,000 files, GitHub's most":    {slices.Repeat([][]string{page(100, "internal/x")}, 30), true},
+	for names, want := range map[string]bool{
+		"internal/notes/notes.go":                  false,
+		"go.mod .github/workflows/rumblestrip.yml": true,
+		".github/workflows/ci.yml->ci/ci.yml":      true,
 	} {
-		gh := noOff(newGitHub(t, map[string]string{}))
-		for n, names := range c.pages {
-			gh.answers[fmt.Sprintf("GET repos/o/r/pulls/7/files?per_page=100&page=%d", n+1)] = files(t, names...)
-		}
-		if len(c.pages[len(c.pages)-1]) == 100 && len(c.pages) < 30 {
-			gh.answers[fmt.Sprintf("GET repos/o/r/pulls/7/files?per_page=100&page=%d", len(c.pages)+1)] = "[]"
-		}
-		if p, err := ci.Planned(t.Context(), gh, change("octo")); err != nil || p.CI != c.ci {
-			t.Errorf("%s: changes the CI %v, %v; want %v", name, p.CI, err, c.ci)
+		if p := planned(t, pr{author: "octo", names: strings.Fields(names)}.checkout(t)); p.CI != want {
+			t.Errorf("%s: changes the CI %v, want %v", names, p.CI, want)
 		}
 	}
 }
