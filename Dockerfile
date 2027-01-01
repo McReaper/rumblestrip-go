@@ -6,7 +6,8 @@
 #
 # The versions come from go.mod and tools.txt. Only Ubuntu's and PowerShell's
 # are here. Each download is checked against a checksum its publisher gives:
-# go.dev's for Go, the digest GitHub recorded at upload for a release asset.
+# go.dev's for Go, the digest GitHub recorded at upload for a release asset,
+# the PowerShell Gallery's hash for PSScriptAnalyzer.
 
 # renovate: datasource=docker depName=ubuntu
 ARG UBUNTU=ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
@@ -90,8 +91,14 @@ RUN --mount=type=secret,id=github_token,required=false \
     tar -xzf "powershell-$PWSH_VERSION-linux-x64.tar.gz" -C /opt/microsoft/powershell/7; \
     chmod 0755 /opt/microsoft/powershell/7/pwsh; \
     v=$(awk '$1 == "PSScriptAnalyzer" {print $2}' /pins/tools.txt); \
+    gallery=https://www.powershellgallery.com/api/v2; \
+    hash=$(curl -fsSL "$gallery/Packages(Id='PSScriptAnalyzer',Version='$v')" | grep -o '<d:PackageHash>[^<]*' | cut -d'>' -f2); \
+    [ -n "$hash" ] || { echo "the PowerShell Gallery gives no hash of PSScriptAnalyzer $v" >&2; exit 1; }; \
+    mkdir -p /tmp/gallery; \
+    curl -fsSL -o "/tmp/gallery/psscriptanalyzer.$v.nupkg" "$gallery/package/PSScriptAnalyzer/$v"; \
+    echo "$(printf '%s' "$hash" | base64 -d | od -An -tx1 -v | tr -d ' \n')  /tmp/gallery/psscriptanalyzer.$v.nupkg" | sha512sum -c -; \
     /opt/microsoft/powershell/7/pwsh -NoLogo -NoProfile -NonInteractive -Command \
-      "\$ErrorActionPreference = 'Stop'; Install-PSResource -Name PSScriptAnalyzer -Version $v -Repository PSGallery -Scope AllUsers -TrustRepository -Quiet"
+      "\$ErrorActionPreference = 'Stop'; Register-PSResourceRepository -Name checked -Uri /tmp/gallery -Trusted; Install-PSResource -Name PSScriptAnalyzer -Version $v -Repository checked -Scope AllUsers -Quiet"
 
 # rumblestrip, at the commit of the build's context: with .git there, Go
 # stamps that commit's version, which the review sheet's footer shows.
