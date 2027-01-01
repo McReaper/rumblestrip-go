@@ -1,8 +1,6 @@
 package proof_test
 
 import (
-	"encoding/base64"
-	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -20,7 +18,7 @@ const checkWorkflow = "../.github/workflows/rumblestrip-check.yml"
 // Renovate and the caller's updates bot are bots; another App isn't.
 func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
 	parallel(t)
-	pr := botPR{files: []map[string]string{changed("go.mod"), changed("go.sum")}}
+	pr := botPR{files: []string{"go.mod", "go.sum"}}
 	for login, want := range map[string]string{
 		dependabot: "true", "renovate[bot]": "true", "rumblestrip-updates[bot]": "true",
 		"t7-companion-maintainer[bot]": "false", "octo": "false",
@@ -39,25 +37,17 @@ func TestABotsPullRequestRunsEveryGateButTheTitles(t *testing.T) {
 
 const dependabot = "dependabot[bot]"
 
-// WHY: a pull request as GitHub lists it: who opened it and the files it
-// changes; the caller's updates bot; and the base's
+// WHY: a pull request: who opened it and the files it changes, a name
+// "a->b" renaming a to b; the caller's updates bot; and the base's
 // .rumblestrip/gates.json, if any.
 type botPR struct {
 	author, updatesBot string
-	files              []map[string]string
+	files              []string
 	offFile            string
 }
 
-func changed(name string) map[string]string {
-	return map[string]string{"filename": name, "status": "modified"}
-}
-
-func renamed(from, to string) map[string]string {
-	return map[string]string{"filename": to, "previous_filename": from, "status": "renamed"}
-}
-
 // WHY: the step's docker runs the rumblestrip built here, as the image
-// would.
+// would, in the workspace it mounts.
 const dockerFake = `docker() {
   echo "docker $*" >> "$LOG"
   while [ "$1" != "$IMAGE" ]; do shift; done
@@ -66,24 +56,36 @@ const dockerFake = `docker() {
 }
 `
 
-// WHY: GitHub answers the files the change touches, and the base's .rumblestrip/gates.json as its contents API gives a file, base64
-// in lines of 60 characters, or a 404 without one.
-func (pr botPR) github(t *testing.T) github {
+// WHY: the pull request as the first job checks it out, at its head: the
+// base's files, then the change's on top. It returns the checkout and the
+// base's commit.
+func (pr botPR) checkout(t *testing.T) (string, string) {
 	t.Helper()
-	off := httpError(404, "Not Found")
+	dir := t.TempDir()
+	gitIn(t, dir, "init", "-q")
+	files := map[string]string{"README.md": "notes\n"}
 	if pr.offFile != "" {
-		content := base64.StdEncoding.EncodeToString([]byte(pr.offFile))
-		var lines strings.Builder
-		for ; len(content) > 60; content = content[60:] {
-			lines.WriteString(content[:60] + "\n")
-		}
-		lines.WriteString(content + "\n")
-		off = jsonOf(t, map[string]string{"name": "gates.json", "path": ".rumblestrip/gates.json", "type": "file", "encoding": "base64", "content": lines.String()})
+		files[".rumblestrip/gates.json"] = pr.offFile
 	}
-	return fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/files?*", []string{jsonOf(t, pr.files)}},
-		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{off}},
-	)
+	for _, n := range pr.files {
+		from, _, _ := strings.Cut(n, "->")
+		files[from] = "package x // " + from + "\n"
+	}
+	writeFiles(t, dir, files)
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "-m", "base")
+	base := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
+	for _, n := range pr.files {
+		if from, to, renamed := strings.Cut(n, "->"); renamed {
+			writeFiles(t, dir, map[string]string{to: ""})
+			gitIn(t, dir, "mv", "-f", from, to)
+		} else {
+			writeFiles(t, dir, map[string]string{n: "package x // " + n + ", changed\n"})
+		}
+	}
+	gitIn(t, dir, "add", "-A")
+	gitIn(t, dir, "commit", "-q", "--allow-empty", "-m", "the change")
+	return dir, base
 }
 
 // WHY: what the gates step gives GitHub, whether the change is a bot's
@@ -94,15 +96,16 @@ type gatesPlan struct {
 	gates                []rscheck.Gate
 }
 
-// WHY: the version job's step picks the gates of the pull request, as
-// GitHub gives it here, with the rumblestrip its image would run.
+// WHY: the version job's step picks the gates of the pull request, checked
+// out here, with the rumblestrip its image would run.
 func (pr botPR) plan(t *testing.T) gatesPlan {
 	t.Helper()
+	dir, base := pr.checkout(t)
 	out := filepath.Join(t.TempDir(), "output")
-	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
-	stdout, code, log := runStep(t, step.with(dockerFake, pr.github(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot, "PR=1", "HEAD_SHA=c1",
-		"BASE_SHA=b1", "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
-	if want := "docker run --rm --env GH_TOKEN ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip ci gates --repo o/r --pr 1 --author " + pr.author + " "; code != 0 || !strings.Contains(log, want) {
+	step := stepRun(t, checkWorkflow, "Which gates judge this change?").in(dir)
+	stdout, code, log := runStep(t, step.with(dockerFake, fakeGitHub(t)), "AUTHOR="+pr.author, "UPDATES_BOT="+pr.updatesBot,
+		"BASE_SHA="+base, "IMAGE=ghcr.io/mcreaper/rumblestrip:sha-abc", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
+	if want := " --workdir /work ghcr.io/mcreaper/rumblestrip:sha-abc rumblestrip ci gates --author " + pr.author + " "; code != 0 || !strings.Contains(log, want) {
 		t.Fatalf("the gates step: exit %d, want it to run %q\n%s\n%s", code, want, stdout, log)
 	}
 	p := gatesPlan{log: log}
@@ -140,10 +143,10 @@ func TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec(t *testing.T) {
 	if got := plannedGates(t, "false", "features/notes.feature", "features/notes_test.go"); !slices.Equal(got, spec) {
 		t.Errorf("a spec's pull request runs %v, want %v", got, spec)
 	}
-	for _, files := range [][]map[string]string{
-		{changed("features/notes.feature"), changed("internal/notes/notes.go")},
-		// WHY: GitHub names a file renamed into features/ by its old path too.
-		{renamed("internal/notes/notes_test.go", "features/notes_test.go")},
+	for _, files := range [][]string{
+		{"features/notes.feature", "internal/notes/notes.go"},
+		// WHY: git names a file renamed into features/ by its old path too.
+		{"internal/notes/notes_test.go->features/notes_test.go"},
 		{},
 	} {
 		if p := (botPR{author: "octo", files: files}).plan(t); len(p.gates) != 19 {
@@ -166,10 +169,7 @@ func plannedGates(t *testing.T, update string, files ...string) []string {
 // with update true, Dependabot's.
 func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gate {
 	t.Helper()
-	pr := botPR{author: "octo", files: []map[string]string{}}
-	for _, name := range names {
-		pr.files = append(pr.files, changed(name))
-	}
+	pr := botPR{author: "octo", files: names}
 	if update == "true" {
 		pr.author = dependabot
 	}
@@ -185,7 +185,7 @@ func plannedGateJobs(t *testing.T, update string, names ...string) []rscheck.Gat
 // The run's summary says which, and why, so off never passes for green.
 func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 	parallel(t)
-	p := botPR{author: "octo", files: []map[string]string{changed("internal/x.go")}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
+	p := botPR{author: "octo", files: []string{"internal/x.go"}, offFile: `{"off": {"go-arch-lint": "Rumblestrip is laid out by command"}}`}.plan(t)
 	for _, g := range p.gates {
 		if g.ID == "go-arch-lint" {
 			t.Errorf("a gate the owner turned off has a job: %v", p.gates)
@@ -197,54 +197,33 @@ func TestAGateTheOwnerTurnedOffGetsNoJob(t *testing.T) {
 }
 
 // WHY: a change to the workflows, Rumblestrip's pin say, is the owner's to
-// merge, as Rumblestrip's App may not change the CI: on any page of the
-// files GitHub lists, and by a renamed file's old path too.
+// merge, as Rumblestrip's App may not change the CI, by a renamed file's
+// old path too.
 func TestTheGatesStepSaysWhenAChangeTouchesTheWorkflows(t *testing.T) {
 	parallel(t)
-	many := make([]map[string]string, 0, 100)
-	for i := range 100 {
-		many = append(many, changed(fmt.Sprintf("internal/notes/n%d.go", i)))
-	}
 	for name, c := range map[string]struct {
-		pages [][]map[string]string
+		files []string
 		ci    string
 	}{
-		"a Go file":                     {[][]map[string]string{{changed("internal/notes/notes.go")}}, "false"},
-		"Rumblestrip's pin":             {[][]map[string]string{{changed(".github/workflows/rumblestrip.yml")}}, "true"},
-		"a workflow moved out":          {[][]map[string]string{{renamed(".github/workflows/ci.yml", "ci/ci.yml")}}, "true"},
-		"a workflow on the second page": {[][]map[string]string{many, {changed(".github/workflows/rumblestrip.yml")}}, "true"},
+		"a Go file":            {[]string{"internal/notes/notes.go"}, "false"},
+		"Rumblestrip's pin":    {[]string{".github/workflows/rumblestrip.yml"}, "true"},
+		"a workflow moved out": {[]string{".github/workflows/ci.yml->ci/ci.yml"}, "true"},
 	} {
-		pages := make([]string, 0, len(c.pages))
-		for _, p := range c.pages {
-			pages = append(pages, jsonOf(t, p))
-		}
-		gh := fakeGitHub(t,
-			route{"GET repos/o/r/pulls/1/files?*", pages},
-			route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{httpError(404, "Not Found")}},
-		)
-		out := filepath.Join(t.TempDir(), "output")
-		stdout, code, _ := runStep(t, stepRun(t, checkWorkflow, "Which gates judge this change?").with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1",
-			"IMAGE=img", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
-		if code != 0 || !strings.Contains(readFile(t, out), "\nci="+c.ci+"\n") {
-			t.Errorf("%s: exit %d, want ci=%s:\n%s\n%s", name, code, c.ci, readFile(t, out), stdout)
+		if p := (botPR{author: "octo", files: c.files}).plan(t); p.ci != c.ci {
+			t.Errorf("%s: ci=%s, want %s", name, p.ci, c.ci)
 		}
 	}
 }
 
-// WHY: a failed read of the base's file is no file: the step stops rather
-// than run with no gate off, or with whatever GitHub printed.
-func TestTheGatesStepStopsWhenGitHubFailsToGiveTheOffFile(t *testing.T) {
+// WHY: a base git can't find stops the step rather than plan on nothing.
+func TestTheGatesStepStopsWhenGitCantReadTheBase(t *testing.T) {
 	parallel(t)
-	step := stepRun(t, checkWorkflow, "Which gates judge this change?")
-	gh := fakeGitHub(t,
-		route{"GET repos/o/r/pulls/1/files?*", []string{`[{"filename": "internal/x.go", "status": "modified"}]`}},
-		route{"GET repos/o/r/contents/.rumblestrip/gates.json?ref=b1", []string{httpError(403, "Resource not accessible by integration")}},
-	)
+	dir, _ := (botPR{author: "octo", files: []string{"internal/x.go"}}).checkout(t)
 	out := filepath.Join(t.TempDir(), "output")
-	stdout, code, _ := runStep(t, step.with(dockerFake, gh), "AUTHOR=octo", "PR=1", "HEAD_SHA=c1", "BASE_SHA=b1", "IMAGE=img",
-		"RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
-	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "gh: Resource not accessible by integration (HTTP 403)") {
-		t.Errorf("exit %d, output written %v; want the step to stop before any output, with GitHub's words:\n%s", code, err == nil, stdout)
+	stdout, code, _ := runStep(t, stepRun(t, checkWorkflow, "Which gates judge this change?").in(dir).with(dockerFake, fakeGitHub(t)),
+		"AUTHOR=octo", "BASE_SHA="+strings.Repeat("ab", 20), "IMAGE=img", "RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
+	if _, err := os.Stat(out); code == 0 || err == nil {
+		t.Errorf("exit %d, output written %v; want the step to stop before any output:\n%s", code, err == nil, stdout)
 	}
 }
 

@@ -178,7 +178,7 @@ func runGates(ctx context.Context, o Options, gs []gate) []Result {
 // file (see guardGate). Locally, the tree's decides.
 func turnedOff(ctx context.Context, o Options) (map[string]string, []string, error) {
 	if o.PullRequest {
-		return offAt(ctx, o.Dir, o.Base)
+		return OffAt(ctx, o.Dir, o.Base)
 	}
 	off, err := TurnedOff(o.Dir)
 	return off, nil, err

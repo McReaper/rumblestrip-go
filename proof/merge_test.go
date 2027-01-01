@@ -132,8 +132,8 @@ func TestTheMergeJobStopsWhenRumblestripNamedNoRelease(t *testing.T) {
 // at zero, before any call to GitHub; a commit named 0 is a name.
 func TestCICommandsSayWhichFlagNamesNothing(t *testing.T) {
 	parallel(t)
-	out, code := runRumblestrip(t, t.TempDir(), "ci", "gates", "--repo", "o/r", "--pr", "0", "--author", "octo", "--base", "0", "--head", "")
-	if code != 1 || !strings.Contains(out, "rumblestrip ci gates: name --pr, --head\n") {
+	out, code := runRumblestrip(t, t.TempDir(), "ci", "merge", "--repo", "o/r", "--pr", "0", "--head", "", "--default", "0", "--owner", "octo")
+	if code != 1 || !strings.Contains(out, "rumblestrip ci merge: name --pr, --head\n") {
 		t.Errorf("exit %d, want it to name --pr and --head alone:\n%s", code, out)
 	}
 }
