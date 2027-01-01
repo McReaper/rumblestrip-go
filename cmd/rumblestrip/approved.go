@@ -14,8 +14,7 @@ import (
 // WHY: the pull request, and where its approved commits' trees go, if
 // anywhere.
 type approvedOptions struct {
-	pr    approved.PullRequest
-	trees string
+	pr approved.PullRequest
 }
 
 func approvedCommand(out io.Writer) *cobra.Command {
@@ -26,7 +25,6 @@ func approvedCommand(out io.Writer) *cobra.Command {
 	cmd.Flags().StringVar(&o.pr.Repo, "repo", "", "the pull request's repository, owner/name")
 	cmd.Flags().IntVar(&o.pr.Number, "pr", 0, "the pull request's number")
 	cmd.Flags().StringVar(&o.pr.Owner, "owner", "", "the owner's GitHub login, whose reviews alone count")
-	cmd.Flags().StringVar(&o.trees, "trees", "", "write each commit's tree in this directory, as rumblestrip review --approved-trees reads them")
 	return cmd
 }
 
@@ -39,9 +37,6 @@ func runApproved(cmd *cobra.Command, out io.Writer, o approvedOptions) error {
 	}
 	api := ghapi.Retrying{API: ghapi.GH{}}
 	commits, err := approved.Commits(cmd.Context(), api, pr)
-	if err == nil && o.trees != "" {
-		err = approved.Trees{API: api, Repo: pr.Repo, Dir: o.trees, Notice: cmd.ErrOrStderr()}.Write(cmd.Context(), commits)
-	}
 	if err != nil || len(commits) == 0 {
 		return err
 	}
