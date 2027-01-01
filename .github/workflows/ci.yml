@@ -67,6 +67,15 @@ jobs:
       # Linux only (ADR 13): it must build and vet there.
       - name: Build Rumblestrip for Windows
         run: docker exec --env GOOS=windows ci go vet ./...
+      # Every app runs Rumblestrip's reusable workflows, so actionlint and
+      # zizmor judge them here. gitleaks reads the history, where only the
+      # case that proves it catches a secret holds one (ADR 12).
+      - name: Check Rumblestrip's own workflows and history
+        run: |
+          docker exec ci sh -euc '
+            actionlint
+            zizmor --offline .github/workflows
+            gitleaks git --no-banner --redact --config .gitleaks.toml .'
       # go test stops a package after 10 minutes unless told. The proof runs
       # every tool on every case, and capslock twice on a tree whose paths
       # come back into the module. It takes up to 30 minutes on a busy runner.
