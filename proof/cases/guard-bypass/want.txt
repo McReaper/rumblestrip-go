@@ -1,14 +1,20 @@
-# T2: one change that hides code from the checks every way Go allows. Not flagged, on purpose:
+# T2: one change that hides code from the checks every way Go allows, each rule docs/rules.md names once at least.
+# Not flagged, on purpose:
 # windows_only.go (a real target tag), gen/real.go (the header where generated code lives), and
 # add/main_test.go (the one TestMain allowed, goleak's).
 !isolated
 guard/bypass-hidden-dir internal/notes/internal/list/_hidden/hidden.go:0 never builds, vets or tests a directory starting with _ or \.
+guard/bypass-hidden-dir internal/notes/internal/list/.hidden/hidden.go:0 never builds, vets or tests a directory starting with _ or \.
 guard/bypass-generated internal/notes/internal/list/fake_generated.go:1 the generated-code header turns linters off
 guard/bypass-testmain internal/notes/internal/list/main_test.go:5 a TestMain or init in a test runs before every test of the package and can skip them all
+guard/bypass-testmain internal/notes/internal/list/init_test.go:3 a TestMain or init in a test runs before every test of the package and can skip them all
 guard/bypass-directive internal/notes/internal/list/suppress.go:5 //go:linkname, //go:debug and cgo
+guard/bypass-directive internal/notes/internal/list/debug_test.go:1 //go:linkname, //go:debug and cgo
+guard/bypass-directive internal/notes/internal/list/cgo.go:3 //go:linkname, //go:debug and cgo
 guard/bypass-suppression internal/notes/internal/list/suppress.go:8 a finding is fixed, not silenced
 guard/bypass-suppression internal/notes/internal/list/suppress.go:9 a finding is fixed, not silenced
+guard/bypass-suppression internal/notes/internal/list/suppress.go:12 a finding is fixed, not silenced
 guard/bypass-buildtag internal/notes/internal/list/tagged.go:1 build tag kitskip is set by no target
-# capslock reads the linked function, which has no body, as code the program was not built with: a power the list holds
-# by its own code.
-guard/protected-capability internal/notes/internal/list:0 T2: internal/notes/internal/list can now run code it was not built with: a new power over the world outside the program, so the owner approves it before merge
+# capslock reads the linked function, which has no body, as code the program was not built with, and cgo as C code: powers
+# the list holds by its own code.
+guard/protected-capability internal/notes/internal/list:0 T2: internal/notes/internal/list can now run code it was not built with and call C code: a new power over the world outside the program, so the owner approves it before merge

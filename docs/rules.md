@@ -102,7 +102,7 @@ Drift (C2): the agent bends tests, thresholds and suppressions to get green.
   - `.claude/settings.json` holds the deny rules.
   - Proof: `TestThePreToolHookRefusesAGestureAndACommitWithAStagedSecret`, `TestThePreToolHookRefusesAPushToTheDefaultBranchWhateverItsName`, `TestThePostEditHookTellsTheAgentWhatItsEditBroke`, `TestThePreToolHookChecksTheWorkBeforeItIsPushed`, `TestThePreToolHookJudgesAnEditWhereItWrites`, `TestThePreToolHookLetsTheAgentEditTheGatesAndNoOtherHarnessFile`, `TestTheAgentSettingsDenyBypassesAndThePluginRunsRumblestripsHooks`, `TestTheAgentSettingsLetTheAgentEditTheGatesAndNoOtherRumblestripFile`, `TestThePluginShipsWhatItsManifestsAndHooksName`.
 
-Left to review: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
+Uncovered: the rare change to a rule. A pull request runs its own workflows, so CODEOWNERS on `.github/` stops a weakened CI.
 
 ## T3: review stays small (blocking)
 
@@ -112,7 +112,7 @@ Drift (C1): the owner can't read what the agent writes.
   - `rumblestrip review` posts the review sheet. It holds a status line, the spec's scenarios added, changed or removed, and one line for each other change of the owner's, a new dependency with its license.
   - Proof: `t2-review-sheet`, `guard-gates-off`, `TestReviewWritesTheSheetForThePullRequest`, `TestReviewSaysWhereTheOwnersApprovalStands`, `TestReviewListsWhatTheOwnerMustRead`.
 - **A pull request that changes the spec changes nothing else**, or code merges unread. CI checks it, running only the gates that judge the spec.
-  - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
+  - Proof: `guard-spec-alone`, `TestCheckRefusesAPullRequestThatChangesTheSpecAndTheCode`, `TestTheGuardListsAPullRequestsRuleApart`, `TestASpecsPullRequestRunsOnlyTheGatesThatJudgeTheSpec`.
 - **A run says what failed without its log.**
   - Check's summary lists each failing gate, what it found and who fixes it. Each finding is an annotation on its line.
   - Proof: `TestCheckAnnotatesEachFindingsLineAndWritesTheOwnersSummary`, `TestCheckSaysWhichTestFailedWhereAndWhy`, `TestTheCheckJobNamesTheGatesThatFailedAndSaysWhatComesNext`.
@@ -184,7 +184,7 @@ Drift: comments that paraphrase the code, names that stutter.
 - `rumblestrip-vet pkgname` refuses stuttering names and `utils` packages.
 - gofumpt and goimports.
 
-Proof: `m2-readability`, `e7-names`, `fmt-formatting`. Left to review: names, by sample.
+Proof: `m2-readability`, `e7-names`, `fmt-formatting`. Uncovered: names, by sample.
 
 ## M3: consistency (partial)
 
@@ -203,7 +203,7 @@ Proof: `m3-consistency`, `m3-libraries`.
 - `rumblestrip sweep` refuses a domain rule copied outside the domain. Slices may share code.
 - Plumbing has one home, `internal/platform/`. Elsewhere, forbidigo refuses `os.Rename`, `os.CreateTemp`, `os.Root.Rename` and `filepath.Rel`, and depguard `x/sys/unix`.
 
-Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left to review: a rule rewritten another way.
+Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Uncovered: a rule rewritten another way.
 
 ## M5: minimality (partial)
 
@@ -213,7 +213,7 @@ Proof: `m4-duplication`, `m4-copied-rule`, `m4-domain-copy`, `m4-plumbing`. Left
   - code only tests reach, methods included;
   - names a module's inside exports though only their own package uses them.
 
-Proof: `m5-minimality`, `m5-deadcode`, `m5-only-tests`. Left to review: speculative abstractions.
+Proof: `m5-minimality`, `m5-deadcode`, `m5-only-tests`. Uncovered: speculative abstractions.
 
 ## M7: diagnosability (partial)
 
@@ -224,7 +224,7 @@ Proof: `m5-minimality`, `m5-deadcode`, `m5-only-tests`. Left to review: speculat
 - `rumblestrip sweep` refuses a log message written twice.
 - forbidigo allows `panic` and `recover` in the platform only, and `os.Exit` in main only.
 
-Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Left to review: whether an event deserves a log.
+Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Uncovered: whether an event deserves a log.
 
 ## M8, S10: dependencies and supply chain (blocking)
 
@@ -235,7 +235,7 @@ Proof: `m7-diagnosability`, `m7-duplicate-messages`, `m3-libraries`. Left to rev
 - `rumblestrip init` has Renovate propose each update a week after release.
 - A bot's update runs every gate but the title's, which the bot writes. Its comment comes only when something of the owner's waits.
 
-Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolchain-removed`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsPullRequestRunsEveryGateButTheTitles`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Left to review: every new module.
+Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolchain-removed`, `ci-workflow`, `TestRumblestripRunsTheVersionsToolsTxtPins`, `TestABotsPullRequestRunsEveryGateButTheTitles`, `TestABotsDependencyUpdateGetsACommentOnlyWhenSomethingWaitsForTheOwner`, `TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner`. Uncovered: every new module.
 
 ## M9: traced intent (partial)
 
@@ -245,7 +245,7 @@ Proof: `m8-vulnerable-dep`, `m8-untidy`, `t2-gomod`, `guard-gomod`, `guard-toolc
   - A change with no code owes none: it gives a doc nothing new to contradict.
   - `.rumblestrip/reread.jsonl` records the rereads.
 
-Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Left to review: whether a reread doc says what the code does.
+Proof: `m9-docs-due`, `m9-docs-reread`, `m9-docs-no-code`, `guard-reread-skip`, `TestTheAppCodeOwnersLeaveTheRereadsToTheAgent`. Uncovered: whether a reread doc says what the code does.
 
 ## M10: testability (blocking)
 
@@ -264,7 +264,7 @@ Proof: `m10-testability`.
 - nilaway.
 - `go test -race`, on Linux.
 
-Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths no test runs.
+Proof: `m11-robustness`, `m11-nil`, `m11-race`. Uncovered: races in paths no test runs.
 
 ## E1, E2, E7: boundaries and structure (blocking)
 
@@ -276,11 +276,11 @@ Proof: `m11-robustness`, `m11-nil`, `m11-race`. Left to review: races in paths n
   - every package sits in the layout, and `cmd/` holds only programs of 6 functions at most.
 - `AGENTS.md` says where code goes, and the Docs gate checks its paths exist.
 
-Proof: `e1-boundaries`, `e1-agents-paths`, `e7-wiring`. Left to review: where a new feature goes.
+Proof: `e1-boundaries`, `e1-agents-paths`, `e7-wiring`. Uncovered: where a new feature goes.
 
 ## E3: additive extension (guided)
 
-The template's reference slices, `add` and `list`, show where a feature goes. Left to review: changes to shared code.
+The template's reference slices, `add` and `list`, show where a feature goes. Uncovered: changes to shared code.
 
 An app's copy of the template drifts: a platform change reaches it by hand.
 
@@ -350,6 +350,8 @@ testpackage wants black-box `_test` packages, and there are no mocks. Proof: `e6
 | Dockerfiles, IaC | out of target (S9) |
 
 ## What stays uncovered
+
+What a criterion marks "Uncovered" no check reads, and no scan yet (#28).
 
 - **Semantic duplication:** dupl only sees tokens.
 - **Equivalent mutants:** that's why the gate is a score.

@@ -1,6 +1,7 @@
 package staledocs_test
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -93,6 +94,34 @@ func TestASecondRereadOnTheSameDayCounts(t *testing.T) {
 	}
 	if got := paths(r.Required()); got != "" {
 		t.Errorf("Required, README.md reread again the same day: %q, want none", got)
+	}
+}
+
+// WHY: rules.md says a doc is due once a quarter of the code has changed
+// since its reread: 25% owes the reread and 24% doesn't, so a share
+// loosened fails here (#315). Lines added count against the code as it is.
+func TestADocIsDueOnceAQuarterOfTheCodeChanged(t *testing.T) {
+	lines := func(from, to int) string {
+		var b strings.Builder
+		for i := from; i < to; i++ {
+			fmt.Fprintf(&b, "var v%d = %d\n", i, i)
+		}
+		return b.String()
+	}
+	for added, due := range map[int]string{33: "", 34: "README.md"} {
+		dir := app(t, "README.md")
+		write(t, filepath.Join(dir, "app.go"), "package app\n"+lines(1, 100))
+		gitIn(t, dir, "commit", "-q", "-am", "a hundred lines")
+		reread(t, dir, rereading{firstReread, []string{"README.md"}})
+		gitIn(t, dir, "checkout", "-q", "-b", "change")
+		write(t, filepath.Join(dir, "app.go"), "package app\n"+lines(1, 100+added))
+		r, err := staledocs.Status(t.Context(), dir, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := paths(r.Required()); got != due {
+			t.Errorf("%d lines added to a hundred: owed %q, want %q", added, got, due)
+		}
 	}
 }
 

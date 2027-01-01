@@ -86,7 +86,7 @@ func runGuard(ctx context.Context, out io.Writer, o guardOptions) error {
 }
 
 func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int) error {
-	var broken, approval, info, notes []guard.Finding
+	var broken, approval, info, notes, pull []guard.Finding
 	for _, f := range findings {
 		switch {
 		case guard.NeedsApproval(f):
@@ -95,12 +95,15 @@ func (o guardOptions) report(out io.Writer, findings []guard.Finding, files int)
 			info = append(info, f)
 		case guard.Warns(f):
 			notes = append(notes, f)
+		case guard.PullRequestOnly(f):
+			pull = append(pull, f)
 		default:
 			broken = append(broken, f)
 		}
 	}
 	var b strings.Builder
 	section(&b, "Blocking: fix these", broken)
+	section(&b, "For the pull request: CI fails it, judged against the pull request's own base", pull)
 	section(&b, "Needs the owner's approval before merge (CI holds the change until then)", approval)
 	section(&b, "For the owner to read on the review sheet, with nothing to approve", info)
 	section(&b, "Notes: nothing fails, but split the change when you can", notes)

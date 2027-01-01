@@ -31,6 +31,17 @@ func caseNamed(t *testing.T, name string) trialCase {
 	return trialCase{}
 }
 
+// WHY: locally the guard fails only on what fails wherever it runs. A
+// rule CI judges against the pull request's own base, a spec changed with
+// the code, is listed apart, and counted as no blocking finding (#300).
+func TestTheGuardListsAPullRequestsRuleApart(t *testing.T) {
+	parallel(t)
+	out, code := guardRun(t, changeOf(t, caseNamed(t, "guard-spec-alone")))
+	if code != 0 || !strings.Contains(out, "For the pull request: CI fails it") || strings.Contains(out, "Blocking: fix these") || !strings.Contains(out, ": 0 blocking,") {
+		t.Errorf("exit %d, want 0 and the spec's rule apart, no blocking one:\n%s", code, out)
+	}
+}
+
 // WHY: a guard that fails locally on a changed test pushed an agent to
 // bend the code to fit a wrong test (crash test r2-envtest). A protected
 // change fails neither the guard nor CI's Guard gate: it is reported for
