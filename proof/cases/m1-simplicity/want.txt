@@ -1,6 +1,8 @@
-# M1: a function too complex to read at once (gocognit), with five parameters, over 30 lines, and a file over 300 code lines (revive).
+# M1: a function too complex to read at once (gocognit), with four parameters, a test helper with four too, over 30 lines,
+# and a file over 300 code lines (revive). Each limit is pinned: one loosened by one fails the case.
 golangci/gocognit internal/notes/internal/m1case/m1.go:3 cognitive complexity 11 of func `Grade` is high \(> 10\)
-golangci/revive internal/notes/internal/m1case/long_file.go:306 file\-length\-limit: file length is 305 lines, which exceeds the limit o
-golangci/revive internal/notes/internal/m1case/m1.go:37 argument\-limit: maximum number of arguments per function exceeded; max
+golangci/revive internal/notes/internal/m1case/long_file.go:306 file\-length\-limit: file length is 305 lines, which exceeds the limit of 300
+golangci/revive internal/notes/internal/m1case/m1.go:37 argument\-limit: maximum number of arguments per function exceeded; max 3 but got 4
 golangci/revive internal/notes/internal/m1case/m1.go:41 function\-length: maximum number of lines per function exceeded; max 30
 rumblestrip-vet/nesting internal/notes/internal/m1case/m1.go:29 M1: control flow nested 3 deep, the limit is 2
+golangci/revive internal/notes/internal/m1case/m1_test.go:5 argument\-limit: maximum number of arguments per function exceeded; max 3 but got 4

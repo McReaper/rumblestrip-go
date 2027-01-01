@@ -34,8 +34,8 @@ func Deep(rows [][]int) int {
 	return n
 }
 
-func Five(a, b, c, d, e int) int {
-	return a + b + c + d + e
+func Four(a, b, c, d int) int {
+	return a + b + c + d
 }
 
 func Long() int {
