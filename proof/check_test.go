@@ -128,6 +128,30 @@ func TestAPullRequestCantTurnOffItsOwnGate(t *testing.T) {
 	}
 }
 
+// WHY: a pull request answers for the lines it changes (ADR 15). What the
+// base already had, on a line the change leaves, fails nothing there, the
+// rest of its file included; a line it modifies answers for its findings.
+// Locally, the whole code is judged, as each night.
+func TestAPullRequestAnswersForTheLinesItChanges(t *testing.T) {
+	parallel(t)
+	dir := changeOf(t, caseNamed(t, "e1-boundaries"))
+	gitIn(t, dir, "branch", "-f", "base", "HEAD")
+	compare := "internal/notes/internal/domain/compare.go"
+	old := readFile(t, filepath.Join(dir, compare))
+	commitFile(t, dir, map[string]string{compare: strings.Replace(old, "cmp.Equal(a, b)", "cmp.Equal(b, a)", 1)})
+	pr := []string{"check", "--only", "go-arch-lint", "--base", "base", "--pull-request"}
+	if out, code := runRumblestrip(t, dir, pr...); code != 0 {
+		t.Errorf("a pull request that leaves the base's findings' lines: exit %d, want 0\n%s", code, out)
+	}
+	if out, code := runRumblestrip(t, dir, "check", "--only", "go-arch-lint", "--base", "base"); code != 1 || strings.Count(out, ": E") != 6 {
+		t.Errorf("the same change, checked locally: exit %d, want 1 and the base's six findings\n%s", code, out)
+	}
+	commitFile(t, dir, map[string]string{compare: strings.Replace(old, `import "github.com/google/go-cmp/cmp"`, `import cmp "github.com/google/go-cmp/cmp"`, 1)})
+	if out, code := runRumblestrip(t, dir, pr...); code != 1 || strings.Count(out, ": E") != 1 || !strings.Contains(out, compare+":3") {
+		t.Errorf("a pull request that modifies a finding's line: exit %d, want 1 and that finding alone\n%s", code, out)
+	}
+}
+
 // WHY: a pull request's own gates file takes effect once merged, so the
 // guard checks it now: a gate it can't name, a reason it lacks or broken
 // JSON fails it. What the base's file holds that this Rumblestrip can't

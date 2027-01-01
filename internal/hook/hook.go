@@ -161,19 +161,20 @@ func PostEdit(ctx context.Context, h Input) (string, error) {
 	if !check.Compiles(ctx, root, pattern) {
 		return "", nil
 	}
-	o := check.Options{Dir: root}
+	o := check.Options{Dir: root, Base: launch.Base(ctx, root, ""), Lines: true}
 	return feedback(check.Package(ctx, o, pattern)), nil
 }
 
 // WHY: the work leaves the machine as the merge check will judge it:
-// rumblestrip check runs, with its defaults, before each push, and what
-// fails refuses the push. A check that can't run refuses it too.
+// rumblestrip check runs, with its defaults, on the lines the change adds
+// or modifies, before each push, and what fails refuses the push. A check
+// that can't run refuses it too.
 func beforePush(ctx context.Context, dir string, o check.Options) string {
 	o.Dir = dir
 	if root, err := moduleRoot(dir); err == nil {
 		o.Dir = root
 	}
-	o.Base = launch.Base(ctx, o.Dir, "")
+	o.Base, o.Lines = launch.Base(ctx, o.Dir, ""), true
 	results, err := check.Run(ctx, o)
 	if err != nil {
 		return "rumblestrip: the check before the push couldn't run: " + err.Error() + "\n"
