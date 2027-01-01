@@ -129,14 +129,24 @@ func shellScripts(dir string, files []string) (scripts []string, err error) {
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	for _, f := range files {
-		if path.Ext(f) == ".sh" || path.Ext(f) == "" && hasShellShebang(root, f) {
+		if shellExt(path.Ext(f)) || path.Ext(f) == "" && hasShellShebang(root, f) {
 			scripts = append(scripts, f)
 		}
 	}
 	return scripts, nil
 }
 
-var shellShebang = regexp.MustCompile(`^#!\s*(/bin/|/usr/bin/env\s+)(ba|da|k)?sh\b`)
+// WHY: a shell script goes by one of the names shellcheck reads, or has
+// none and a shebang naming such a shell, by any path, through env -S too.
+func shellExt(ext string) bool {
+	switch ext {
+	case ".sh", ".bash", ".dash", ".ksh":
+		return true
+	}
+	return false
+}
+
+var shellShebang = regexp.MustCompile(`^#!\s*(\S*/)?(env\s+(-S\s+)?)?(ba|da|k)?sh\b`)
 
 func hasShellShebang(root *os.Root, f string) bool {
 	file, err := root.Open(f)
