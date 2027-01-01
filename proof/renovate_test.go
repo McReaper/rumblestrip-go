@@ -175,8 +175,9 @@ func groups(re *regexp.Regexp, match []string) map[string]string {
 }
 
 // WHY: an app's updates come from Renovate, as Rumblestrip's do: each a
-// week after its release, held back until then, the Go modules in one pull
-// request, and the pins, Rumblestrip's in every caller with the actions',
+// week after its release, a group taking each member's newest release a
+// week old, so one fresh release holds no other back (#327), the Go
+// modules in one pull request, and the pins, Rumblestrip's in every caller with the actions',
 // in another. None merges by Renovate or by GitHub's auto-merge:
 // Rumblestrip's Merge merges a green update of the modules, and the owner
 // merges the pins, which change the CI.
@@ -207,8 +208,8 @@ func TestTheAppsRenovateWaitsAWeekAndLeavesThePinsToTheOwner(t *testing.T) {
 			}
 		}
 	}
-	if config.MinimumReleaseAge != "7 days" || config.InternalChecksFilter != "strict" || config.Automerge || config.PlatformAutomerge != nil {
-		t.Errorf("the app's renovate.json waits %q, holds an update back until then: %q, merges everything: %t, asks GitHub's auto-merge: %v", config.MinimumReleaseAge, config.InternalChecksFilter, config.Automerge, config.PlatformAutomerge)
+	if config.MinimumReleaseAge != "7 days" || config.InternalChecksFilter != "flexible" || config.Automerge || config.PlatformAutomerge != nil {
+		t.Errorf("the app's renovate.json waits %q, takes a group's releases a week old: %q, merges everything: %t, asks GitHub's auto-merge: %v", config.MinimumReleaseAge, config.InternalChecksFilter, config.Automerge, config.PlatformAutomerge)
 	}
 	if !slices.Equal(config.EnabledManagers, []string{"gomod", "github-actions", "custom.regex"}) {
 		t.Errorf("the app's renovate.json runs %q, want the Go modules and the pins alone, in the workflows and the settings, the updates the merge check takes as such", config.EnabledManagers)
