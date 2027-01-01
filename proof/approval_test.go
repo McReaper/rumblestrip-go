@@ -7,19 +7,29 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
-// WHY: the workflow writes, for each commit the owner approved, its tree
-// as `<blob> <path>` lines from GitHub's API, in a file named by the
-// commit; this writes the same from git.
-func approveHead(t *testing.T, dir, trees string) {
+// WHY: the workflow writes, for each commit the owner approved, what it
+// does to each file as `<change id> <path>` lines, from GitHub's diff
+// against the base, in a file named by the commit; this writes the same
+// from git.
+func approveHead(t *testing.T, dir, edits string) {
 	t.Helper()
-	tree := gitOutput(t, dir, "ls-tree", "-r", "--format=%(objectname) %(path)", "HEAD")
-	if err := os.MkdirAll(trees, 0o750); err != nil {
+	p, err := git.ParsePatch(gitOutput(t, dir, "diff", "--no-prefix", "base", "HEAD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lines strings.Builder
+	for _, f := range p.Files() {
+		lines.WriteString(git.ChangeID(p.Gone[f], p.Added[f]) + " " + f + "\n")
+	}
+	if err := os.MkdirAll(edits, 0o750); err != nil {
 		t.Fatal(err)
 	}
 	commit := strings.TrimSpace(gitOutput(t, dir, "rev-parse", "HEAD"))
-	if err := os.WriteFile(filepath.Join(trees, commit), []byte(tree), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(edits, commit), []byte(lines.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -36,10 +46,10 @@ func gitOutput(t *testing.T, dir string, args ...string) string {
 }
 
 // WHY: the review sheet's job posts the owner's approval status from what
-// review prints, given the trees of the commits they approved.
-func approvalOf(t *testing.T, dir, trees string) string {
+// review prints, given what the commits they approved do to each file.
+func approvalOf(t *testing.T, dir, edits string) string {
 	t.Helper()
-	out, code := runRumblestrip(t, dir, "review", "--base", "base", "--approval", "--approved-trees", trees)
+	out, code := runRumblestrip(t, dir, "review", "--base", "base", "--approval", "--approved-edits", edits)
 	if code != 0 {
 		t.Fatalf("rumblestrip review --approval: exit %d\n%s", code, out)
 	}
@@ -73,16 +83,43 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 		"guard-spec":      {nil, "features/notes.feature"},
 	} {
 		dir := changeOf(t, caseNamed(t, name))
-		trees := t.TempDir()
-		approveHead(t, dir, trees)
+		edits := t.TempDir()
+		approveHead(t, dir, edits)
 		commitFile(t, dir, c.after)
-		if got := approvalOf(t, dir, trees); got != "approved" {
+		if got := approvalOf(t, dir, edits); got != "approved" {
 			t.Errorf("%s: pushed again, the protected files as approved: %s, want approved", name, got)
 		}
 		commitFile(t, dir, map[string]string{c.touched: "Feature: Notes\n"})
-		if got := approvalOf(t, dir, trees); got != "waiting" {
+		if got := approvalOf(t, dir, edits); got != "waiting" {
 			t.Errorf("%s: %s touched after the approval: %s, want waiting", name, c.touched, got)
 		}
+	}
+}
+
+// WHY: an approval holds the change the owner read. A rebase onto a base
+// that changed other files keeps it. A branch that undoes what the base
+// changed in a protected file since, a conflict resolved the agent's way,
+// waits for the owner again (#292).
+func TestAnApprovalHoldsTheChangeTheOwnerRead(t *testing.T) {
+	parallel(t)
+	dir := changeOf(t, caseNamed(t, "guard-protected"))
+	edits := t.TempDir()
+	approveHead(t, dir, edits)
+	agents := readFile(t, filepath.Join(dir, "AGENTS.md"))
+	gitIn(t, dir, "checkout", "-q", "base")
+	commitFile(t, dir, map[string]string{"README.md": "notes, from the base\n"})
+	gitIn(t, dir, "checkout", "-q", "-")
+	gitIn(t, dir, "rebase", "-q", "base")
+	if got := approvalOf(t, dir, edits); got != "approved" {
+		t.Errorf("rebased onto a base that changed another file: %s, want approved", got)
+	}
+	gitIn(t, dir, "checkout", "-q", "base")
+	commitFile(t, dir, map[string]string{"AGENTS.md": gitOutput(t, dir, "show", "base:AGENTS.md") + "\nFrom the base.\n"})
+	gitIn(t, dir, "checkout", "-q", "-")
+	gitIn(t, dir, "reset", "-q", "--hard", "base")
+	commitFile(t, dir, map[string]string{"AGENTS.md": agents})
+	if got := approvalOf(t, dir, edits); got != "waiting" {
+		t.Errorf("the base's change to AGENTS.md undone by the branch: %s, want waiting", got)
 	}
 }
 
@@ -91,10 +128,10 @@ func TestTheMergeCheckKeepsAnApprovalWhileTheProtectedFilesStayAsApproved(t *tes
 func TestAnApprovedPowerIsAskedAgainAfterAPush(t *testing.T) {
 	parallel(t)
 	dir := changeOf(t, caseNamed(t, "guard-capability"))
-	trees := t.TempDir()
-	approveHead(t, dir, trees)
+	edits := t.TempDir()
+	approveHead(t, dir, edits)
 	commitFile(t, dir, map[string]string{"internal/notes/internal/infra/limit.go": "package infra\n\n// MaxNotes is how many notes a store keeps.\nconst MaxNotes = 1000\n"})
-	if got := approvalOf(t, dir, trees); got != "waiting" {
+	if got := approvalOf(t, dir, edits); got != "waiting" {
 		t.Errorf("other code after the approval: %s, want waiting", got)
 	}
 }
@@ -112,21 +149,21 @@ const (
 
 // WHY: only the owner's approvals since they last requested changes count:
 // another member's approval counts for nothing, and the owner's "changes
-// requested" withdraws theirs. Each approved commit's files stay approved,
-// an older head's included, but only an approval of the head approves the
-// head. A tree GitHub no longer gives, its 404, approves nothing, and the
-// step goes on. The owner's login is matched whatever its case. The reviews and
-// trees are GitHub's, recorded on the sandbox's pull request #49, then cut
-// down.
+// requested" withdraws theirs. Each approved commit's edits stay
+// approved, an older head's included, but only an approval of the head
+// approves the head. A commit GitHub no longer gives, its 404, approves
+// nothing, and the step goes on. The owner's login is matched whatever its
+// case. The reviews and the diffs are GitHub's, recorded on the sandbox's
+// pull request #49, then cut down.
 func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) {
 	parallel(t)
-	trees := map[string]string{
-		sandboxHead:  "02f7f8a0c04d78c8841f032168499502b9ee443c features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
-		sandboxOlder: "4dca50c1b06aa5d34770c865c9cf59296f814f37 features/notes.feature\na9be2e8566583e3c48b242ae58b1be2a9dcd2900 go.mod\n",
-	}
+	// WHY: both commits make the same change to the feature, which has one
+	// id however GitHub's hunks around it differ.
+	feature := "915d00199c51fcf1c26a2c610307d2173f4dc93b48f580c7823d5a0a657d722e features/notes.feature\n"
+	edits := map[string]string{sandboxHead: feature, sandboxOlder: feature}
 	for _, c := range []struct {
 		reviews, output string
-		trees           []string
+		edits           []string
 	}{
 		{"owner-approves-head", "approved=true", []string{sandboxOlder, sandboxHead}},
 		{"member-approves", "approved=false", nil},
@@ -136,42 +173,37 @@ func TestOnlyTheOwnersApprovalsSinceTheyLastRequestedChangesCount(t *testing.T) 
 	} {
 		got, dir, log := approvalStep(t, c.reviews)
 		want := map[string]string{}
-		for _, sha := range c.trees {
-			want[sha] = trees[sha]
+		for _, sha := range c.edits {
+			want[sha] = edits[sha]
 		}
-		if written := readTrees(t, dir); got != c.output || !maps.Equal(written, want) {
-			t.Errorf("%s: %q, trees %q; want %q, trees %q\n%s", c.reviews, got, written, c.output, want, log)
+		if written := readEdits(t, dir); got != c.output || !maps.Equal(written, want) {
+			t.Errorf("%s: %q, edits %q; want %q, edits %q\n%s", c.reviews, got, written, c.output, want, log)
 		}
 	}
 }
 
-// WHY: a commit whose tree GitHub no longer gives is still fetched, and the
-// run's log says what it approves no longer.
+// WHY: the run's log says what a commit GitHub no longer gives approves no
+// longer.
 func TestAnApprovedCommitGitHubLostApprovesNothing(t *testing.T) {
 	parallel(t)
 	_, _, log := approvalStep(t, "owner-approves-a-lost-commit")
-	for _, sha := range []string{sandboxLost, sandboxHead} {
-		if !strings.Contains(log, "fetch -q --no-tags origin "+sha+"\n") {
-			t.Errorf("approved commit %s isn't fetched:\n%s", sha, log)
-		}
-	}
-	if !strings.Contains(log, "::notice::GitHub gives no tree of approved commit "+sandboxLost+": what it approved holds no longer") {
+	if !strings.Contains(log, "::notice::GitHub gives no diff of approved commit "+sandboxLost+": what it approved holds no longer") {
 		t.Errorf("the step doesn't say the lost commit's files approve nothing:\n%s", log)
 	}
 }
 
-// WHY: only GitHub's 404 says a tree is gone. A tree GitHub fails to give
-// otherwise stops the step: the job never posts the owner's approval as
-// withdrawn because a call failed.
-func TestAFailedTreeStopsTheApprovalStep(t *testing.T) {
+// WHY: only GitHub's 404 says a commit is gone. A diff GitHub fails to
+// give otherwise stops the step: the job never posts the owner's approval
+// as withdrawn because a call failed.
+func TestAFailedDiffStopsTheApprovalStep(t *testing.T) {
 	parallel(t)
 	gh := fakeGitHub(t,
 		route{"GET repos/o/r/pulls/7/reviews?*", []string{readFile(t, filepath.Join("testdata", "approval", "reviews-owner-approves-head.json"))}},
-		route{"GET repos/o/r/git/trees/*", []string{httpError(403, "Resource not accessible by integration")}},
+		route{"GET repos/o/r/compare/*", []string{httpError(403, "Resource not accessible by integration")}},
 	)
 	step := stepRun(t, checkWorkflow, "Which commits has the owner approved?")
 	out := filepath.Join(t.TempDir(), "output")
-	stdout, code, _ := runStep(t, step.with(approvalStepFake, gh), "PR=7", "HEAD="+sandboxHead, "OWNER=mcreaper",
+	stdout, code, _ := runStep(t, step.with(approvalStepFake, gh), "PR=7", "HEAD="+sandboxHead, "BASE=main", "OWNER=mcreaper",
 		"RUMBLESTRIP="+built(t), "GITHUB_OUTPUT="+out)
 	if _, err := os.Stat(out); code == 0 || err == nil || !strings.Contains(stdout, "Resource not accessible by integration (HTTP 403)") {
 		t.Errorf("exit %d, output written %v; want the step to stop, with GitHub's words:\n%s", code, err == nil, stdout)
@@ -180,9 +212,9 @@ func TestAFailedTreeStopsTheApprovalStep(t *testing.T) {
 
 // WHY: the step runs as the review sheet's job runs it, on the sandbox's
 // head, for its owner, with only what its env reads from the event. GitHub
-// answers with the reviews and the trees recorded on the sandbox, and with
-// a 404 for a tree it lost. It returns the step's output, the directory of
-// the trees it wrote, and what it printed and ran.
+// answers with the reviews and the diffs recorded on the sandbox, and with
+// a 404 for a commit it lost. It returns the step's output, the directory
+// of the edits it wrote, and what it printed and ran.
 func approvalStep(t *testing.T, reviews string) (string, string, string) {
 	t.Helper()
 	recorded := func(name string) []string {
@@ -190,32 +222,32 @@ func approvalStep(t *testing.T, reviews string) (string, string, string) {
 	}
 	gh := fakeGitHub(t,
 		route{"GET repos/o/r/pulls/7/reviews?*", recorded("reviews-" + reviews)},
-		route{"GET repos/o/r/git/trees/" + sandboxHead + "?recursive=1", recorded("tree-" + sandboxHead)},
-		route{"GET repos/o/r/git/trees/" + sandboxOlder + "?recursive=1", recorded("tree-" + sandboxOlder)},
-		route{"GET repos/o/r/git/trees/*", []string{httpError(404, "Not Found")}},
+		route{"GET repos/o/r/compare/main..." + sandboxHead, recorded("compare-" + sandboxHead)},
+		route{"GET repos/o/r/compare/main..." + sandboxOlder, recorded("compare-" + sandboxOlder)},
+		route{"GET repos/o/r/compare/*", []string{httpError(404, "Not Found")}},
 	)
 	step := stepRun(t, checkWorkflow, "Which commits has the owner approved?")
 	env := step.from(t, map[string]string{
 		"github.token": "x", "github.repository": "o/r", "github.event.pull_request.number": "7",
-		"github.event.pull_request.head.sha": sandboxHead, "inputs.owner": "mcreaper",
+		"github.event.pull_request.head.sha": sandboxHead, "github.event.pull_request.base.ref": "main", "inputs.owner": "mcreaper",
 	})
 	tmp, out := t.TempDir(), filepath.Join(t.TempDir(), "output")
 	stdout, code, log := runStep(t, step.with(approvalStepFake, gh), append(env, "RUMBLESTRIP="+built(t), "RUNNER_TEMP="+tmp, "GITHUB_OUTPUT="+out)...)
 	if code != 0 {
 		t.Fatalf("%s: the step exits %d\n%s\n%s", reviews, code, stdout, log)
 	}
-	return strings.TrimSpace(readFile(t, out)), filepath.Join(tmp, "approved-trees"), stdout + log
+	return strings.TrimSpace(readFile(t, out)), filepath.Join(tmp, "approved-edits"), stdout + log
 }
 
-func readTrees(t *testing.T, dir string) map[string]string {
+func readEdits(t *testing.T, dir string) map[string]string {
 	t.Helper()
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	trees := map[string]string{}
+	edits := map[string]string{}
 	for _, e := range entries {
-		trees[e.Name()] = readFile(t, filepath.Join(dir, e.Name()))
+		edits[e.Name()] = readFile(t, filepath.Join(dir, e.Name()))
 	}
-	return trees
+	return edits
 }

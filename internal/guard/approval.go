@@ -13,23 +13,28 @@ import (
 	"github.com/McReaper/rumblestrip-go/internal/platform/git"
 )
 
-// Tree is an approved commit's files: each path, from the repository's
-// root, and its git blob id.
-type Tree map[string]string
+// Edits is what an approved commit does to each file it changes: each
+// path, from the repository's root, and the change's id (see
+// git.ChangeID).
+type Edits map[string]string
 
 // Approval is what the owner approved on a change: its head, or earlier
-// commits, each id with its files. Dir is the module whose HEAD they are
-// compared with.
+// commits, each id with its edits. Dir is the module whose change they are
+// compared with, and Base the branch it goes into.
 type Approval struct {
 	Dir   string
+	Base  string
 	Head  bool
-	Trees map[string]Tree
+	Edits map[string]Edits
 }
 
 // Covered returns the findings an approval is enough for. A finding is
-// covered while its file is, at HEAD, as in an approved commit: the agent
-// goes on without asking again, and touching the file reopens the
-// approval.
+// covered while the change does to its file what an approved commit did:
+// the agent goes on without asking again, and a rebase that leaves the
+// change as it was keeps the approval. Anything else done to the file
+// reopens it: an edit after the approval, a conflict resolved the agent's
+// way over a change the base made since, or a file put back as it was
+// (#292).
 // WHY: a power, a library's break and an MCP tool's change are read from
 // the whole program, which a rebase changes: only an approval of HEAD
 // covers them.
@@ -37,57 +42,51 @@ func Covered(ctx context.Context, fs []Finding, a Approval) ([]Finding, error) {
 	if a.Head {
 		return slices.DeleteFunc(slices.Clone(fs), func(f Finding) bool { return !NeedsApproval(f) }), nil
 	}
-	if len(a.Trees) == 0 {
+	if len(a.Edits) == 0 {
 		return nil, nil
 	}
-	h, err := readHead(ctx, a.Dir)
+	h, err := readHead(ctx, a.Dir, a.Base)
 	if err != nil {
 		return nil, err
 	}
 	var out []Finding
 	for _, f := range fs {
-		if NeedsApproval(f) && f.File != "" && !readsTheProgram(f) && f.Rule != "protected-tools" && h.covers(f, a.Trees) {
+		if NeedsApproval(f) && f.File != "" && !readsTheProgram(f) && f.Rule != "protected-tools" && h.covers(f, a.Edits) {
 			out = append(out, f)
 		}
 	}
 	return out, nil
 }
 
-// WHY: a finding's path starts at its module's directory, HEAD's files and
-// the approved trees at the repository's root.
+// WHY: a finding's path starts at its module's directory, the change's
+// edits and the approved ones at the repository's root.
 type head struct {
-	files  Tree
+	edits  Edits
 	prefix string
 }
 
-// WHY: the approved trees, from GitHub's API, start at the repository's
-// root and hold each path as it is. --full-tree and -z do the same, where
-// git would start at the working directory and quote an unusual letter.
-func readHead(ctx context.Context, dir string) (head, error) {
+func readHead(ctx context.Context, dir, base string) (head, error) {
 	prefix, err := git.Run(ctx, dir, "rev-parse", "--show-prefix")
 	if err != nil {
-		return head{}, fmt.Errorf("read HEAD's files: %w", err)
+		return head{}, fmt.Errorf("read the change: %w", err)
 	}
-	out, err := git.Run(ctx, dir, "ls-tree", "-r", "-z", "--full-tree", "HEAD")
+	d, err := Read(ctx, dir, base)
 	if err != nil {
-		return head{}, fmt.Errorf("read HEAD's files: %w", err)
+		return head{}, fmt.Errorf("read the change: %w", err)
 	}
-	files := Tree{}
-	for entry := range strings.SplitSeq(out, "\x00") {
-		meta, p, _ := strings.Cut(entry, "\t")
-		if fields := strings.Fields(meta); len(fields) == 3 && fields[1] == "blob" {
-			files[p] = fields[2]
-		}
+	edits := Edits{}
+	for _, f := range d.Files {
+		edits[f.Path] = git.ChangeID(f.Gone, f.Added)
 	}
-	return head{files, strings.TrimSuffix(prefix, "\n")}, nil
+	return head{edits, strings.TrimSuffix(prefix, "\n")}, nil
 }
 
-// WHY: an empty id stands for a file a tree doesn't have, so an approved
-// deletion stays approved while the file stays deleted.
-func (h head) covers(f Finding, trees map[string]Tree) bool {
+// WHY: a file an approved commit leaves as its base had it is in none of
+// its edits, so that approval covers no change to it.
+func (h head) covers(f Finding, approved map[string]Edits) bool {
 	file := h.prefix + f.File
-	for _, t := range trees {
-		if t[file] == h.files[file] {
+	for _, e := range approved {
+		if id, ok := e[file]; ok && id == h.edits[file] {
 			return true
 		}
 	}
@@ -102,50 +101,51 @@ func readsTheProgram(f Finding) bool {
 	return f.Rule == "protected-capability" || f.Rule == "protected-api"
 }
 
-// ReadTrees reads the approved trees in dir, by commit: one file per
-// approved commit, named by its id, each line a blob id, a space and a
+// ReadEdits reads the approved edits in dir, by commit: one file per
+// approved commit, named by its id, each line a change id, a space and a
 // path. No dir, or one that doesn't exist, holds none.
-func ReadTrees(dir string) (trees map[string]Tree, err error) {
-	trees = map[string]Tree{}
+func ReadEdits(dir string) (edits map[string]Edits, err error) {
+	edits = map[string]Edits{}
 	if dir == "" {
-		return trees, nil
+		return edits, nil
 	}
 	root, err := os.OpenRoot(dir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return trees, nil
+		return edits, nil
 	}
 	if err != nil {
-		return nil, fmt.Errorf("approved trees: %w", err)
+		return nil, fmt.Errorf("approved edits: %w", err)
 	}
 	defer func() { err = errors.Join(err, root.Close()) }()
 	entries, err := fs.ReadDir(root.FS(), ".")
 	if err != nil {
-		return nil, fmt.Errorf("approved trees: %w", err)
+		return nil, fmt.Errorf("approved edits: %w", err)
 	}
 	for _, e := range entries {
 		data, err := root.ReadFile(e.Name())
 		if err != nil {
-			return nil, fmt.Errorf("approved tree %s: %w", e.Name(), err)
+			return nil, fmt.Errorf("approved edits %s: %w", e.Name(), err)
 		}
-		t, err := ParseTree(string(data))
+		t, err := ParseEdits(string(data))
 		if err != nil {
-			return nil, fmt.Errorf("approved tree %s: %w", e.Name(), err)
+			return nil, fmt.Errorf("approved edits %s: %w", e.Name(), err)
 		}
-		trees[e.Name()] = t
+		edits[e.Name()] = t
 	}
-	return trees, nil
+	return edits, nil
 }
 
-// ParseTree reads one approved tree: each line a blob id, a space and a path.
-func ParseTree(text string) (Tree, error) {
-	t := Tree{}
+// ParseEdits reads one approved commit's edits: each line a change id, a
+// space and a path.
+func ParseEdits(text string) (Edits, error) {
+	e := Edits{}
 	sc := bufio.NewScanner(strings.NewReader(text))
 	for sc.Scan() {
 		id, path, ok := strings.Cut(sc.Text(), " ")
 		if !ok || id == "" || path == "" {
-			return nil, fmt.Errorf("%q is not a blob id and a path", sc.Text())
+			return nil, fmt.Errorf("%q is not a change id and a path", sc.Text())
 		}
-		t[path] = id
+		e[path] = id
 	}
-	return t, sc.Err()
+	return e, sc.Err()
 }

@@ -1,6 +1,8 @@
 package git
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"maps"
@@ -29,6 +31,21 @@ func (p Patch) Files() []string {
 	files := append(slices.Collect(maps.Keys(p.Added)), slices.Collect(maps.Keys(p.Gone))...)
 	slices.Sort(files)
 	return slices.Compact(files)
+}
+
+// ChangeID names what a change does to one file: the lines it removes and
+// those it adds, in order, whatever their numbers. A rebase that leaves the
+// change as it was keeps its id.
+func ChangeID(gone []string, added []Line) string {
+	var b strings.Builder
+	for _, l := range gone {
+		b.WriteString("-" + l + "\n")
+	}
+	for _, l := range added {
+		b.WriteString("+" + l.Text + "\n")
+	}
+	sum := sha256.Sum256([]byte(b.String()))
+	return hex.EncodeToString(sum[:])
 }
 
 // ParsePatch reads the patch Diff prints with --no-prefix, and refuses one
