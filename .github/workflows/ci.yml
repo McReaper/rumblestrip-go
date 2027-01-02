@@ -17,7 +17,7 @@ jobs:
     # isn't merged as an app (ADR 12). A release tag runs none of it: main
     # proved its commit.
     if: github.ref_type != 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       security-events: write # the image scan's report, in the Security tab
@@ -174,7 +174,7 @@ jobs:
     # and release may write packages.
     needs: rumblestrip
     if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       packages: write
     env:
@@ -233,7 +233,7 @@ jobs:
     # made before main's run ends waits for it. A tag on a commit main
     # never published fails, and so does any error of the registry's.
     if: github.ref_type == 'tag'
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       packages: write
     env:
