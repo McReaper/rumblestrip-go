@@ -22,7 +22,7 @@ permissions: {}
 jobs:
   version:
     name: Rumblestrip version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       id-token: write # Rumblestrip's version, read from the job's token
     outputs:
@@ -44,7 +44,7 @@ jobs:
   check:
     name: Every gate
     needs: version
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     timeout-minutes: 60
     # The image a pull request's gates run, as root: the runner owns the
     # workspace the job's steps write to.
